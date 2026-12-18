@@ -1,0 +1,54 @@
+from datetime import datetime
+from uuid import UUID, uuid4
+
+from sqlalchemy import DateTime, ForeignKey, Integer, Text, func
+from sqlalchemy import Enum as SAEnum
+from sqlalchemy.orm import Mapped, mapped_column
+
+from backend.src.app.core.enums import JobName, JobStatus
+from backend.src.app.models.base import Base
+
+
+class VideoJob(Base):
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+
+    # Khóa ngoại liên kết với video đang được xử lý
+    video_id: Mapped[UUID] = mapped_column(
+        ForeignKey("videos.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+
+    job_name: Mapped[JobName] = mapped_column(
+        SAEnum(JobName, name="job_name", native_enum=False),
+        default=JobName.TRANSCODING,
+        index=True,
+        nullable=False,
+    )
+    status: Mapped[JobStatus] = mapped_column(
+        SAEnum(JobStatus, name="job_status", native_enum=False),
+        default=JobStatus.PENDING,
+        index=True,
+        nullable=False,
+    )
+
+    # Lưu chi tiết lỗi nếu job thất bại
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Số lần thử lại
+    retry_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    # Các mốc thời gian vòng đời của Job
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+    started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
