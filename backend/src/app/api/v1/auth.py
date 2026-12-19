@@ -3,18 +3,21 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, status
 from fastapi.security import OAuth2PasswordRequestForm
 
-from app.schemas.auth import (
-    RegisterRequest,
-    UserResponse,
-    TokenResponse,
-    RefreshTokenRequest,
-    ChangePasswordRequest,
-    MessageResponse,
+from app.core.dependencies import (
+    get_auth_service,
+    get_current_active_user,
+    get_current_token,
 )
 from app.models.user import User
-from app.services.auth_service import AuthService, get_auth_service
-from app.api.deps import get_current_active_user, get_current_token
-
+from app.schemas.auth import (
+    ChangePasswordRequest,
+    MessageResponse,
+    RefreshTokenRequest,
+    RegisterRequest,
+    TokenResponse,
+    UserResponse,
+)
+from app.services.auth_services import AuthService
 
 router = APIRouter(
     prefix="/auth",

@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr
 
 from app.core.enums import UserRole
 from app.core.validator import (
+    NonEmptyStr,
     ValidDisplayName,
     ValidEmail,
     ValidPassword,
@@ -17,6 +18,15 @@ class RegisterRequest(BaseModel):
     username: ValidUsername
     display_name: ValidDisplayName
     password: ValidPassword
+
+
+class RefreshTokenRequest(BaseModel):
+    refresh_token: NonEmptyStr
+
+
+class ChangePasswordRequest(BaseModel):
+    old_password: NonEmptyStr
+    new_password: ValidPassword
 
 
 class UserResponse(BaseModel):
@@ -41,3 +51,7 @@ class TokenResponse(BaseModel):
     access_token: str
     refresh_token: str
     token_type: str = "bearer"
+
+
+class MessageResponse(BaseModel):
+    message: str
