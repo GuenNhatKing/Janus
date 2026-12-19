@@ -74,3 +74,8 @@ class VideoViolationType(str, Enum):
 
     # Quảng cáo sai sự thật, thổi phồng công dụng, thông tin sản phẩm không khớp thực tế
     MISLEADING_ADVERTISING = "MISLEADING_ADVERTISING"
+
+
+class RefreshTokenFamilyStatus(str, Enum):
+    REVOKED = "REVOKED"
+    COMPROMISED = "COMPROMISED"

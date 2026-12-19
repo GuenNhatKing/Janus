@@ -18,7 +18,9 @@ from app.core.enums import UserRole
 from app.models.base import Base, SoftDeleteMixin, TimestampMixin
 
 if TYPE_CHECKING:
+    from app.models.access_token_blacklist import AccessTokenBlacklist
     from app.models.moderation_review import ModerationReview
+    from app.models.refresh_token_family import RefreshTokenFamily
     from app.models.user_follow import UserFollow
     from app.models.video import Video
     from app.models.video_appeal import VideoAppeal
@@ -105,4 +107,12 @@ class User(Base, TimestampMixin, SoftDeleteMixin):
 
     comment_likes: Mapped[list[VideoCommentLike]] = relationship(
         back_populates="author",
+    )
+
+    access_token_blacklist_entries: Mapped[list[AccessTokenBlacklist]] = relationship(
+        back_populates="user",
+    )
+
+    refresh_token_families: Mapped[list[RefreshTokenFamily]] = relationship(
+        back_populates="user",
     )

@@ -1,5 +1,8 @@
+from .access_token_blacklist import AccessTokenBlacklist
 from .label import Label
 from .moderation_review import ModerationReview
+from .refresh_token import RefreshToken
+from .refresh_token_family import RefreshTokenFamily
 from .user import User
 from .user_follow import UserFollow
 from .video import Video
@@ -13,8 +16,11 @@ from .video_like import VideoLike
 from .video_report import VideoReport
 
 __all__ = [
+    "AccessTokenBlacklist",
     "Label",
     "ModerationReview",
+    "RefreshToken",
+    "RefreshTokenFamily",
     "User",
     "UserFollow",
     "Video",
