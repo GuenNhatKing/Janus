@@ -13,6 +13,7 @@ dependencies = [
     "fastapi[standard]>=0.115,<1",
     "opencv-python-headless>=4.10.0",
     "psycopg[binary,pool]>=3.3.10",
+    "pwdlib[argon2]>=0.4.2",
     "pyjwt>=2.9,<3",
     "sqlalchemy[asyncio]>=2.0,<3",
     "torch>=2.5.0",
