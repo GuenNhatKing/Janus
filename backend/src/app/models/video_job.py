@@ -8,6 +8,7 @@ from sqlalchemy import DateTime, ForeignKey, Integer, Text, func
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.constants import DEFAULT_COUNT
 from app.core.enums import JobName, JobStatus
 from app.models.base import Base
 
@@ -44,7 +45,9 @@ class VideoJob(Base):
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # Số lần thử lại
-    retry_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    retry_count: Mapped[int] = mapped_column(
+        Integer, default=DEFAULT_COUNT, nullable=False
+    )
 
     # Các mốc thời gian vòng đời của Job
     created_at: Mapped[datetime] = mapped_column(

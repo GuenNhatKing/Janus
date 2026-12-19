@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import ForeignKey, Integer, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.constants import DEFAULT_COUNT
 from app.models.base import Base, SoftDeleteMixin, TimestampMixin
 
 if TYPE_CHECKING:
@@ -43,8 +44,12 @@ class VideoComment(Base, TimestampMixin, SoftDeleteMixin):
     content: Mapped[str] = mapped_column(Text, nullable=False)
 
     # Chỉ số tương tác
-    like_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    reply_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    like_count: Mapped[int] = mapped_column(
+        Integer, default=DEFAULT_COUNT, nullable=False
+    )
+    reply_count: Mapped[int] = mapped_column(
+        Integer, default=DEFAULT_COUNT, nullable=False
+    )
 
     # Quan hệ bảng
     video: Mapped[Video] = relationship(back_populates="comments")

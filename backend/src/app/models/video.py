@@ -16,6 +16,13 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.constants import (
+    DEFAULT_COUNT,
+    MIME_TYPE_MAX_LENGTH,
+    STORAGE_PATH_MAX_LENGTH,
+    URL_MAX_LENGTH,
+    VIDEO_CAPTION_MAX_LENGTH,
+)
 from app.core.enums import VideoStatus, VideoVisibility
 from app.models.base import Base, SoftDeleteMixin, TimestampMixin
 
@@ -44,10 +51,18 @@ class Video(Base, TimestampMixin, SoftDeleteMixin):
     )
 
     # Đường dẫn lưu trữ & Media (cho phép None vì lúc mới tạo record video có thể chưa upload/xử lý xong)
-    thumbnail_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
-    hls_master_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
-    storage_path: Mapped[str] = mapped_column(String(1024), nullable=False)
-    mime_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    thumbnail_url: Mapped[str | None] = mapped_column(
+        String(URL_MAX_LENGTH), nullable=True
+    )
+    hls_master_path: Mapped[str | None] = mapped_column(
+        String(STORAGE_PATH_MAX_LENGTH), nullable=True
+    )
+    storage_path: Mapped[str] = mapped_column(
+        String(STORAGE_PATH_MAX_LENGTH), nullable=False
+    )
+    mime_type: Mapped[str] = mapped_column(
+        String(MIME_TYPE_MAX_LENGTH), nullable=False
+    )
 
     # Thông số kỹ thuật của video
     size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
@@ -56,7 +71,9 @@ class Video(Base, TimestampMixin, SoftDeleteMixin):
     height: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     # Nội dung hiển thị
-    caption: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    caption: Mapped[str | None] = mapped_column(
+        String(VIDEO_CAPTION_MAX_LENGTH), nullable=True
+    )
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # Cấu hình
@@ -77,9 +94,15 @@ class Video(Base, TimestampMixin, SoftDeleteMixin):
     )
 
     # Chỉ số tương tác
-    view_count: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
-    like_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    comment_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    view_count: Mapped[int] = mapped_column(
+        BigInteger, default=DEFAULT_COUNT, nullable=False
+    )
+    like_count: Mapped[int] = mapped_column(
+        Integer, default=DEFAULT_COUNT, nullable=False
+    )
+    comment_count: Mapped[int] = mapped_column(
+        Integer, default=DEFAULT_COUNT, nullable=False
+    )
 
     # Thời điểm xuất bản chính thức
     published_at: Mapped[datetime | None] = mapped_column(

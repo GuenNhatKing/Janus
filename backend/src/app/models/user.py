@@ -6,6 +6,14 @@ from uuid import UUID, uuid4
 from sqlalchemy import Boolean, Enum, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.constants import (
+    DEFAULT_TOKEN_VERSION,
+    DISPLAY_NAME_MAX_LENGTH,
+    EMAIL_MAX_LENGTH,
+    PASSWORD_HASH_MAX_LENGTH,
+    URL_MAX_LENGTH,
+    USERNAME_MAX_LENGTH,
+)
 from app.core.enums import UserRole
 from app.models.base import Base, SoftDeleteMixin, TimestampMixin
 
@@ -25,12 +33,20 @@ class User(Base, TimestampMixin, SoftDeleteMixin):
     __tablename__ = "users"
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    email: Mapped[str] = mapped_column(String(320), unique=True, index=True, nullable=False)
-    username: Mapped[str] = mapped_column(String(50), unique=True, index=True, nullable=False)
-    display_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    email: Mapped[str] = mapped_column(
+        String(EMAIL_MAX_LENGTH), unique=True, index=True, nullable=False
+    )
+    username: Mapped[str] = mapped_column(
+        String(USERNAME_MAX_LENGTH), unique=True, index=True, nullable=False
+    )
+    display_name: Mapped[str] = mapped_column(
+        String(DISPLAY_NAME_MAX_LENGTH), nullable=False
+    )
 
     bio: Mapped[str | None] = mapped_column(Text, nullable=True)
-    avatar_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    avatar_url: Mapped[str | None] = mapped_column(
+        String(URL_MAX_LENGTH), nullable=True
+    )
 
     # Phân quyền & Trạng thái
     role: Mapped[UserRole] = mapped_column(
@@ -41,9 +57,14 @@ class User(Base, TimestampMixin, SoftDeleteMixin):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
     # Bảo mật
-    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    password_hash: Mapped[str | None] = mapped_column(
+        String(PASSWORD_HASH_MAX_LENGTH), nullable=True
+    )
     token_version: Mapped[int] = mapped_column(
-        Integer, default=1, server_default="1", nullable=False
+        Integer,
+        default=DEFAULT_TOKEN_VERSION,
+        server_default=str(DEFAULT_TOKEN_VERSION),
+        nullable=False,
     )
 
     # Quan hệ bảng
