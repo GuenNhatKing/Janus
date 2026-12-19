@@ -1,4 +1,7 @@
+from __future__ import annotations
+
 from datetime import datetime
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
@@ -9,10 +12,14 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy import Enum as SAEnum
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.src.app.core.enums import ReportStatus, VideoViolationType
 from backend.src.app.models.base import Base
+
+if TYPE_CHECKING:
+    from backend.src.app.models.user import User
+    from backend.src.app.models.video import Video
 
 
 class VideoReport(Base):
@@ -63,3 +70,7 @@ class VideoReport(Base):
             "video_id", "reporter_id", name="uq_video_report_video_reporter"
         ),
     )
+
+    # Quan hệ bảng
+    video: Mapped[Video] = relationship(back_populates="reports")
+    reporter: Mapped[User | None] = relationship(back_populates="reports")

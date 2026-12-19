@@ -1,12 +1,19 @@
+from __future__ import annotations
+
 from datetime import datetime
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 from sqlalchemy import DateTime, ForeignKey, Text, func
 from sqlalchemy import Enum as SAEnum
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.src.app.core.enums import ModerationStatus
 from backend.src.app.models.base import Base
+
+if TYPE_CHECKING:
+    from backend.src.app.models.user import User
+    from backend.src.app.models.video import Video
 
 
 class ModerationReview(Base):
@@ -44,4 +51,10 @@ class ModerationReview(Base):
         DateTime(timezone=True),
         server_default=func.now(),
         nullable=False,
+    )
+    # Quan hệ bảng
+    video: Mapped[Video] = relationship(back_populates="moderation_reviews")
+
+    moderator: Mapped[User | None] = relationship(
+        back_populates="moderated_reviews",
     )

@@ -1,12 +1,19 @@
+from __future__ import annotations
+
 from datetime import datetime
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 from sqlalchemy import DateTime, ForeignKey, Text, func
 from sqlalchemy import Enum as SAEnum
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.src.app.core.enums import AppealStatus
 from backend.src.app.models.base import Base
+
+if TYPE_CHECKING:
+    from backend.src.app.models.user import User
+    from backend.src.app.models.video import Video
 
 
 class VideoAppeal(Base):
@@ -58,4 +65,16 @@ class VideoAppeal(Base):
     decided_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
+    )
+    # Quan hệ bảng
+    video: Mapped[Video] = relationship(back_populates="appeals")
+
+    appellant: Mapped[User] = relationship(
+        back_populates="appeals",
+        foreign_keys=[appellant_id],
+    )
+
+    moderator: Mapped[User | None] = relationship(
+        back_populates="moderated_appeals",
+        foreign_keys=[moderator_id],
     )

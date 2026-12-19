@@ -1,9 +1,17 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 from sqlalchemy import ForeignKey, Integer, Text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.src.app.models.base import Base, SoftDeleteMixin, TimestampMixin
+
+if TYPE_CHECKING:
+    from backend.src.app.models.user import User
+    from backend.src.app.models.video import Video
+    from backend.src.app.models.video_comment_like import VideoCommentLike
 
 
 class VideoComment(Base, TimestampMixin, SoftDeleteMixin):
@@ -35,3 +43,20 @@ class VideoComment(Base, TimestampMixin, SoftDeleteMixin):
     # Chỉ số tương tác
     like_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     reply_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    # Quan hệ bảng
+    video: Mapped[Video] = relationship(back_populates="comments")
+    author: Mapped[User] = relationship(back_populates="comments")
+
+    parent: Mapped[VideoComment | None] = relationship(
+        back_populates="replies",
+        remote_side=[id],
+    )
+
+    replies: Mapped[list[VideoComment]] = relationship(
+        back_populates="parent",
+    )
+
+    likes: Mapped[list[VideoCommentLike]] = relationship(
+        back_populates="comment",
+    )

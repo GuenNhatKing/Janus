@@ -1,9 +1,15 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 from sqlalchemy import String, Text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.src.app.models.base import Base, TimestampMixin
+
+if TYPE_CHECKING:
+    from backend.src.app.models.video_label import VideoLabel
 
 
 class Label(Base, TimestampMixin):
@@ -17,3 +23,8 @@ class Label(Base, TimestampMixin):
         String(120), unique=True, index=True, nullable=False
     )
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Quan hệ bảng
+    video_labels: Mapped[list[VideoLabel]] = relationship(
+        back_populates="label",
+    )

@@ -1,10 +1,17 @@
+from __future__ import annotations
+
 from datetime import datetime
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from sqlalchemy import DateTime, ForeignKey, func
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.src.app.models.base import Base
+
+if TYPE_CHECKING:
+    from backend.src.app.models.user import User
+    from backend.src.app.models.video import Video
 
 
 class VideoLike(Base):
@@ -23,3 +30,7 @@ class VideoLike(Base):
         server_default=func.now(),
         nullable=False,
     )
+
+    # Quan hệ bảng
+    video: Mapped[Video] = relationship(back_populates="likes")
+    user: Mapped[User] = relationship(back_populates="likes")

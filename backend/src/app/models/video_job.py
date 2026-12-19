@@ -1,12 +1,18 @@
+from __future__ import annotations
+
 from datetime import datetime
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 from sqlalchemy import DateTime, ForeignKey, Integer, Text, func
 from sqlalchemy import Enum as SAEnum
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.src.app.core.enums import JobName, JobStatus
 from backend.src.app.models.base import Base
+
+if TYPE_CHECKING:
+    from backend.src.app.models.video import Video
 
 
 class VideoJob(Base):
@@ -52,3 +58,6 @@ class VideoJob(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+
+    # Quan hệ bảng
+    video: Mapped[Video] = relationship(back_populates="jobs")

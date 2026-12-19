@@ -1,4 +1,7 @@
+from __future__ import annotations
+
 from datetime import datetime
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
@@ -11,10 +14,21 @@ from sqlalchemy import (
     String,
     Text,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.src.app.core.enums import VideoStatus, VideoVisibility
 from backend.src.app.models.base import Base, SoftDeleteMixin, TimestampMixin
+
+if TYPE_CHECKING:
+    from backend.src.app.models.moderation_review import ModerationReview
+    from backend.src.app.models.user import User
+    from backend.src.app.models.video_appeal import VideoAppeal
+    from backend.src.app.models.video_bookmark import VideoBookmark
+    from backend.src.app.models.video_comment import VideoComment
+    from backend.src.app.models.video_job import VideoJob
+    from backend.src.app.models.video_label import VideoLabel
+    from backend.src.app.models.video_like import VideoLike
+    from backend.src.app.models.video_report import VideoReport
 
 
 class Video(Base, TimestampMixin, SoftDeleteMixin):
@@ -70,4 +84,23 @@ class Video(Base, TimestampMixin, SoftDeleteMixin):
         DateTime(timezone=True),
         index=True,
         nullable=True,
+    )
+
+    # Quan hệ bảng
+    owner: Mapped[User] = relationship(back_populates="videos")
+
+    jobs: Mapped[list[VideoJob]] = relationship(back_populates="video")
+    comments: Mapped[list[VideoComment]] = relationship(back_populates="video")
+    likes: Mapped[list[VideoLike]] = relationship(back_populates="video")
+    bookmarks: Mapped[list[VideoBookmark]] = relationship(back_populates="video")
+
+    reports: Mapped[list[VideoReport]] = relationship(back_populates="video")
+    appeals: Mapped[list[VideoAppeal]] = relationship(back_populates="video")
+
+    moderation_reviews: Mapped[list[ModerationReview]] = relationship(
+        back_populates="video",
+    )
+
+    video_labels: Mapped[list[VideoLabel]] = relationship(
+        back_populates="video",
     )
