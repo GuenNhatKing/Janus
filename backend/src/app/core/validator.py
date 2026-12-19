@@ -1,6 +1,6 @@
-from typing import Annotated
+from typing import Annotated, Any
 
-from pydantic import AfterValidator, EmailStr, StringConstraints
+from pydantic import AfterValidator, BeforeValidator, EmailStr, StringConstraints
 
 from app.core.constants import (
     DISPLAY_NAME_MAX_LENGTH,
@@ -65,6 +65,10 @@ def check_display_name(value: str) -> str:
     return value
 
 
+def strip_str(v: Any) -> Any:
+    return v.strip() if isinstance(v, str) else v
+
+
 ValidPassword = Annotated[
     str,
     StringConstraints(min_length=PASSWORD_MIN_LENGTH),
@@ -74,19 +78,30 @@ ValidPassword = Annotated[
 
 ValidUsername = Annotated[
     str,
-    StringConstraints(max_length=USERNAME_MAX_LENGTH),
+    StringConstraints(
+        strip_whitespace=True,
+        max_length=USERNAME_MAX_LENGTH,
+    ),
     AfterValidator(check_username),
     AfterValidator(normalize_lowercase),
 ]
 
+
 ValidDisplayName = Annotated[
     str,
-    StringConstraints(max_length=DISPLAY_NAME_MAX_LENGTH),
+    StringConstraints(
+        strip_whitespace=True,
+        max_length=DISPLAY_NAME_MAX_LENGTH,
+    ),
     AfterValidator(check_display_name),
     AfterValidator(normalize_title_case),
 ]
 
+
 ValidEmail = Annotated[
     EmailStr,
+    BeforeValidator(strip_str),
     AfterValidator(normalize_lowercase),
 ]
+
+NonEmptyStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]

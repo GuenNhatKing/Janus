@@ -1,5 +1,6 @@
+import hashlib
 from datetime import datetime, timedelta, timezone
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import jwt
 from pwdlib import PasswordHash
@@ -17,35 +18,47 @@ def verify_password(password: str, password_hash: str) -> bool:
     return password_hasher.verify(password, password_hash)
 
 
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
 def create_token(
     user_id: UUID,
+    family_id: UUID,
     token_version: int,
     token_type: str,
     expires_delta: timedelta,
-) -> str:
+) -> tuple[str, str, datetime]:
     now = datetime.now(timezone.utc)
+    expires_at = now + expires_delta
+    jti = uuid4().hex
 
     payload = {
         "sub": str(user_id),
+        "fid": str(family_id),
+        "jti": jti,
         "type": token_type,
         "token_version": token_version,
         "iat": now,
-        "exp": now + expires_delta,
+        "exp": expires_at,
     }
 
-    return jwt.encode(
+    encoded = jwt.encode(
         payload,
         settings.secret_key,
         algorithm=settings.algorithm,
     )
+    return encoded, jti, expires_at
 
 
 def create_access_token(
     user_id: UUID,
+    family_id: UUID,
     token_version: int,
-) -> str:
+) -> tuple[str, str, datetime]:
     return create_token(
         user_id=user_id,
+        family_id=family_id,
         token_version=token_version,
         token_type="access",
         expires_delta=timedelta(minutes=settings.access_token_expire_minutes),
@@ -54,10 +67,12 @@ def create_access_token(
 
 def create_refresh_token(
     user_id: UUID,
+    family_id: UUID,
     token_version: int,
-) -> str:
+) -> tuple[str, str, datetime]:
     return create_token(
         user_id=user_id,
+        family_id=family_id,
         token_version=token_version,
         token_type="refresh",
         expires_delta=timedelta(days=settings.refresh_token_expire_days),
