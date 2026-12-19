@@ -16,3 +16,15 @@ class ValidationMessage(str, Enum):
     )
     DISPLAY_NAME_NO_DIGIT = "Tên hiển thị không được chứa chữ số"
     DISPLAY_NAME_NO_SPECIAL_CHARACTER = "Tên hiển thị không được chứa ký tự đặc biệt"
+
+
+class AuthMessage(str, Enum):
+    EMAIL_ALREADY_EXISTS = "Email đã được sử dụng"
+    USERNAME_ALREADY_EXISTS = "Username đã được sử dụng"
+
+    INVALID_CREDENTIALS = "Username hoặc password không chính xác"
+    ACCOUNT_INACTIVE = "Tài khoản đã bị vô hiệu hóa"
+
+    INVALID_TOKEN = "Token không hợp lệ hoặc đã hết hạn"
+
+    OLD_PASSWORD_INCORRECT = "Mật khẩu hiện tại không chính xác"
