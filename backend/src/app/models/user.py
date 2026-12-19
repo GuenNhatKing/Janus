@@ -6,31 +6,27 @@ from uuid import UUID, uuid4
 from sqlalchemy import Boolean, Enum, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from backend.src.app.core.enums import UserRole
-from backend.src.app.models.base import Base, SoftDeleteMixin, TimestampMixin
+from app.core.enums import UserRole
+from app.models.base import Base, SoftDeleteMixin, TimestampMixin
 
 if TYPE_CHECKING:
-    from backend.src.app.models.moderation_review import ModerationReview
-    from backend.src.app.models.user_follow import UserFollow
-    from backend.src.app.models.video import Video
-    from backend.src.app.models.video_appeal import VideoAppeal
-    from backend.src.app.models.video_bookmark import VideoBookmark
-    from backend.src.app.models.video_comment import VideoComment
-    from backend.src.app.models.video_comment_like import VideoCommentLike
-    from backend.src.app.models.video_like import VideoLike
-    from backend.src.app.models.video_report import VideoReport
+    from app.models.moderation_review import ModerationReview
+    from app.models.user_follow import UserFollow
+    from app.models.video import Video
+    from app.models.video_appeal import VideoAppeal
+    from app.models.video_bookmark import VideoBookmark
+    from app.models.video_comment import VideoComment
+    from app.models.video_comment_like import VideoCommentLike
+    from app.models.video_like import VideoLike
+    from app.models.video_report import VideoReport
 
 
 class User(Base, TimestampMixin, SoftDeleteMixin):
     __tablename__ = "users"
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    email: Mapped[str] = mapped_column(
-        String(320), unique=True, index=True, nullable=False
-    )
-    username: Mapped[str] = mapped_column(
-        String(50), unique=True, index=True, nullable=False
-    )
+    email: Mapped[str] = mapped_column(String(320), unique=True, index=True, nullable=False)
+    username: Mapped[str] = mapped_column(String(50), unique=True, index=True, nullable=False)
     display_name: Mapped[str] = mapped_column(String(120), nullable=False)
 
     bio: Mapped[str | None] = mapped_column(Text, nullable=True)

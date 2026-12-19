@@ -14,12 +14,12 @@ from sqlalchemy import (
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from backend.src.app.core.enums import ReportStatus, VideoViolationType
-from backend.src.app.models.base import Base
+from app.core.enums import ReportStatus, VideoViolationType
+from app.models.base import Base
 
 if TYPE_CHECKING:
-    from backend.src.app.models.user import User
-    from backend.src.app.models.video import Video
+    from app.models.user import User
+    from app.models.video import Video
 
 
 class VideoReport(Base):
@@ -68,9 +68,7 @@ class VideoReport(Base):
 
     # Ràng buộc chống spam: Mỗi người dùng chỉ được báo cáo 1 video tối đa 1 lần
     __table_args__ = (
-        UniqueConstraint(
-            "video_id", "reporter_id", name="uq_video_report_video_reporter"
-        ),
+        UniqueConstraint("video_id", "reporter_id", name="uq_video_report_video_reporter"),
     )
 
     # Quan hệ bảng

@@ -1,8 +1,7 @@
 [project]
 name = "backend"
 version = "0.1.0"
-description = "Add your description here"
-readme = "README.md"
+description = "Janus Backend API"
 authors = [
     { name = "GuenNhatKing", email = "GuenNhatKing@gmail.com" }
 ]
@@ -19,15 +18,9 @@ dependencies = [
     "torch>=2.5.0",
 ]
 
-[project.scripts]
-backend = "backend:main"
-
 [build-system]
 requires = ["uv_build>=0.13.14,<0.14.0"]
 build-backend = "uv_build"
-
-[tool.uv]
-package = false
 
 [dependency-groups]
 dev = [
@@ -36,3 +29,20 @@ dev = [
     "ruff>=0.8,<1",
 ]
 
+[tool.uv.build-backend]
+module-name = "app"
+
+[tool.uv]
+package = true
+
+[tool.fastapi]
+entrypoint = "app.main:app"
+
+[tool.pyright]
+extraPaths = ["src"]
+
+[tool.ruff]
+src = ["src"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]

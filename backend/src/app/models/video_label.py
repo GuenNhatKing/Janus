@@ -6,11 +6,11 @@ from uuid import UUID
 from sqlalchemy import ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from backend.src.app.models.base import Base
+from app.models.base import Base
 
 if TYPE_CHECKING:
-    from backend.src.app.models.label import Label
-    from backend.src.app.models.video import Video
+    from app.models.label import Label
+    from app.models.video import Video
 
 
 class VideoLabel(Base):

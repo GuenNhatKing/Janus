@@ -98,9 +98,7 @@ def upgrade() -> None:
             name=op.f("fk_user_follows_following_id_users"),
             ondelete="CASCADE",
         ),
-        sa.PrimaryKeyConstraint(
-            "follower_id", "following_id", name=op.f("pk_user_follows")
-        ),
+        sa.PrimaryKeyConstraint("follower_id", "following_id", name=op.f("pk_user_follows")),
     )
     op.create_index(
         op.f("ix_user_follows_following_id"),
@@ -167,13 +165,9 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id", name=op.f("pk_videos")),
     )
     op.create_index(op.f("ix_videos_owner_id"), "videos", ["owner_id"], unique=False)
-    op.create_index(
-        op.f("ix_videos_published_at"), "videos", ["published_at"], unique=False
-    )
+    op.create_index(op.f("ix_videos_published_at"), "videos", ["published_at"], unique=False)
     op.create_index(op.f("ix_videos_status"), "videos", ["status"], unique=False)
-    op.create_index(
-        op.f("ix_videos_visibility"), "videos", ["visibility"], unique=False
-    )
+    op.create_index(op.f("ix_videos_visibility"), "videos", ["visibility"], unique=False)
     op.create_table(
         "moderation_reviews",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -230,9 +224,7 @@ def upgrade() -> None:
         sa.Column("appellant_id", sa.Uuid(), nullable=False),
         sa.Column(
             "status",
-            sa.Enum(
-                "OPEN", "APPROVED", "REJECTED", name="appeal_status", native_enum=False
-            ),
+            sa.Enum("OPEN", "APPROVED", "REJECTED", name="appeal_status", native_enum=False),
             nullable=False,
         ),
         sa.Column("detail", sa.Text(), nullable=False),
@@ -277,12 +269,8 @@ def upgrade() -> None:
         ["moderator_id"],
         unique=False,
     )
-    op.create_index(
-        op.f("ix_video_appeals_status"), "video_appeals", ["status"], unique=False
-    )
-    op.create_index(
-        op.f("ix_video_appeals_video_id"), "video_appeals", ["video_id"], unique=False
-    )
+    op.create_index(op.f("ix_video_appeals_status"), "video_appeals", ["status"], unique=False)
+    op.create_index(op.f("ix_video_appeals_video_id"), "video_appeals", ["video_id"], unique=False)
     op.create_table(
         "video_bookmarks",
         sa.Column("user_id", sa.Uuid(), nullable=False),
@@ -415,15 +403,9 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_video_jobs")),
     )
-    op.create_index(
-        op.f("ix_video_jobs_job_name"), "video_jobs", ["job_name"], unique=False
-    )
-    op.create_index(
-        op.f("ix_video_jobs_status"), "video_jobs", ["status"], unique=False
-    )
-    op.create_index(
-        op.f("ix_video_jobs_video_id"), "video_jobs", ["video_id"], unique=False
-    )
+    op.create_index(op.f("ix_video_jobs_job_name"), "video_jobs", ["job_name"], unique=False)
+    op.create_index(op.f("ix_video_jobs_status"), "video_jobs", ["status"], unique=False)
+    op.create_index(op.f("ix_video_jobs_video_id"), "video_jobs", ["video_id"], unique=False)
     op.create_table(
         "video_labels",
         sa.Column("video_id", sa.Uuid(), nullable=False),
@@ -442,9 +424,7 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("video_id", "label_id", name=op.f("pk_video_labels")),
     )
-    op.create_index(
-        op.f("ix_video_labels_label_id"), "video_labels", ["label_id"], unique=False
-    )
+    op.create_index(op.f("ix_video_labels_label_id"), "video_labels", ["label_id"], unique=False)
     op.create_table(
         "video_likes",
         sa.Column("video_id", sa.Uuid(), nullable=False),
@@ -469,9 +449,7 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("video_id", "user_id", name=op.f("pk_video_likes")),
     )
-    op.create_index(
-        op.f("ix_video_likes_user_id"), "video_likes", ["user_id"], unique=False
-    )
+    op.create_index(op.f("ix_video_likes_user_id"), "video_likes", ["user_id"], unique=False)
     op.create_table(
         "video_reports",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -496,9 +474,7 @@ def upgrade() -> None:
         sa.Column("detail", sa.Text(), nullable=True),
         sa.Column(
             "status",
-            sa.Enum(
-                "OPEN", "RESOLVED", "DISMISSED", name="report_status", native_enum=False
-            ),
+            sa.Enum("OPEN", "RESOLVED", "DISMISSED", name="report_status", native_enum=False),
             nullable=False,
         ),
         sa.Column(
@@ -520,9 +496,7 @@ def upgrade() -> None:
             ondelete="CASCADE",
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_video_reports")),
-        sa.UniqueConstraint(
-            "video_id", "reporter_id", name="uq_video_report_video_reporter"
-        ),
+        sa.UniqueConstraint("video_id", "reporter_id", name="uq_video_report_video_reporter"),
     )
     op.create_index(
         op.f("ix_video_reports_reporter_id"),
@@ -530,12 +504,8 @@ def upgrade() -> None:
         ["reporter_id"],
         unique=False,
     )
-    op.create_index(
-        op.f("ix_video_reports_status"), "video_reports", ["status"], unique=False
-    )
-    op.create_index(
-        op.f("ix_video_reports_video_id"), "video_reports", ["video_id"], unique=False
-    )
+    op.create_index(op.f("ix_video_reports_status"), "video_reports", ["status"], unique=False)
+    op.create_index(op.f("ix_video_reports_video_id"), "video_reports", ["video_id"], unique=False)
     op.create_index(
         op.f("ix_video_reports_violation_type"),
         "video_reports",
@@ -564,9 +534,7 @@ def upgrade() -> None:
             name=op.f("fk_video_comment_likes_comment_id_video_comments"),
             ondelete="CASCADE",
         ),
-        sa.PrimaryKeyConstraint(
-            "comment_id", "author_id", name=op.f("pk_video_comment_likes")
-        ),
+        sa.PrimaryKeyConstraint("comment_id", "author_id", name=op.f("pk_video_comment_likes")),
     )
     op.create_index(
         op.f("ix_video_comment_likes_author_id"),
@@ -580,9 +548,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     """Downgrade schema."""
     # ### commands auto generated by Alembic - please adjust! ###
-    op.drop_index(
-        op.f("ix_video_comment_likes_author_id"), table_name="video_comment_likes"
-    )
+    op.drop_index(op.f("ix_video_comment_likes_author_id"), table_name="video_comment_likes")
     op.drop_table("video_comment_likes")
     op.drop_index(op.f("ix_video_reports_violation_type"), table_name="video_reports")
     op.drop_index(op.f("ix_video_reports_video_id"), table_name="video_reports")
@@ -608,13 +574,9 @@ def downgrade() -> None:
     op.drop_index(op.f("ix_video_appeals_moderator_id"), table_name="video_appeals")
     op.drop_index(op.f("ix_video_appeals_appellant_id"), table_name="video_appeals")
     op.drop_table("video_appeals")
-    op.drop_index(
-        op.f("ix_moderation_reviews_video_id"), table_name="moderation_reviews"
-    )
+    op.drop_index(op.f("ix_moderation_reviews_video_id"), table_name="moderation_reviews")
     op.drop_index(op.f("ix_moderation_reviews_status"), table_name="moderation_reviews")
-    op.drop_index(
-        op.f("ix_moderation_reviews_moderator_id"), table_name="moderation_reviews"
-    )
+    op.drop_index(op.f("ix_moderation_reviews_moderator_id"), table_name="moderation_reviews")
     op.drop_table("moderation_reviews")
     op.drop_index(op.f("ix_videos_visibility"), table_name="videos")
     op.drop_index(op.f("ix_videos_status"), table_name="videos")

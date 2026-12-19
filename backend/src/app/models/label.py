@@ -6,22 +6,18 @@ from uuid import UUID, uuid4
 from sqlalchemy import String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from backend.src.app.models.base import Base, TimestampMixin
+from app.models.base import Base, TimestampMixin
 
 if TYPE_CHECKING:
-    from backend.src.app.models.video_label import VideoLabel
+    from app.models.video_label import VideoLabel
 
 
 class Label(Base, TimestampMixin):
     __tablename__ = "labels"
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    name: Mapped[str] = mapped_column(
-        String(100), unique=True, index=True, nullable=False
-    )
-    slug: Mapped[str] = mapped_column(
-        String(120), unique=True, index=True, nullable=False
-    )
+    name: Mapped[str] = mapped_column(String(100), unique=True, index=True, nullable=False)
+    slug: Mapped[str] = mapped_column(String(120), unique=True, index=True, nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # Quan hệ bảng

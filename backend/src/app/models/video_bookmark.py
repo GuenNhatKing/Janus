@@ -7,11 +7,11 @@ from uuid import UUID
 from sqlalchemy import DateTime, ForeignKey, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from backend.src.app.models.base import Base
+from app.models.base import Base
 
 if TYPE_CHECKING:
-    from backend.src.app.models.user import User
-    from backend.src.app.models.video import Video
+    from app.models.user import User
+    from app.models.video import Video
 
 
 class VideoBookmark(Base):

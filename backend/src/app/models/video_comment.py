@@ -6,12 +6,12 @@ from uuid import UUID, uuid4
 from sqlalchemy import ForeignKey, Integer, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from backend.src.app.models.base import Base, SoftDeleteMixin, TimestampMixin
+from app.models.base import Base, SoftDeleteMixin, TimestampMixin
 
 if TYPE_CHECKING:
-    from backend.src.app.models.user import User
-    from backend.src.app.models.video import Video
-    from backend.src.app.models.video_comment_like import VideoCommentLike
+    from app.models.user import User
+    from app.models.video import Video
+    from app.models.video_comment_like import VideoCommentLike
 
 
 class VideoComment(Base, TimestampMixin, SoftDeleteMixin):

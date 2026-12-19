@@ -16,19 +16,19 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from backend.src.app.core.enums import VideoStatus, VideoVisibility
-from backend.src.app.models.base import Base, SoftDeleteMixin, TimestampMixin
+from app.core.enums import VideoStatus, VideoVisibility
+from app.models.base import Base, SoftDeleteMixin, TimestampMixin
 
 if TYPE_CHECKING:
-    from backend.src.app.models.moderation_review import ModerationReview
-    from backend.src.app.models.user import User
-    from backend.src.app.models.video_appeal import VideoAppeal
-    from backend.src.app.models.video_bookmark import VideoBookmark
-    from backend.src.app.models.video_comment import VideoComment
-    from backend.src.app.models.video_job import VideoJob
-    from backend.src.app.models.video_label import VideoLabel
-    from backend.src.app.models.video_like import VideoLike
-    from backend.src.app.models.video_report import VideoReport
+    from app.models.moderation_review import ModerationReview
+    from app.models.user import User
+    from app.models.video_appeal import VideoAppeal
+    from app.models.video_bookmark import VideoBookmark
+    from app.models.video_comment import VideoComment
+    from app.models.video_job import VideoJob
+    from app.models.video_label import VideoLabel
+    from app.models.video_like import VideoLike
+    from app.models.video_report import VideoReport
 
 
 class Video(Base, TimestampMixin, SoftDeleteMixin):
