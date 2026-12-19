@@ -9,7 +9,7 @@ from backend.src.app.core.enums import AppealStatus
 from backend.src.app.models.base import Base
 
 
-class Appeal(Base):
+class VideoAppeal(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
 
     # Video bị khiếu nại gỡ bỏ / từ chối
