@@ -14,6 +14,8 @@ if TYPE_CHECKING:
 
 
 class UserFollow(Base):
+    __tablename__ = "user_follows"
+
     # Người đi theo dõi
     follower_id: Mapped[UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"),

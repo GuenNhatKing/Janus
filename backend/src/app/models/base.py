@@ -1,8 +1,7 @@
-import re
 from datetime import datetime
 
 from sqlalchemy import DateTime, MetaData, func
-from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 # Quy tắc đặt tên chuẩn cho Constraint & Index
 POSTGRES_NAMING_CONVENTION = {
@@ -14,19 +13,8 @@ POSTGRES_NAMING_CONVENTION = {
 }
 
 
-def camel_to_snake(name: str) -> str:
-    """Chuyển đổi PascalCase/CamelCase sang snake_case (VD: UserAccount -> user_account)."""
-    name = re.sub("(.)([A-Z][a-z]+)", r"\1_\2", name)
-    name = re.sub("([a-z])([A-Z])", r"\1_\2", name)
-    return name.lower()
-
-
 class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=POSTGRES_NAMING_CONVENTION)
-
-    @declared_attr.directive
-    def __tablename__(cls) -> str:
-        return camel_to_snake(cls.__name__)
 
 
 class TimestampMixin:

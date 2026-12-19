@@ -14,6 +14,8 @@ if TYPE_CHECKING:
 
 
 class VideoLabel(Base):
+    __tablename__ = "video_labels"
+
     video_id: Mapped[UUID] = mapped_column(
         ForeignKey("videos.id", ondelete="CASCADE"),
         primary_key=True,

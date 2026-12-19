@@ -32,6 +32,8 @@ if TYPE_CHECKING:
 
 
 class Video(Base, TimestampMixin, SoftDeleteMixin):
+    __tablename__ = "videos"
+
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
 
     # Khóa ngoại liên kết với bảng users

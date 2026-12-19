@@ -15,6 +15,8 @@ if TYPE_CHECKING:
 
 
 class VideoBookmark(Base):
+    __tablename__ = "video_bookmarks"
+
     # Người lưu video
     user_id: Mapped[UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"),

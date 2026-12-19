@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 
 class User(Base, TimestampMixin, SoftDeleteMixin):
-    __tablename__ = "users"  # Đổi tên vì có thể trùng với user trong pg
+    __tablename__ = "users"
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     email: Mapped[str] = mapped_column(

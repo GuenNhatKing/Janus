@@ -15,6 +15,8 @@ if TYPE_CHECKING:
 
 
 class VideoCommentLike(Base):
+    __tablename__ = "video_comment_likes"
+
     comment_id: Mapped[UUID] = mapped_column(
         ForeignKey("video_comments.id", ondelete="CASCADE"),
         primary_key=True,

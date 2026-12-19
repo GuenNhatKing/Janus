@@ -23,6 +23,8 @@ if TYPE_CHECKING:
 
 
 class VideoReport(Base):
+    __tablename__ = "video_reports"
+
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
 
     # Video bị báo cáo

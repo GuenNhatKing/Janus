@@ -13,6 +13,7 @@ dependencies = [
     "boto3>=1.43.123",
     "fastapi[standard]>=0.115,<1",
     "opencv-python-headless>=4.10.0",
+    "psycopg[binary,pool]>=3.3.10",
     "pyjwt>=2.9,<3",
     "sqlalchemy[asyncio]>=2.0,<3",
     "torch>=2.5.0",

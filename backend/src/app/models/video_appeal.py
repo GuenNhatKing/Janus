@@ -17,6 +17,8 @@ if TYPE_CHECKING:
 
 
 class VideoAppeal(Base):
+    __tablename__ = "video_appeals"
+
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
 
     # Video bị khiếu nại gỡ bỏ / từ chối

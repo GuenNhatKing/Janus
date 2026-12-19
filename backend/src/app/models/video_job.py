@@ -16,6 +16,8 @@ if TYPE_CHECKING:
 
 
 class VideoJob(Base):
+    __tablename__ = "video_jobs"
+
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
 
     # Khóa ngoại liên kết với video đang được xử lý

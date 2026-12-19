@@ -15,6 +15,8 @@ if TYPE_CHECKING:
 
 
 class VideoComment(Base, TimestampMixin, SoftDeleteMixin):
+    __tablename__ = "video_comments"
+
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
 
     # Video chứa bình luận
