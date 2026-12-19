@@ -1,0 +1,103 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, status
+from fastapi.security import OAuth2PasswordRequestForm
+
+from app.schemas.auth import (
+    RegisterRequest,
+    UserResponse,
+    TokenResponse,
+    RefreshTokenRequest,
+    ChangePasswordRequest,
+    MessageResponse,
+)
+from app.models.user import User
+from app.services.auth_service import AuthService, get_auth_service
+from app.api.deps import get_current_active_user, get_current_token
+
+
+router = APIRouter(
+    prefix="/auth",
+    tags=["Auth"],
+)
+
+
+# 1. POST /auth/register
+@router.post(
+    "/register",
+    response_model=UserResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Đăng ký tài khoản mới",
+)
+async def register(
+    payload: RegisterRequest,
+    auth_service: Annotated[AuthService, Depends(get_auth_service)],
+):
+    return await auth_service.register(payload=payload)
+
+
+# 2. POST /auth/login
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Đăng nhập và lấy Access/Refresh Token",
+)
+async def login(
+    form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
+    auth_service: Annotated[AuthService, Depends(get_auth_service)],
+):
+    return await auth_service.login(
+        username=form_data.username,
+        password=form_data.password,
+    )
+
+
+# 3. POST /auth/logout
+@router.post(
+    "/logout",
+    response_model=MessageResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Đăng xuất (Thu hồi token hiện tại)",
+)
+async def logout(
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    token: Annotated[str, Depends(get_current_token)],
+    auth_service: Annotated[AuthService, Depends(get_auth_service)],
+):
+    await auth_service.logout(user_id=current_user.id, access_token=token)
+    return MessageResponse(message="Đăng xuất thành công")
+
+
+# 4. POST /auth/refresh
+@router.post(
+    "/refresh",
+    response_model=TokenResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Cấp lại Access Token mới từ Refresh Token",
+)
+async def refresh_token(
+    payload: RefreshTokenRequest,
+    auth_service: Annotated[AuthService, Depends(get_auth_service)],
+):
+    return await auth_service.refresh_token(refresh_token=payload.refresh_token)
+
+
+# 5. POST /auth/change-password
+@router.post(
+    "/change-password",
+    response_model=MessageResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Đổi mật khẩu cho tài khoản đang đăng nhập",
+)
+async def change_password(
+    payload: ChangePasswordRequest,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    auth_service: Annotated[AuthService, Depends(get_auth_service)],
+):
+    await auth_service.change_password(
+        user=current_user,
+        old_password=payload.old_password,
+        new_password=payload.new_password,
+    )
+    return MessageResponse(message="Đổi mật khẩu thành công")
