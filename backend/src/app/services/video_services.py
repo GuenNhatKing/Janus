@@ -36,8 +36,8 @@ from app.core.messages import VideoMessage
 from app.models.label import Label
 from app.models.user import User
 from app.models.video import Video
-from app.models.video_comment import VideoComment
 from app.models.video_appeal import VideoAppeal
+from app.models.video_comment import VideoComment
 from app.models.video_job import VideoJob
 from app.models.video_report import VideoReport
 from app.repositories.base import Page
