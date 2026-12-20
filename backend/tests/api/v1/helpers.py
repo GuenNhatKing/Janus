@@ -7,6 +7,7 @@ from app.core.enums import VideoVisibility
 AUTH_PREFIX = "/api/v1/auth"
 USER_PREFIX = "/api/v1/users"
 VIDEO_PREFIX = "/api/v1/videos"
+COMMENT_PREFIX = "/api/v1/comments"
 
 DEFAULT_PASSWORD = "Password123!"
 
