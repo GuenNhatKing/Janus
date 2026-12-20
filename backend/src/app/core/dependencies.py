@@ -20,7 +20,6 @@ from app.services.admin_services import AdminService
 from app.services.auth_services import AuthService
 from app.services.email_services import EmailService
 from app.services.label_services import LabelService
-from app.services.smtp_email_services import SMTPEmailService
 from app.services.storage_services import StorageService
 from app.services.user_services import UserService
 from app.services.video_services import VideoService
@@ -36,7 +35,7 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
 
 
 def get_email_service() -> EmailService:
-    return SMTPEmailService()
+    return EmailService()
 
 
 def get_auth_service(
