@@ -1,30 +1,18 @@
 import pytest
+from helpers import (
+    AUTH_PREFIX,
+    login_user,
+    make_user_data,
+    register_user,
+)
 from httpx import AsyncClient
 
-AUTH_PREFIX = "/api/v1/auth"
-
-USER_DATA = {
-    "email": "test@example.com",
-    "username": "testuser",
-    "display_name": "Test User",
-    "password": "Password123!",
-}
-
-
-async def register_user(client: AsyncClient, data: dict = USER_DATA):
-    return await client.post(f"{AUTH_PREFIX}/register", json=data)
-
-
-async def login_user(client: AsyncClient, username: str, password: str):
-    return await client.post(
-        f"{AUTH_PREFIX}/login",
-        data={"username": username, "password": password},
-    )
+USER_DATA = make_user_data()
 
 
 @pytest.mark.asyncio
 async def test_register_success(client: AsyncClient):
-    res = await register_user(client)
+    res = await register_user(client, USER_DATA)
     assert res.status_code == 201
     body = res.json()
     assert body["email"] == USER_DATA["email"]
@@ -43,7 +31,7 @@ async def test_register_success(client: AsyncClient):
 async def test_register_duplicate(
     client: AsyncClient, duplicate_field: str, new_value: str
 ):
-    await register_user(client)
+    await register_user(client, USER_DATA)
 
     dup_data = USER_DATA.copy()
     if duplicate_field == "email":
@@ -57,7 +45,7 @@ async def test_register_duplicate(
 
 @pytest.mark.asyncio
 async def test_login_success_and_fail(client: AsyncClient):
-    await register_user(client)
+    await register_user(client, USER_DATA)
 
     # Thành công bằng username
     res = await login_user(client, USER_DATA["username"], USER_DATA["password"])
@@ -72,7 +60,7 @@ async def test_login_success_and_fail(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_logout_revokes_access_token(client: AsyncClient):
-    await register_user(client)
+    await register_user(client, USER_DATA)
     tokens = (
         await login_user(client, USER_DATA["username"], USER_DATA["password"])
     ).json()
@@ -88,7 +76,7 @@ async def test_logout_revokes_access_token(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_refresh_rotation_and_reuse_detection(client: AsyncClient):
-    await register_user(client)
+    await register_user(client, USER_DATA)
     tokens = (
         await login_user(client, USER_DATA["username"], USER_DATA["password"])
     ).json()
@@ -117,7 +105,7 @@ async def test_refresh_rotation_and_reuse_detection(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_change_password_invalidates_old_tokens(client: AsyncClient):
-    await register_user(client)
+    await register_user(client, USER_DATA)
     tokens = (
         await login_user(client, USER_DATA["username"], USER_DATA["password"])
     ).json()

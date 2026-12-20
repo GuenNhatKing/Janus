@@ -2,6 +2,14 @@ from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 import pytest
+from helpers import (
+    VIDEO_PREFIX,
+    create_video,
+    create_video_id,
+    make_user_data,
+    make_video_payload,
+    register_and_login,
+)
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,53 +18,8 @@ from app.core.enums import JobName, JobStatus, VideoStatus, VideoVisibility
 from app.models.video import Video
 from app.models.video_job import VideoJob
 
-AUTH_PREFIX = "/api/v1/auth"
-VIDEO_PREFIX = "/api/v1/videos"
-
-OWNER_DATA = {
-    "email": "owner@example.com",
-    "username": "owneruser",
-    "display_name": "Owner User",
-    "password": "Password123!",
-}
-
-OTHER_USER_DATA = {
-    "email": "other@example.com",
-    "username": "otheruser",
-    "display_name": "Other User",
-    "password": "Password123!",
-}
-
-VIDEO_CREATE_PAYLOAD = {
-    "mime_type": "video/mp4",
-    "size_bytes": 1024 * 1024,
-    "caption": "Video test",
-    "description": "Mo ta video test",
-    "visibility": VideoVisibility.PUBLIC.value,
-    "allow_comments": True,
-}
-
-
-async def register_and_login(
-    client: AsyncClient, user_data: dict
-) -> tuple[dict[str, str], str]:
-    reg_res = await client.post(f"{AUTH_PREFIX}/register", json=user_data)
-    assert reg_res.status_code == 201
-    user_id = reg_res.json()["id"]
-
-    login_res = await client.post(
-        f"{AUTH_PREFIX}/login",
-        data={"username": user_data["username"], "password": user_data["password"]},
-    )
-    assert login_res.status_code == 200
-    token = login_res.json()["access_token"]
-    return {"Authorization": f"Bearer {token}"}, user_id
-
-
-async def create_video(
-    client: AsyncClient, headers: dict[str, str], payload: dict = VIDEO_CREATE_PAYLOAD
-):
-    return await client.post(f"{VIDEO_PREFIX}/", json=payload, headers=headers)
+OWNER_DATA = make_user_data("owneruser", "owner@example.com", "Owner User")
+OTHER_USER_DATA = make_user_data("otheruser", "other@example.com", "Other User")
 
 
 @pytest.mark.asyncio
@@ -111,8 +74,7 @@ async def test_create_video_success_and_rollback(
 )
 async def test_create_video_validation_error(client: AsyncClient, bad_override: dict):
     headers, _ = await register_and_login(client, OWNER_DATA)
-    payload = {**VIDEO_CREATE_PAYLOAD, **bad_override}
-    res = await create_video(client, headers, payload)
+    res = await create_video(client, headers, make_video_payload(**bad_override))
     assert res.status_code == 422
 
 
@@ -174,7 +136,7 @@ async def test_thumbnail_upload_url_and_update_video(client: AsyncClient, fake_s
     owner_headers, _ = await register_and_login(client, OWNER_DATA)
     other_headers, _ = await register_and_login(client, OTHER_USER_DATA)
 
-    video_id = (await create_video(client, owner_headers)).json()["video_id"]
+    video_id = await create_video_id(client, owner_headers)
 
     # Không phải owner xin URL thumbnail -> 403
     res_forb = await client.post(
@@ -239,27 +201,12 @@ async def test_list_and_get_videos_visibility(
     owner_headers, owner_id = await register_and_login(client, OWNER_DATA)
     other_headers, _ = await register_and_login(client, OTHER_USER_DATA)
 
-    pub_id = UUID(
-        (
-            await create_video(
-                client,
-                owner_headers,
-                {**VIDEO_CREATE_PAYLOAD, "caption": "Public Published"},
-            )
-        ).json()["video_id"]
-    )
-    priv_id = UUID(
-        (
-            await create_video(
-                client,
-                owner_headers,
-                {
-                    **VIDEO_CREATE_PAYLOAD,
-                    "caption": "Private Video",
-                    "visibility": VideoVisibility.PRIVATE.value,
-                },
-            )
-        ).json()["video_id"]
+    pub_id = await create_video_id(client, owner_headers, caption="Public Published")
+    priv_id = await create_video_id(
+        client,
+        owner_headers,
+        caption="Private Video",
+        visibility=VideoVisibility.PRIVATE.value,
     )
 
     pub_video = await db_session.get(Video, pub_id)

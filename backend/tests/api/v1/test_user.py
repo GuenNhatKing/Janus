@@ -2,6 +2,12 @@ from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 import pytest
+from helpers import (
+    USER_PREFIX,
+    create_video_id,
+    make_user_data,
+    register_and_login,
+)
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -9,63 +15,9 @@ from app.core.enums import VideoStatus, VideoVisibility
 from app.models.user import User
 from app.models.video import Video
 
-AUTH_PREFIX = "/api/v1/auth"
-USER_PREFIX = "/api/v1/users"
-VIDEO_PREFIX = "/api/v1/videos"
-
-USER_1_DATA = {
-    "email": "alice@example.com",
-    "username": "aliceuser",
-    "display_name": "Alice Nguyen",
-    "password": "Password123!",
-}
-
-USER_2_DATA = {
-    "email": "bob@example.com",
-    "username": "bobuser",
-    "display_name": "Bob Tran",
-    "password": "Password123!",
-}
-
-USER_3_DATA = {
-    "email": "charlie@example.com",
-    "username": "charlieuser",
-    "display_name": "Charlie Le",
-    "password": "Password123!",
-}
-
-VIDEO_CREATE_PAYLOAD = {
-    "mime_type": "video/mp4",
-    "size_bytes": 1024 * 1024,
-    "caption": "Video test",
-    "description": "Mo ta video test",
-    "visibility": VideoVisibility.PUBLIC.value,
-    "allow_comments": True,
-}
-
-
-async def register_and_login(
-    client: AsyncClient, user_data: dict
-) -> tuple[dict[str, str], str]:
-    reg_res = await client.post(f"{AUTH_PREFIX}/register", json=user_data)
-    assert reg_res.status_code == 201
-    user_id = reg_res.json()["id"]
-
-    login_res = await client.post(
-        f"{AUTH_PREFIX}/login",
-        data={"username": user_data["username"], "password": user_data["password"]},
-    )
-    assert login_res.status_code == 200
-    token = login_res.json()["access_token"]
-    return {"Authorization": f"Bearer {token}"}, user_id
-
-
-async def create_video(
-    client: AsyncClient, headers: dict[str, str], payload: dict = VIDEO_CREATE_PAYLOAD
-):
-    res = await client.post(f"{VIDEO_PREFIX}/", json=payload, headers=headers)
-    assert res.status_code == 201
-    return UUID(res.json()["video_id"])
+USER_1_DATA = make_user_data("aliceuser", "alice@example.com", "Alice Nguyen")
+USER_2_DATA = make_user_data("bobuser", "bob@example.com", "Bob Tran")
+USER_3_DATA = make_user_data("charlieuser", "charlie@example.com", "Charlie Le")
 
 
 @pytest.mark.asyncio
@@ -236,28 +188,22 @@ async def test_get_user_videos_search_filter_and_pagination(
     owner_headers, owner_id = await register_and_login(client, USER_1_DATA)
     other_headers, _ = await register_and_login(client, USER_2_DATA)
 
-    pub_id = await create_video(
+    pub_id = await create_video_id(
         client,
         owner_headers,
-        {
-            **VIDEO_CREATE_PAYLOAD,
-            "caption": "FastAPI Tutorial",
-            "description": "Huong dan Python",
-        },
+        caption="FastAPI Tutorial",
+        description="Huong dan Python",
     )
-    priv_id = await create_video(
+    priv_id = await create_video_id(
         client,
         owner_headers,
-        {
-            **VIDEO_CREATE_PAYLOAD,
-            "caption": "Private Draft",
-            "visibility": VideoVisibility.PRIVATE.value,
-        },
+        caption="Private Draft",
+        visibility=VideoVisibility.PRIVATE.value,
     )
-    deleted_id = await create_video(
+    deleted_id = await create_video_id(
         client,
         owner_headers,
-        {**VIDEO_CREATE_PAYLOAD, "caption": "Deleted Video"},
+        caption="Deleted Video",
     )
 
     pub_video = await db_session.get(Video, pub_id)
