@@ -82,6 +82,38 @@ class UserNotFoundException(AppException):
         )
 
 
+class LabelNotFoundException(AppException):
+    def __init__(self) -> None:
+        super().__init__(
+            message=VideoMessage.LABEL_NOT_FOUND.value,
+            status_code=404,
+        )
+
+
+class VideoReportAlreadyExistsException(AppException):
+    def __init__(self) -> None:
+        super().__init__(
+            message=VideoMessage.REPORT_ALREADY_EXISTS.value,
+            status_code=409,
+        )
+
+
+class VideoAppealNotAllowedException(AppException):
+    def __init__(self) -> None:
+        super().__init__(
+            message=VideoMessage.APPEAL_NOT_ALLOWED.value,
+            status_code=409,
+        )
+
+
+class VideoAppealAlreadyOpenException(AppException):
+    def __init__(self) -> None:
+        super().__init__(
+            message=VideoMessage.APPEAL_ALREADY_OPEN.value,
+            status_code=409,
+        )
+
+
 class VideoNotFoundException(AppException):
     def __init__(self) -> None:
         super().__init__(message=VideoMessage.NOT_FOUND.value, status_code=404)

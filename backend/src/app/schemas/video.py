@@ -5,7 +5,14 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.constants import VIDEO_CAPTION_MAX_LENGTH
-from app.core.enums import VideoStatus, VideoVisibility
+from app.core.enums import (
+    AppealStatus,
+    ReportStatus,
+    VideoStatus,
+    VideoViolationType,
+    VideoVisibility,
+)
+from app.core.validator import NonEmptyStr
 
 
 class VideoCreateRequest(BaseModel):
@@ -23,6 +30,25 @@ class VideoUpdateRequest(BaseModel):
     visibility: VideoVisibility | None = None
     allow_comments: bool | None = None
     thumbnail_path: str | None = None
+
+
+class VideoLabelsUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label_ids: list[UUID]
+
+
+class VideoReportCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    violation_type: VideoViolationType
+    detail: NonEmptyStr | None = None
+
+
+class VideoAppealCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    detail: NonEmptyStr
 
 
 class VideoResponse(BaseModel):
@@ -78,3 +104,38 @@ class ThumbnailUploadResponse(BaseModel):
 
 class VideoMessageResponse(BaseModel):
     message: str
+
+
+class LabelResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    name: str
+    slug: str
+    description: str | None
+
+
+class VideoLabelsResponse(BaseModel):
+    video_id: UUID
+    labels: list[LabelResponse]
+
+
+class VideoReportResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    video_id: UUID
+    violation_type: VideoViolationType
+    detail: str | None
+    status: ReportStatus
+    created_at: datetime
+
+
+class VideoAppealResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    video_id: UUID
+    detail: str
+    status: AppealStatus
+    created_at: datetime
