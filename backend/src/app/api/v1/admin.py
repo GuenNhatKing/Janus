@@ -3,7 +3,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, status
 
-from app.core.dependencies import get_admin_service, get_current_admin
+from app.core.dependencies import (
+    get_admin_service,
+    get_admin_user_dependency,
+    get_current_admin,
+)
 from app.core.enums import UserRole
 from app.models.user import User
 from app.schemas.admin import (
@@ -59,11 +63,8 @@ async def get_admin_users(
     summary="Lấy thông tin người dùng",
 )
 async def get_admin_user(
-    user_id: UUID,
-    admin_service: Annotated[AdminService, Depends(get_admin_service)],
-    current_admin: Annotated[User, Depends(get_current_admin)],
+    user: Annotated[User, Depends(get_admin_user_dependency)],
 ) -> AdminUserResponse:
-    user = await admin_service.get_user(user_id=user_id, actor=current_admin)
     return AdminUserResponse.model_validate(user)
 
 
