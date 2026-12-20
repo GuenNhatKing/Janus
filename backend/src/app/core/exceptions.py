@@ -54,6 +54,14 @@ class InvalidTokenException(AppException):
         )
 
 
+class PermissionDeniedException(AppException):
+    def __init__(self) -> None:
+        super().__init__(
+            message=AuthMessage.INSUFFICIENT_PERMISSIONS.value,
+            status_code=403,
+        )
+
+
 class OldPasswordIncorrectException(AppException):
     def __init__(self) -> None:
         super().__init__(

@@ -8,7 +8,8 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db_session import AsyncSessionLocal
-from app.core.exceptions import InvalidTokenException
+from app.core.enums import UserRole
+from app.core.exceptions import InvalidTokenException, PermissionDeniedException
 from app.core.security import decode_token
 from app.models.access_token_blacklist import AccessTokenBlacklist
 from app.models.user import User
@@ -113,6 +114,14 @@ async def get_current_active_user(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> User:
     return await _get_active_user(token, db)
+
+
+async def get_current_admin(
+    current_user: Annotated[User, Depends(get_current_active_user)],
+) -> User:
+    if current_user.role != UserRole.ADMIN:
+        raise PermissionDeniedException()
+    return current_user
 
 
 async def get_optional_current_active_user(

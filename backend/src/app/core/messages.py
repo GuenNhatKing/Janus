@@ -26,6 +26,7 @@ class AuthMessage(str, Enum):
     ACCOUNT_INACTIVE = "Tài khoản đã bị vô hiệu hóa"
 
     INVALID_TOKEN = "Token không hợp lệ hoặc đã hết hạn"
+    INSUFFICIENT_PERMISSIONS = "Bạn không có quyền truy cập tài nguyên này"
 
     OLD_PASSWORD_INCORRECT = "Mật khẩu hiện tại không chính xác"
 
