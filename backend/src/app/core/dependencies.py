@@ -132,14 +132,6 @@ async def get_current_admin(
     return current_user
 
 
-async def get_admin_user_dependency(
-    user_id: UUID,
-    admin_service: Annotated[AdminService, Depends(get_admin_service)],
-    current_admin: Annotated[User, Depends(get_current_admin)],
-) -> User:
-    return await admin_service.get_user(user_id=user_id, actor=current_admin)
-
-
 async def get_optional_current_active_user(
     token: Annotated[str | None, Depends(optional_oauth2_scheme)],
     db: Annotated[AsyncSession, Depends(get_db)],
