@@ -1,4 +1,4 @@
-from app.core.messages import AuthMessage, StorageMessage
+from app.core.messages import AuthMessage, StorageMessage, VideoMessage
 
 
 class AppException(Exception):
@@ -67,3 +67,50 @@ class StorageFileNotFoundException(AppException):
             message=f"{StorageMessage.FILE_NOT_FOUND.value}: {key}",
             status_code=404,
         )
+
+
+class VideoNotFoundException(AppException):
+    def __init__(self) -> None:
+        super().__init__(message=VideoMessage.NOT_FOUND.value, status_code=404)
+
+
+class VideoForbiddenException(AppException):
+    def __init__(self) -> None:
+        super().__init__(message=VideoMessage.FORBIDDEN.value, status_code=403)
+
+
+class VideoUploadNotCompletedException(AppException):
+    def __init__(self) -> None:
+        super().__init__(
+            message=VideoMessage.UPLOAD_NOT_COMPLETED.value,
+            status_code=409,
+        )
+
+
+class UploadingJobNotFoundException(AppException):
+    def __init__(self) -> None:
+        super().__init__(
+            message=VideoMessage.UPLOADING_JOB_NOT_FOUND.value,
+            status_code=409,
+        )
+
+
+class InvalidThumbnailPathException(AppException):
+    def __init__(self) -> None:
+        super().__init__(
+            message=VideoMessage.INVALID_THUMBNAIL_PATH.value,
+            status_code=400,
+        )
+
+
+class ThumbnailNotFoundException(AppException):
+    def __init__(self) -> None:
+        super().__init__(
+            message=VideoMessage.THUMBNAIL_NOT_FOUND.value,
+            status_code=404,
+        )
+
+
+class InvalidVideoUpdateException(AppException):
+    def __init__(self) -> None:
+        super().__init__(message=VideoMessage.INVALID_UPDATE.value, status_code=422)

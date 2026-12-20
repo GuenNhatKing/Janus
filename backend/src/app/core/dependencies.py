@@ -17,6 +17,7 @@ from app.repositories.refresh_token_family import RefreshTokenFamilyRepository
 from app.repositories.user import UserRepository
 from app.services.auth_services import AuthService
 from app.services.storage_services import StorageService
+from app.services.video_services import VideoService
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
@@ -38,7 +39,18 @@ def get_storage_service() -> StorageService:
     return StorageService()
 
 
+def get_video_service(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    storage_service: Annotated[StorageService, Depends(get_storage_service)],
+) -> VideoService:
+    return VideoService(db, storage_service)
+
+
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
+optional_oauth2_scheme = OAuth2PasswordBearer(
+    tokenUrl="/api/v1/auth/login",
+    auto_error=False,
+)
 
 
 async def get_current_token(
@@ -47,10 +59,7 @@ async def get_current_token(
     return token
 
 
-async def get_current_active_user(
-    token: Annotated[str, Depends(get_current_token)],
-    db: Annotated[AsyncSession, Depends(get_db)],
-) -> User:
+async def _get_active_user(token: str, db: AsyncSession) -> User:
     try:
         payload = decode_token(token)
         if payload.get("type") != "access":
@@ -83,3 +92,19 @@ async def get_current_active_user(
         raise InvalidTokenException()
 
     return user
+
+
+async def get_current_active_user(
+    token: Annotated[str, Depends(get_current_token)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> User:
+    return await _get_active_user(token, db)
+
+
+async def get_optional_current_active_user(
+    token: Annotated[str | None, Depends(optional_oauth2_scheme)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> User | None:
+    if token is None:
+        return None
+    return await _get_active_user(token, db)
