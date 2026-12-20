@@ -60,6 +60,7 @@ class User(Base, TimestampMixin, SoftDeleteMixin):
         String(URL_MAX_LENGTH), nullable=True
     )
 
+    # Phân quyền & Trạng thái
     role: Mapped[UserRole] = mapped_column(
         SAEnum(UserRole, name="user_role", native_enum=False),
         default=UserRole.USER,
@@ -67,6 +68,7 @@ class User(Base, TimestampMixin, SoftDeleteMixin):
     )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
+    # Bảo mật
     password_hash: Mapped[str | None] = mapped_column(
         String(PASSWORD_HASH_MAX_LENGTH), nullable=True
     )
@@ -77,6 +79,7 @@ class User(Base, TimestampMixin, SoftDeleteMixin):
         nullable=False,
     )
 
+    # Quan hệ bảng
     videos: Mapped[list[Video]] = relationship(back_populates="owner")
     comments: Mapped[list[VideoComment]] = relationship(back_populates="author")
     likes: Mapped[list[VideoLike]] = relationship(back_populates="user")
@@ -95,10 +98,13 @@ class User(Base, TimestampMixin, SoftDeleteMixin):
         back_populates="moderator",
         foreign_keys="[ModerationReview.moderator_id]",
     )
+
+    # Theo dõi người khác
     following_links: Mapped[list[UserFollow]] = relationship(
         back_populates="follower",
         foreign_keys="[UserFollow.follower_id]",
     )
+    # Được người khác theo dõi
     follower_links: Mapped[list[UserFollow]] = relationship(
         back_populates="following",
         foreign_keys="[UserFollow.following_id]",
