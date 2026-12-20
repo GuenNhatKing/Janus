@@ -35,7 +35,7 @@ router = APIRouter(
 async def register(
     payload: RegisterRequest,
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
-):
+) -> User:
     return await auth_service.register(payload=payload)
 
 
@@ -49,7 +49,7 @@ async def register(
 async def login(
     form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
-):
+) -> TokenResponse:
     return await auth_service.login(
         username=form_data.username,
         password=form_data.password,
@@ -67,7 +67,7 @@ async def logout(
     current_user: Annotated[User, Depends(get_current_active_user)],
     token: Annotated[str, Depends(get_current_token)],
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
-):
+) -> MessageResponse:
     await auth_service.logout(user_id=current_user.id, access_token=token)
     return MessageResponse(message="Đăng xuất thành công")
 
@@ -82,7 +82,7 @@ async def logout(
 async def refresh_token(
     payload: RefreshTokenRequest,
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
-):
+) -> TokenResponse:
     return await auth_service.refresh_token(refresh_token=payload.refresh_token)
 
 
@@ -97,7 +97,7 @@ async def change_password(
     payload: ChangePasswordRequest,
     current_user: Annotated[User, Depends(get_current_active_user)],
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
-):
+) -> MessageResponse:
     await auth_service.change_password(
         user=current_user,
         old_password=payload.old_password,
