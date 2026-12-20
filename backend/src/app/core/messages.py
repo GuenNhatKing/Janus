@@ -64,6 +64,9 @@ class VideoMessage(str, Enum):
     APPEAL_ALREADY_OPEN = "Video đã có đơn khiếu nại đang chờ xử lý"
 
 
+class LabelMessage(str, Enum):
+    ALREADY_EXISTS = "Tên hoặc slug nhãn đã được sử dụng"
+
 
 class CommentMessage(str, Enum):
     NOT_FOUND = "Không tìm thấy bình luận"

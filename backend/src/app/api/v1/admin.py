@@ -3,7 +3,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, status
 
-from app.core.dependencies import get_admin_service, get_current_admin
+from app.core.dependencies import (
+    get_admin_service,
+    get_current_admin,
+    get_label_service,
+)
 from app.core.enums import UserRole
 from app.models.user import User
 from app.schemas.admin import (
@@ -11,8 +15,10 @@ from app.schemas.admin import (
     AdminUserResponse,
     AdminUserUpdateRequest,
 )
-from app.schemas.video import VideoMessageResponse
+from app.schemas.label import LabelCreateRequest, LabelUpdateRequest
+from app.schemas.video import LabelResponse, VideoMessageResponse
 from app.services.admin_services import AdminService
+from app.services.label_services import LabelService
 
 router = APIRouter(
     prefix="/admin",
@@ -113,3 +119,50 @@ async def delete_admin_video(
 ) -> VideoMessageResponse:
     await admin_service.delete_video(video_id=video_id)
     return VideoMessageResponse(message="Xóa video thành công")
+
+
+@router.post(
+    "/labels",
+    response_model=LabelResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Tạo nhãn",
+)
+async def create_admin_label(
+    payload: LabelCreateRequest,
+    current_admin: Annotated[User, Depends(get_current_admin)],
+    label_service: Annotated[LabelService, Depends(get_label_service)],
+) -> LabelResponse:
+    label = await label_service.create_label(payload=payload)
+    return LabelResponse.model_validate(label)
+
+
+@router.patch(
+    "/labels/{label_id}",
+    response_model=LabelResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Cập nhật nhãn",
+)
+async def update_admin_label(
+    label_id: UUID,
+    payload: LabelUpdateRequest,
+    current_admin: Annotated[User, Depends(get_current_admin)],
+    label_service: Annotated[LabelService, Depends(get_label_service)],
+) -> LabelResponse:
+    label = await label_service.update_label(
+        label_id=label_id,
+        payload=payload,
+    )
+    return LabelResponse.model_validate(label)
+
+
+@router.delete(
+    "/labels/{label_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Xóa nhãn",
+)
+async def delete_admin_label(
+    label_id: UUID,
+    current_admin: Annotated[User, Depends(get_current_admin)],
+    label_service: Annotated[LabelService, Depends(get_label_service)],
+) -> None:
+    await label_service.delete_label(label_id=label_id)

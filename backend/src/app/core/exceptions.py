@@ -1,6 +1,7 @@
 from app.core.messages import (
     AuthMessage,
     CommentMessage,
+    LabelMessage,
     StorageMessage,
     UserMessage,
     VideoMessage,
@@ -104,6 +105,14 @@ class LabelNotFoundException(AppException):
         super().__init__(
             message=VideoMessage.LABEL_NOT_FOUND.value,
             status_code=404,
+        )
+
+
+class LabelAlreadyExistsException(AppException):
+    def __init__(self) -> None:
+        super().__init__(
+            message=LabelMessage.ALREADY_EXISTS.value,
+            status_code=409,
         )
 
 

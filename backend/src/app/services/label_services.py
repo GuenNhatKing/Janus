@@ -1,8 +1,11 @@
+from uuid import UUID
+
 from sqlalchemy import and_, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.enums import VideoStatus, VideoVisibility
-from app.core.exceptions import LabelNotFoundException
+from app.core.exceptions import LabelAlreadyExistsException, LabelNotFoundException
 from app.models.label import Label
 from app.models.user import User
 from app.models.video import Video
@@ -10,12 +13,97 @@ from app.models.video_label import VideoLabel
 from app.repositories.base import Page
 from app.repositories.label import LabelRepository
 from app.repositories.video import VideoRepository
+from app.repositories.video_label import VideoLabelRepository
+from app.schemas.label import LabelCreateRequest, LabelUpdateRequest
 
 
 class LabelService:
     def __init__(self, db: AsyncSession) -> None:
+        self.db = db
         self.label_repo = LabelRepository(db)
         self.video_repo = VideoRepository(db)
+        self.video_label_repo = VideoLabelRepository(db)
+
+    async def create_label(self, payload: LabelCreateRequest) -> Label:
+        if await self.label_repo.exists([Label.name == payload.name]) or await (
+            self.label_repo.exists([Label.slug == payload.slug])
+        ):
+            raise LabelAlreadyExistsException()
+
+        try:
+            label = await self.label_repo.create(
+                {
+                    "name": payload.name,
+                    "slug": payload.slug,
+                    "description": payload.description,
+                }
+            )
+            await self.db.commit()
+            await self.db.refresh(label)
+            return label
+        except IntegrityError:
+            await self.db.rollback()
+            if await self.label_repo.exists(
+                [Label.name == payload.name]
+            ) or await self.label_repo.exists([Label.slug == payload.slug]):
+                raise LabelAlreadyExistsException() from None
+            raise
+        except Exception:
+            await self.db.rollback()
+            raise
+
+    async def update_label(
+        self,
+        label_id: UUID,
+        payload: LabelUpdateRequest,
+    ) -> Label:
+        label = await self.label_repo.get_by_id(label_id)
+        if label is None:
+            raise LabelNotFoundException()
+
+        update_data = payload.model_dump(exclude_unset=True)
+        if not update_data:
+            return label
+
+        name = update_data.get("name", label.name)
+        slug = update_data.get("slug", label.slug)
+        if await self.label_repo.exists(
+            [Label.name == name, Label.id != label.id]
+        ) or await self.label_repo.exists(
+            [Label.slug == slug, Label.id != label.id]
+        ):
+            raise LabelAlreadyExistsException()
+
+        try:
+            await self.label_repo.update(label, update_data)
+            await self.db.commit()
+            await self.db.refresh(label)
+            return label
+        except IntegrityError:
+            await self.db.rollback()
+            if await self.label_repo.exists(
+                [Label.name == name, Label.id != label.id]
+            ) or await self.label_repo.exists(
+                [Label.slug == slug, Label.id != label.id]
+            ):
+                raise LabelAlreadyExistsException() from None
+            raise
+        except Exception:
+            await self.db.rollback()
+            raise
+
+    async def delete_label(self, label_id: UUID) -> None:
+        label = await self.label_repo.get_by_id(label_id)
+        if label is None:
+            raise LabelNotFoundException()
+
+        try:
+            await self.video_label_repo.delete_by_label_id(label.id)
+            await self.label_repo.delete(label)
+            await self.db.commit()
+        except Exception:
+            await self.db.rollback()
+            raise
 
     async def list_labels(
         self,
