@@ -1,13 +1,8 @@
 from email.message import EmailMessage
 
 import aiosmtplib
-from aiosmtplib.errors import SMTPException
 
 from app.core.config import settings
-
-
-class EmailServiceError(Exception):
-    """Raised when an email provider cannot deliver a message."""
 
 
 class EmailService:
@@ -29,15 +24,12 @@ Janus
 """
         )
 
-        try:
-            await aiosmtplib.send(
-                message,
-                hostname=settings.smtp_host,
-                port=settings.smtp_port,
-                username=settings.smtp_user,
-                password=settings.smtp_password,
-                use_tls=settings.smtp_port == 465,
-                timeout=15,
-            )
-        except (SMTPException, OSError, TimeoutError) as exc:
-            raise EmailServiceError("SMTP email delivery failed") from exc
+        await aiosmtplib.send(
+            message,
+            hostname=settings.smtp_host,
+            port=settings.smtp_port,
+            username=settings.smtp_user,
+            password=settings.smtp_password,
+            use_tls=settings.smtp_port == 465,
+            timeout=15,
+        )

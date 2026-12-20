@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 import jwt
+from aiosmtplib.errors import SMTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -41,7 +42,7 @@ from app.repositories.refresh_token import RefreshTokenRepository
 from app.repositories.refresh_token_family import RefreshTokenFamilyRepository
 from app.repositories.user import UserRepository
 from app.schemas.auth import RegisterRequest, TokenResponse
-from app.services.email_services import EmailService, EmailServiceError
+from app.services.email_services import EmailService
 from app.utils.otp import generate_otp
 
 
@@ -119,7 +120,7 @@ class AuthService:
 
         try:
             await self.email_service.send_verification_otp(user.email, otp)
-        except EmailServiceError as exc:
+        except (SMTPException, OSError, TimeoutError) as exc:
             raise EmailDeliveryFailedException() from exc
 
     async def confirm_email_verification(self, email: str, otp: str) -> None:
