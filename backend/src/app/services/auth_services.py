@@ -188,7 +188,11 @@ class AuthService:
                 await self.db.commit()
             raise InvalidTokenException()
 
-        if family.status is not None or token_record.expires_at <= now:
+        expires_at = token_record.expires_at
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+
+        if family.status is not None or expires_at <= now:
             raise InvalidTokenException()
 
         user = await self.user_repo.get_by_id(sub)
