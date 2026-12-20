@@ -1,16 +1,54 @@
-# tests/conftest.py
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Generator
 
+import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from app.core.dependencies import get_db
+from app.core.dependencies import get_db, get_storage_service
 from app.main import app
 from app.models.base import Base
 
 # Dùng SQLite trong RAM
 TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"
+
+
+class FakeStorageService:
+    def __init__(self) -> None:
+        self.files: set[str] = set()
+        self.fail_presign: bool = False
+        self.fail_delete_keys: list[str] = []
+        self.deleted_keys: list[str] = []
+
+    async def generate_presigned_upload_url(
+        self, key: str, content_type: str, expires_in: int
+    ) -> str:
+        if self.fail_presign:
+            raise RuntimeError("Storage presign error")
+        return f"https://fake-storage.local/upload/{key}?ct={content_type}&exp={expires_in}"
+
+    async def file_exists(self, key: str) -> bool:
+        return key in self.files
+
+    async def list_files(self, prefix: str) -> list[dict[str, str]]:
+        return [{"key": key} for key in sorted(self.files) if key.startswith(prefix)]
+
+    async def delete_files_batch(self, keys: list[str]) -> list[str]:
+        if self.fail_delete_keys:
+            return self.fail_delete_keys
+        self.deleted_keys.extend(keys)
+        for key in keys:
+            self.files.discard(key)
+        return []
+
+
+@pytest.fixture
+def fake_storage() -> Generator[FakeStorageService, None, None]:
+    storage = FakeStorageService()
+    yield storage
+    storage.files.clear()
+    storage.deleted_keys.clear()
+    storage.fail_delete_keys.clear()
 
 
 @pytest_asyncio.fixture
@@ -30,12 +68,15 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
 
 
 @pytest_asyncio.fixture
-async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
-    # Override get_db sang session RAM
+async def client(
+    db_session: AsyncSession, fake_storage: FakeStorageService
+) -> AsyncGenerator[AsyncClient, None]:
+    # Override get_db và get_storage_service sang bản giả lập trong RAM
     async def override_get_db() -> AsyncGenerator[AsyncSession, None]:
         yield db_session
 
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_storage_service] = lambda: fake_storage
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"
