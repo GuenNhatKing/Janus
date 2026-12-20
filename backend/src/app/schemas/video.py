@@ -1,0 +1,80 @@
+from datetime import datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.core.constants import VIDEO_CAPTION_MAX_LENGTH
+from app.core.enums import VideoStatus, VideoVisibility
+
+
+class VideoCreateRequest(BaseModel):
+    mime_type: Literal["video/mp4"] = "video/mp4"
+    size_bytes: int = Field(gt=0)
+    caption: str | None = Field(default=None, max_length=VIDEO_CAPTION_MAX_LENGTH)
+    description: str | None = None
+    visibility: VideoVisibility = VideoVisibility.PUBLIC
+    allow_comments: bool = True
+
+
+class VideoUpdateRequest(BaseModel):
+    caption: str | None = Field(default=None, max_length=VIDEO_CAPTION_MAX_LENGTH)
+    description: str | None = None
+    visibility: VideoVisibility | None = None
+    allow_comments: bool | None = None
+    thumbnail_path: str | None = None
+
+
+class VideoResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    owner_id: UUID
+    thumbnail_path: str | None
+    hls_master_path: str | None
+    mime_type: str
+    size_bytes: int
+    video_duration_ms: int | None
+    width: int | None
+    height: int | None
+    caption: str | None
+    description: str | None
+    visibility: VideoVisibility
+    allow_comments: bool
+    status: VideoStatus
+    view_count: int
+    like_count: int
+    comment_count: int
+    published_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class VideoListResponse(BaseModel):
+    items: list[VideoResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+
+
+class VideoUploadResponse(BaseModel):
+    video_id: UUID
+    upload_url: str
+    storage_path: str
+    expires_in: int
+
+
+class VideoUploadCompleteResponse(BaseModel):
+    message: str
+    video_status: VideoStatus
+
+
+class ThumbnailUploadResponse(BaseModel):
+    upload_url: str
+    thumbnail_path: str
+    expires_in: int
+
+
+class VideoMessageResponse(BaseModel):
+    message: str
