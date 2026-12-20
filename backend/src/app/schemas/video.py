@@ -131,6 +131,14 @@ class VideoReportResponse(BaseModel):
     created_at: datetime
 
 
+class VideoReportListResponse(BaseModel):
+    items: list[VideoReportResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+
+
 class VideoAppealResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -139,3 +147,11 @@ class VideoAppealResponse(BaseModel):
     detail: str
     status: AppealStatus
     created_at: datetime
+
+
+class VideoAppealListResponse(BaseModel):
+    items: list[VideoAppealResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int

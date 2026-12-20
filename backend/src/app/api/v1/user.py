@@ -12,7 +12,14 @@ from app.core.enums import VideoStatus, VideoVisibility
 from app.models.user import User
 from app.schemas.auth import UserResponse
 from app.schemas.user import UserListResponse, UserPublicResponse, UserUpdateRequest
-from app.schemas.video import VideoListResponse, VideoResponse
+from app.schemas.video import (
+    VideoAppealListResponse,
+    VideoAppealResponse,
+    VideoListResponse,
+    VideoReportListResponse,
+    VideoReportResponse,
+    VideoResponse,
+)
 from app.services.user_services import UserService
 
 router = APIRouter(
@@ -71,6 +78,188 @@ async def update_me(
     user_service: Annotated[UserService, Depends(get_user_service)],
 ) -> User:
     return await user_service.update_me(user=current_user, payload=payload)
+
+
+@router.get(
+    "/me/liked-videos",
+    response_model=VideoListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Lấy danh sách video đã thích",
+)
+async def get_my_liked_videos(
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    user_service: Annotated[UserService, Depends(get_user_service)],
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> VideoListResponse:
+    result = await user_service.get_liked_videos(
+        user=current_user,
+        page=page,
+        page_size=page_size,
+    )
+    return VideoListResponse(
+        items=[VideoResponse.model_validate(video) for video in result.items],
+        total=result.total,
+        page=result.page,
+        page_size=result.page_size,
+        total_pages=result.total_pages,
+    )
+
+
+@router.get(
+    "/me/bookmarks",
+    response_model=VideoListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Lấy danh sách video đã lưu",
+)
+async def get_my_bookmarks(
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    user_service: Annotated[UserService, Depends(get_user_service)],
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> VideoListResponse:
+    result = await user_service.get_bookmarked_videos(
+        user=current_user,
+        page=page,
+        page_size=page_size,
+    )
+    return VideoListResponse(
+        items=[VideoResponse.model_validate(video) for video in result.items],
+        total=result.total,
+        page=result.page,
+        page_size=result.page_size,
+        total_pages=result.total_pages,
+    )
+
+
+@router.get(
+    "/me/reports",
+    response_model=VideoReportListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Lấy danh sách báo cáo video của tôi",
+)
+async def get_my_reports(
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    user_service: Annotated[UserService, Depends(get_user_service)],
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> VideoReportListResponse:
+    result = await user_service.get_my_reports(
+        user=current_user,
+        page=page,
+        page_size=page_size,
+    )
+    return VideoReportListResponse(
+        items=[VideoReportResponse.model_validate(report) for report in result.items],
+        total=result.total,
+        page=result.page,
+        page_size=result.page_size,
+        total_pages=result.total_pages,
+    )
+
+
+@router.get(
+    "/me/appeals",
+    response_model=VideoAppealListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Lấy danh sách khiếu nại video của tôi",
+)
+async def get_my_appeals(
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    user_service: Annotated[UserService, Depends(get_user_service)],
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> VideoAppealListResponse:
+    result = await user_service.get_my_appeals(
+        user=current_user,
+        page=page,
+        page_size=page_size,
+    )
+    return VideoAppealListResponse(
+        items=[VideoAppealResponse.model_validate(appeal) for appeal in result.items],
+        total=result.total,
+        page=result.page,
+        page_size=result.page_size,
+        total_pages=result.total_pages,
+    )
+
+
+@router.get(
+    "/{user_id}/followings",
+    response_model=UserListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Lấy danh sách người dùng đang được theo dõi",
+)
+async def get_user_followings(
+    user_id: UUID,
+    user_service: Annotated[UserService, Depends(get_user_service)],
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> UserListResponse:
+    result = await user_service.get_user_followings(
+        user_id=user_id,
+        page=page,
+        page_size=page_size,
+    )
+    return UserListResponse(
+        items=[UserPublicResponse.model_validate(user) for user in result.items],
+        total=result.total,
+        page=result.page,
+        page_size=result.page_size,
+        total_pages=result.total_pages,
+    )
+
+
+@router.get(
+    "/{user_id}/followers",
+    response_model=UserListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Lấy danh sách người dùng đang theo dõi",
+)
+async def get_user_followers(
+    user_id: UUID,
+    user_service: Annotated[UserService, Depends(get_user_service)],
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> UserListResponse:
+    result = await user_service.get_user_followers(
+        user_id=user_id,
+        page=page,
+        page_size=page_size,
+    )
+    return UserListResponse(
+        items=[UserPublicResponse.model_validate(user) for user in result.items],
+        total=result.total,
+        page=result.page,
+        page_size=result.page_size,
+        total_pages=result.total_pages,
+    )
+
+
+@router.put(
+    "/{user_id}/follow",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Theo dõi người dùng",
+)
+async def follow_user(
+    user_id: UUID,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    user_service: Annotated[UserService, Depends(get_user_service)],
+) -> None:
+    await user_service.follow_user(follower=current_user, following_id=user_id)
+
+
+@router.delete(
+    "/{user_id}/follow",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Bỏ theo dõi người dùng",
+)
+async def unfollow_user(
+    user_id: UUID,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    user_service: Annotated[UserService, Depends(get_user_service)],
+) -> None:
+    await user_service.unfollow_user(follower=current_user, following_id=user_id)
 
 
 @router.get(

@@ -32,6 +32,7 @@ class AuthMessage(str, Enum):
 
 class UserMessage(str, Enum):
     NOT_FOUND = "Không tìm thấy người dùng"
+    CANNOT_FOLLOW_SELF = "Bạn không thể theo dõi chính mình"
 
 
 class StorageMessage(str, Enum):

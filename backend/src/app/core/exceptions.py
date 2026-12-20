@@ -82,6 +82,14 @@ class UserNotFoundException(AppException):
         )
 
 
+class UserCannotFollowSelfException(AppException):
+    def __init__(self) -> None:
+        super().__init__(
+            message=UserMessage.CANNOT_FOLLOW_SELF.value,
+            status_code=400,
+        )
+
+
 class LabelNotFoundException(AppException):
     def __init__(self) -> None:
         super().__init__(

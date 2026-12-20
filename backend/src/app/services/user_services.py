@@ -1,16 +1,28 @@
 from uuid import UUID
 
-from sqlalchemy import or_
+from sqlalchemy import ColumnElement, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.enums import VideoStatus, VideoVisibility
-from app.core.exceptions import UserNotFoundException, UsernameAlreadyExistsException
+from app.core.exceptions import (
+    UserCannotFollowSelfException,
+    UserNotFoundException,
+    UsernameAlreadyExistsException,
+)
 from app.models.user import User
+from app.models.user_follow import UserFollow
 from app.models.video import Video
+from app.models.video_appeal import VideoAppeal
+from app.models.video_report import VideoReport
 from app.repositories.base import Page
 from app.repositories.user import UserRepository
+from app.repositories.user_follow import UserFollowRepository
 from app.repositories.video import VideoRepository
+from app.repositories.video_appeal import VideoAppealRepository
+from app.repositories.video_bookmark import VideoBookmarkRepository
+from app.repositories.video_like import VideoLikeRepository
+from app.repositories.video_report import VideoReportRepository
 from app.schemas.user import UserUpdateRequest
 
 
@@ -18,7 +30,12 @@ class UserService:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
         self.user_repo = UserRepository(db)
+        self.user_follow_repo = UserFollowRepository(db)
         self.video_repo = VideoRepository(db)
+        self.video_like_repo = VideoLikeRepository(db)
+        self.video_bookmark_repo = VideoBookmarkRepository(db)
+        self.video_report_repo = VideoReportRepository(db)
+        self.video_appeal_repo = VideoAppealRepository(db)
 
     async def list_users(
         self,
@@ -134,4 +151,146 @@ class UserService:
             page_size=page_size,
             order_by=[Video.created_at.desc(), Video.id.desc()],
             conditions=conditions,
+        )
+
+    async def get_user_followings(
+        self,
+        user_id: UUID,
+        page: int,
+        page_size: int,
+    ) -> Page[User]:
+        user = await self.get_user(user_id)
+        return await self.user_follow_repo.get_followings(
+            user_id=user.id,
+            page=page,
+            page_size=page_size,
+        )
+
+    async def get_user_followers(
+        self,
+        user_id: UUID,
+        page: int,
+        page_size: int,
+    ) -> Page[User]:
+        user = await self.get_user(user_id)
+        return await self.user_follow_repo.get_followers(
+            user_id=user.id,
+            page=page,
+            page_size=page_size,
+        )
+
+    async def follow_user(self, follower: User, following_id: UUID) -> None:
+        if follower.id == following_id:
+            raise UserCannotFollowSelfException()
+
+        following = await self.user_repo.get_by_id_for_update(following_id)
+        if (
+            following is None
+            or not following.is_active
+            or following.deleted_at is not None
+        ):
+            raise UserNotFoundException()
+
+        conditions = [
+            UserFollow.follower_id == follower.id,
+            UserFollow.following_id == following.id,
+        ]
+        if await self.user_follow_repo.exists(conditions):
+            await self.db.commit()
+            return
+
+        try:
+            await self.user_follow_repo.create(
+                {
+                    "follower_id": follower.id,
+                    "following_id": following.id,
+                }
+            )
+            await self.db.commit()
+        except IntegrityError:
+            await self.db.rollback()
+            if await self.user_follow_repo.exists(conditions):
+                return
+            raise
+        except Exception:
+            await self.db.rollback()
+            raise
+
+    async def unfollow_user(self, follower: User, following_id: UUID) -> None:
+        if follower.id == following_id:
+            raise UserCannotFollowSelfException()
+
+        following = await self.get_user(following_id)
+        try:
+            await self.user_follow_repo.delete_follow(
+                follower_id=follower.id,
+                following_id=following.id,
+            )
+            await self.db.commit()
+        except Exception:
+            await self.db.rollback()
+            raise
+
+    def _visible_video_conditions(self, user: User) -> list[ColumnElement[bool]]:
+        return [
+            Video.deleted_at.is_(None),
+            or_(
+                Video.owner_id == user.id,
+                (
+                    (Video.visibility == VideoVisibility.PUBLIC)
+                    & (Video.status == VideoStatus.PUBLISHED)
+                ),
+            ),
+        ]
+
+    async def get_liked_videos(
+        self,
+        user: User,
+        page: int,
+        page_size: int,
+    ) -> Page[Video]:
+        return await self.video_like_repo.get_videos_by_user(
+            user_id=user.id,
+            page=page,
+            page_size=page_size,
+            conditions=self._visible_video_conditions(user),
+        )
+
+    async def get_bookmarked_videos(
+        self,
+        user: User,
+        page: int,
+        page_size: int,
+    ) -> Page[Video]:
+        return await self.video_bookmark_repo.get_videos_by_user(
+            user_id=user.id,
+            page=page,
+            page_size=page_size,
+            conditions=self._visible_video_conditions(user),
+        )
+
+    async def get_my_reports(
+        self,
+        user: User,
+        page: int,
+        page_size: int,
+    ) -> Page[VideoReport]:
+        return await self.video_report_repo.get_with_pagination(
+            page=page,
+            page_size=page_size,
+            order_by=[VideoReport.created_at.desc(), VideoReport.id.desc()],
+            conditions=[VideoReport.reporter_id == user.id],
+        )
+
+    async def get_my_appeals(
+        self,
+        user: User,
+        page: int,
+        page_size: int,
+    ) -> Page[VideoAppeal]:
+        return await self.video_appeal_repo.get_with_pagination(
+            page=page,
+            page_size=page_size,
+            order_by=[VideoAppeal.created_at.desc(), VideoAppeal.id.desc()],
+            conditions=[VideoAppeal.appellant_id == user.id],
         )
