@@ -45,13 +45,13 @@ from app.repositories.video_label import VideoLabelRepository
 from app.repositories.video_like import VideoLikeRepository
 from app.repositories.video_report import VideoReportRepository
 from app.schemas.video import (
+    ThumbnailUploadResponse,
     VideoAppealCreateRequest,
     VideoCreateRequest,
     VideoReportCreateRequest,
     VideoUpdateRequest,
     VideoUploadCompleteResponse,
     VideoUploadResponse,
-    ThumbnailUploadResponse,
 )
 from app.services.storage_services import StorageService
 
