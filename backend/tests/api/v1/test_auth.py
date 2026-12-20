@@ -94,7 +94,7 @@ async def test_refresh_rotation_and_reuse_detection(client: AsyncClient):
     ).json()
     old_refresh = tokens["refresh_token"]
 
-    # 1. Rotation bình thường
+    # Rotation bình thường
     res = await client.post(
         f"{AUTH_PREFIX}/refresh", json={"refresh_token": old_refresh}
     )
@@ -102,13 +102,13 @@ async def test_refresh_rotation_and_reuse_detection(client: AsyncClient):
     new_refresh = res.json()["refresh_token"]
     assert new_refresh != old_refresh
 
-    # 2. Reuse attack: dùng lại refresh token cũ -> 401 & family bị COMPROMISED
+    # Reuse attack: dùng lại refresh token cũ -> 401 & family bị COMPROMISED
     res_reuse = await client.post(
         f"{AUTH_PREFIX}/refresh", json={"refresh_token": old_refresh}
     )
     assert res_reuse.status_code == 401
 
-    # 3. Token mới trong cùng family cũng bị khóa -> 401
+    # Token mới trong cùng family cũng bị khóa -> 401
     res_new = await client.post(
         f"{AUTH_PREFIX}/refresh", json={"refresh_token": new_refresh}
     )

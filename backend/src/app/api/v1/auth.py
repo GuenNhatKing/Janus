@@ -25,7 +25,6 @@ router = APIRouter(
 )
 
 
-# 1. POST /auth/register
 @router.post(
     "/register",
     response_model=UserResponse,
@@ -39,7 +38,6 @@ async def register(
     return await auth_service.register(payload=payload)
 
 
-# 2. POST /auth/login
 @router.post(
     "/login",
     response_model=TokenResponse,
@@ -56,7 +54,6 @@ async def login(
     )
 
 
-# 3. POST /auth/logout
 @router.post(
     "/logout",
     response_model=MessageResponse,
@@ -72,7 +69,6 @@ async def logout(
     return MessageResponse(message="Đăng xuất thành công")
 
 
-# 4. POST /auth/refresh
 @router.post(
     "/refresh",
     response_model=TokenResponse,
@@ -86,7 +82,6 @@ async def refresh_token(
     return await auth_service.refresh_token(refresh_token=payload.refresh_token)
 
 
-# 5. POST /auth/change-password
 @router.post(
     "/change-password",
     response_model=MessageResponse,

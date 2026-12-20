@@ -40,10 +40,6 @@ class AuthService:
         self.refresh_token_repo = RefreshTokenRepository(db)
         self.family_repo = RefreshTokenFamilyRepository(db)
 
-    # -------------------------
-    # 1. Register
-    # -------------------------
-
     async def register(self, payload: RegisterRequest) -> User:
         email = payload.email
         username = payload.username
@@ -74,10 +70,6 @@ class AuthService:
             if await self.user_repo.exists([User.email == email]):
                 raise EmailAlreadyExistsException() from None
             raise UsernameAlreadyExistsException() from None
-
-    # -------------------------
-    # 2. Login
-    # -------------------------
 
     async def login(self, username: str, password: str) -> TokenResponse:
         user = await self.user_repo.get_by_identifier(username.strip().lower())
@@ -120,10 +112,6 @@ class AuthService:
             token_type="bearer",
         )
 
-    # -------------------------
-    # 3. Logout
-    # -------------------------
-
     async def logout(self, user_id: UUID, access_token: str) -> None:
         try:
             payload = decode_token(access_token)
@@ -151,10 +139,6 @@ class AuthService:
         family.revoked_at = now
 
         await self.db.commit()
-
-    # -------------------------
-    # 4. Refresh Token
-    # -------------------------
 
     async def refresh_token(self, refresh_token: str) -> TokenResponse:
         try:
@@ -232,10 +216,6 @@ class AuthService:
             refresh_token=new_refresh_token,
             token_type="bearer",
         )
-
-    # -------------------------
-    # 5. Change Password
-    # -------------------------
 
     async def change_password(
         self,

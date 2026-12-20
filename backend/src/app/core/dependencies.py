@@ -58,12 +58,12 @@ async def get_current_active_user(
     except (jwt.InvalidTokenError, KeyError, ValueError, TypeError, OverflowError):
         raise InvalidTokenException() from None
 
-    # 1. Kiểm tra Access Token đã bị đưa vào blacklist chưa
+    # Kiểm tra Access Token đã bị đưa vào blacklist chưa
     blacklist_repo = AccessTokenBlacklistRepository(db)
     if await blacklist_repo.exists([AccessTokenBlacklist.jti == jti]):
         raise InvalidTokenException()
 
-    # 2. Kiểm tra User còn tồn tại, active và khớp token_version
+    # Kiểm tra User còn tồn tại, active và khớp token_version
     user_repo = UserRepository(db)
     user = await user_repo.get_by_id(user_id)
     if (
@@ -74,7 +74,7 @@ async def get_current_active_user(
     ):
         raise InvalidTokenException()
 
-    # 3. Kiểm tra Family chưa bị revoke / compromised
+    # Kiểm tra Family chưa bị revoke / compromised
     family_repo = RefreshTokenFamilyRepository(db)
     family = await family_repo.get_by_id(family_id)
     if family is None or family.user_id != user_id or family.status is not None:
