@@ -8,12 +8,12 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     DateTime,
-    Enum,
     ForeignKey,
     Integer,
     String,
     Text,
 )
+from sqlalchemy import Enum as SAEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.constants import (
@@ -78,7 +78,7 @@ class Video(Base, TimestampMixin, SoftDeleteMixin):
 
     # Cấu hình
     visibility: Mapped[VideoVisibility] = mapped_column(
-        Enum(VideoVisibility, name="video_visibility", native_enum=False),
+        SAEnum(VideoVisibility, name="video_visibility", native_enum=False),
         default=VideoVisibility.PUBLIC,
         index=True,
         nullable=False,
@@ -87,7 +87,7 @@ class Video(Base, TimestampMixin, SoftDeleteMixin):
 
     # Trạng thái xử lý
     status: Mapped[VideoStatus] = mapped_column(
-        Enum(VideoStatus, name="video_status", native_enum=False),
+        SAEnum(VideoStatus, name="video_status", native_enum=False),
         default=VideoStatus.PROCESSING,
         index=True,
         nullable=False,
