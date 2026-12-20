@@ -61,3 +61,10 @@ class VideoMessage(str, Enum):
     REPORT_ALREADY_EXISTS = "Bạn đã báo cáo video này"
     APPEAL_NOT_ALLOWED = "Chỉ có thể khiếu nại video đã bị từ chối"
     APPEAL_ALREADY_OPEN = "Video đã có đơn khiếu nại đang chờ xử lý"
+
+
+
+class CommentMessage(str, Enum):
+    NOT_FOUND = "Không tìm thấy bình luận"
+    INVALID_PARENT = "Bình luận trả lời phải trỏ đến bình luận gốc thuộc cùng video"
+    COMMENTS_DISABLED = "Video không cho phép bình luận"

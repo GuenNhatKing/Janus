@@ -15,6 +15,9 @@ from app.schemas.video import (
     VideoAppealCreateRequest,
     VideoAppealResponse,
     VideoCreateRequest,
+    VideoCommentCreateRequest,
+    VideoCommentListResponse,
+    VideoCommentResponse,
     VideoLabelsResponse,
     VideoLabelsUpdateRequest,
     VideoListResponse,
@@ -239,6 +242,54 @@ async def create_video_appeal(
         payload=payload,
     )
     return VideoAppealResponse.model_validate(appeal)
+
+
+@router.get(
+    "/{video_id}/comments",
+    response_model=VideoCommentListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Lấy danh sách bình luận gốc của video",
+)
+async def get_video_comments(
+    video_id: UUID,
+    video_service: Annotated[VideoService, Depends(get_video_service)],
+    current_user: Annotated[User | None, Depends(get_optional_current_active_user)],
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> VideoCommentListResponse:
+    result = await video_service.get_video_comments(
+        video_id=video_id,
+        current_user=current_user,
+        page=page,
+        page_size=page_size,
+    )
+    return VideoCommentListResponse(
+        items=[VideoCommentResponse.model_validate(item) for item in result.items],
+        total=result.total,
+        page=result.page,
+        page_size=result.page_size,
+        total_pages=result.total_pages,
+    )
+
+
+@router.post(
+    "/{video_id}/comments",
+    response_model=VideoCommentResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Tạo bình luận hoặc trả lời bình luận",
+)
+async def create_video_comment(
+    video_id: UUID,
+    payload: VideoCommentCreateRequest,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    video_service: Annotated[VideoService, Depends(get_video_service)],
+) -> VideoCommentResponse:
+    comment = await video_service.create_video_comment(
+        video_id=video_id,
+        author=current_user,
+        payload=payload,
+    )
+    return VideoCommentResponse.model_validate(comment)
 
 
 @router.get(

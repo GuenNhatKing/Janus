@@ -10,11 +10,13 @@ from app.core.enums import (
     JobName,
     JobStatus,
     ReportStatus,
+    UserRole,
     VideoStatus,
     VideoViolationType,
     VideoVisibility,
 )
 from app.core.exceptions import (
+    InvalidCommentParentException,
     InvalidThumbnailPathException,
     InvalidVideoUpdateException,
     LabelNotFoundException,
@@ -23,6 +25,8 @@ from app.core.exceptions import (
     UploadingJobNotFoundException,
     VideoAppealAlreadyOpenException,
     VideoAppealNotAllowedException,
+    VideoCommentNotFoundException,
+    VideoCommentsDisabledException,
     VideoForbiddenException,
     VideoNotFoundException,
     VideoReportAlreadyExistsException,
@@ -32,6 +36,7 @@ from app.core.messages import VideoMessage
 from app.models.label import Label
 from app.models.user import User
 from app.models.video import Video
+from app.models.video_comment import VideoComment
 from app.models.video_appeal import VideoAppeal
 from app.models.video_job import VideoJob
 from app.models.video_report import VideoReport
@@ -40,6 +45,8 @@ from app.repositories.label import LabelRepository
 from app.repositories.video import VideoRepository
 from app.repositories.video_appeal import VideoAppealRepository
 from app.repositories.video_bookmark import VideoBookmarkRepository
+from app.repositories.video_comment import VideoCommentRepository
+from app.repositories.video_comment_like import VideoCommentLikeRepository
 from app.repositories.video_job import VideoJobRepository
 from app.repositories.video_label import VideoLabelRepository
 from app.repositories.video_like import VideoLikeRepository
@@ -47,6 +54,8 @@ from app.repositories.video_report import VideoReportRepository
 from app.schemas.video import (
     ThumbnailUploadResponse,
     VideoAppealCreateRequest,
+    VideoCommentCreateRequest,
+    VideoCommentUpdateRequest,
     VideoCreateRequest,
     VideoReportCreateRequest,
     VideoUpdateRequest,
@@ -69,6 +78,8 @@ class VideoService:
         self.video_label_repo = VideoLabelRepository(db)
         self.video_like_repo = VideoLikeRepository(db)
         self.video_bookmark_repo = VideoBookmarkRepository(db)
+        self.video_comment_repo = VideoCommentRepository(db)
+        self.video_comment_like_repo = VideoCommentLikeRepository(db)
         self.video_report_repo = VideoReportRepository(db)
         self.video_appeal_repo = VideoAppealRepository(db)
 
@@ -550,3 +561,245 @@ class VideoService:
 
         video.deleted_at = datetime.now(timezone.utc)
         await self.db.commit()
+
+
+    async def get_video_comments(
+        self,
+        video_id: UUID,
+        current_user: User | None,
+        page: int,
+        page_size: int,
+    ) -> Page[VideoComment]:
+        await self.get_video(video_id, current_user)
+        return await self.video_comment_repo.get_with_pagination(
+            page=page,
+            page_size=page_size,
+            order_by=[VideoComment.created_at.desc(), VideoComment.id.desc()],
+            conditions=[
+                VideoComment.video_id == video_id,
+                VideoComment.parent_id.is_(None),
+                VideoComment.deleted_at.is_(None),
+            ],
+        )
+
+    async def create_video_comment(
+        self,
+        video_id: UUID,
+        author: User,
+        payload: VideoCommentCreateRequest,
+    ) -> VideoComment:
+        video = await self._get_visible_video_for_update(video_id, author)
+        if not video.allow_comments:
+            raise VideoCommentsDisabledException()
+
+        parent: VideoComment | None = None
+        if payload.parent_id is not None:
+            parent = await self.video_comment_repo.get_by_id_for_update(
+                payload.parent_id
+            )
+            if parent is None or parent.deleted_at is not None:
+                raise VideoCommentNotFoundException()
+            if parent.video_id != video.id or parent.parent_id is not None:
+                raise InvalidCommentParentException()
+
+        try:
+            comment = await self.video_comment_repo.create(
+                {
+                    "video_id": video.id,
+                    "author_id": author.id,
+                    "parent_id": payload.parent_id,
+                    "content": payload.content,
+                }
+            )
+            video.comment_count += 1
+            if parent is not None:
+                parent.reply_count += 1
+
+            await self.db.commit()
+            await self.db.refresh(comment)
+            return comment
+        except Exception:
+            await self.db.rollback()
+            raise
+
+    async def get_comment_replies(
+        self,
+        comment_id: UUID,
+        current_user: User | None,
+        page: int,
+        page_size: int,
+    ) -> Page[VideoComment]:
+        comment = await self.video_comment_repo.get_by_id(comment_id)
+        if comment is None or comment.deleted_at is not None:
+            raise VideoCommentNotFoundException()
+        if comment.parent_id is not None:
+            raise InvalidCommentParentException()
+
+        await self.get_video(comment.video_id, current_user)
+        return await self.video_comment_repo.get_with_pagination(
+            page=page,
+            page_size=page_size,
+            order_by=[VideoComment.created_at.desc(), VideoComment.id.desc()],
+            conditions=[
+                VideoComment.parent_id == comment.id,
+                VideoComment.deleted_at.is_(None),
+            ],
+        )
+
+    async def update_video_comment(
+        self,
+        comment_id: UUID,
+        author: User,
+        payload: VideoCommentUpdateRequest,
+    ) -> VideoComment:
+        comment = await self.video_comment_repo.get_by_id(comment_id)
+        if comment is None or comment.deleted_at is not None:
+            raise VideoCommentNotFoundException()
+
+        video = await self.video_repo.get_by_id_for_update(comment.video_id)
+        if video is None or video.deleted_at is not None:
+            raise VideoNotFoundException()
+
+        comment = await self.video_comment_repo.get_by_id_for_update(comment_id)
+        if comment is None or comment.deleted_at is not None:
+            raise VideoCommentNotFoundException()
+        if comment.author_id != author.id:
+            raise VideoForbiddenException()
+
+        try:
+            comment.content = payload.content
+            await self.db.commit()
+            await self.db.refresh(comment)
+            return comment
+        except Exception:
+            await self.db.rollback()
+            raise
+
+    async def delete_video_comment(
+        self,
+        comment_id: UUID,
+        current_user: User,
+    ) -> None:
+        comment = await self.video_comment_repo.get_by_id(comment_id)
+        if comment is None or comment.deleted_at is not None:
+            raise VideoCommentNotFoundException()
+
+        video = await self.video_repo.get_by_id_for_update(comment.video_id)
+        if video is None or video.deleted_at is not None:
+            raise VideoNotFoundException()
+
+        comment = await self.video_comment_repo.get_by_id_for_update(comment_id)
+        if comment is None or comment.deleted_at is not None:
+            raise VideoCommentNotFoundException()
+        if (
+            comment.author_id != current_user.id
+            and current_user.role != UserRole.ADMIN
+        ):
+            raise VideoForbiddenException()
+
+        try:
+            deleted_at = datetime.now(timezone.utc)
+            deleted_count = 1
+
+            if comment.parent_id is None:
+                replies = await self.video_comment_repo.get_active_replies_for_update(
+                    comment.id
+                )
+                for reply in replies:
+                    reply.deleted_at = deleted_at
+                deleted_count += len(replies)
+                comment.reply_count = 0
+            else:
+                parent = await self.video_comment_repo.get_by_id_for_update(
+                    comment.parent_id
+                )
+                if parent is not None and parent.deleted_at is None:
+                    parent.reply_count = max(0, parent.reply_count - 1)
+
+            comment.deleted_at = deleted_at
+            video.comment_count = max(0, video.comment_count - deleted_count)
+            await self.db.commit()
+        except Exception:
+            await self.db.rollback()
+            raise
+
+    async def like_video_comment(
+        self,
+        comment_id: UUID,
+        user: User,
+    ) -> None:
+        comment = await self.video_comment_repo.get_by_id(comment_id)
+        if comment is None or comment.deleted_at is not None:
+            raise VideoCommentNotFoundException()
+
+        video = await self.video_repo.get_by_id_for_update(comment.video_id)
+        if video is None or video.deleted_at is not None:
+            raise VideoNotFoundException()
+        self._ensure_video_is_visible(video, user)
+
+        comment = await self.video_comment_repo.get_by_id_for_update(comment_id)
+        if comment is None or comment.deleted_at is not None:
+            raise VideoCommentNotFoundException()
+
+        existing_like = await self.video_comment_like_repo.get_by_comment_and_author(
+            comment_id=comment.id,
+            author_id=user.id,
+        )
+        if existing_like is not None:
+            await self.db.commit()
+            return
+
+        try:
+            await self.video_comment_like_repo.create(
+                {
+                    "comment_id": comment.id,
+                    "author_id": user.id,
+                }
+            )
+            comment.like_count += 1
+            await self.db.commit()
+        except IntegrityError:
+            await self.db.rollback()
+            if await self.video_comment_like_repo.exists(
+                [
+                    self.video_comment_like_repo.model.comment_id == comment_id,
+                    self.video_comment_like_repo.model.author_id == user.id,
+                ]
+            ):
+                return
+            raise
+        except Exception:
+            await self.db.rollback()
+            raise
+
+    async def unlike_video_comment(
+        self,
+        comment_id: UUID,
+        user: User,
+    ) -> None:
+        comment = await self.video_comment_repo.get_by_id(comment_id)
+        if comment is None or comment.deleted_at is not None:
+            raise VideoCommentNotFoundException()
+
+        video = await self.video_repo.get_by_id_for_update(comment.video_id)
+        if video is None or video.deleted_at is not None:
+            raise VideoNotFoundException()
+        self._ensure_video_is_visible(video, user)
+
+        comment = await self.video_comment_repo.get_by_id_for_update(comment_id)
+        if comment is None or comment.deleted_at is not None:
+            raise VideoCommentNotFoundException()
+
+        try:
+            existing_like = await self.video_comment_like_repo.get_by_comment_and_author(
+                comment_id=comment.id,
+                author_id=user.id,
+            )
+            if existing_like is not None:
+                await self.video_comment_like_repo.delete(existing_like)
+                comment.like_count = max(0, comment.like_count - 1)
+
+            await self.db.commit()
+        except Exception:
+            await self.db.rollback()
+            raise

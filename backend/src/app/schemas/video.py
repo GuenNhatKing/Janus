@@ -51,6 +51,41 @@ class VideoAppealCreateRequest(BaseModel):
     detail: NonEmptyStr
 
 
+class VideoCommentCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    content: NonEmptyStr
+    parent_id: UUID | None = None
+
+
+class VideoCommentUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    content: NonEmptyStr
+
+
+class VideoCommentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    video_id: UUID
+    author_id: UUID
+    parent_id: UUID | None
+    content: str
+    like_count: int
+    reply_count: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class VideoCommentListResponse(BaseModel):
+    items: list[VideoCommentResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+
+
 class VideoResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

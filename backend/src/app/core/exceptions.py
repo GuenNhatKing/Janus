@@ -1,5 +1,6 @@
 from app.core.messages import (
     AuthMessage,
+    CommentMessage,
     StorageMessage,
     UserMessage,
     VideoMessage,
@@ -119,6 +120,24 @@ class VideoAppealAlreadyOpenException(AppException):
         super().__init__(
             message=VideoMessage.APPEAL_ALREADY_OPEN.value,
             status_code=409,
+        )
+
+
+class VideoCommentNotFoundException(AppException):
+    def __init__(self) -> None:
+        super().__init__(message=CommentMessage.NOT_FOUND.value, status_code=404)
+
+
+class InvalidCommentParentException(AppException):
+    def __init__(self) -> None:
+        super().__init__(message=CommentMessage.INVALID_PARENT.value, status_code=400)
+
+
+class VideoCommentsDisabledException(AppException):
+    def __init__(self) -> None:
+        super().__init__(
+            message=CommentMessage.COMMENTS_DISABLED.value,
+            status_code=403,
         )
 
 
