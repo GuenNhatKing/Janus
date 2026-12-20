@@ -55,3 +55,8 @@ class VideoMessage(str, Enum):
     THUMBNAIL_NOT_FOUND = "Không tìm thấy thumbnail đã tải lên"
     STORAGE_DELETE_FAILED = "Không thể xóa toàn bộ file của video khỏi kho lưu trữ"
     INVALID_UPDATE = "Dữ liệu cập nhật video không hợp lệ"
+
+    LABEL_NOT_FOUND = "Không tìm thấy một hoặc nhiều nhãn"
+    REPORT_ALREADY_EXISTS = "Bạn đã báo cáo video này"
+    APPEAL_NOT_ALLOWED = "Chỉ có thể khiếu nại video đã bị từ chối"
+    APPEAL_ALREADY_OPEN = "Video đã có đơn khiếu nại đang chờ xử lý"

@@ -12,9 +12,15 @@ from app.core.enums import VideoStatus, VideoVisibility
 from app.models.user import User
 from app.schemas.video import (
     ThumbnailUploadResponse,
+    VideoAppealCreateRequest,
+    VideoAppealResponse,
     VideoCreateRequest,
+    VideoLabelsResponse,
+    VideoLabelsUpdateRequest,
     VideoListResponse,
     VideoMessageResponse,
+    VideoReportCreateRequest,
+    VideoReportResponse,
     VideoResponse,
     VideoUpdateRequest,
     VideoUploadCompleteResponse,
@@ -110,6 +116,129 @@ async def create_thumbnail_upload_url(
         video_id=video_id,
         owner_id=current_user.id,
     )
+
+
+@router.put(
+    "/{video_id}/labels",
+    response_model=VideoLabelsResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Thay thế danh sách nhãn của video",
+)
+async def update_video_labels(
+    video_id: UUID,
+    payload: VideoLabelsUpdateRequest,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    video_service: Annotated[VideoService, Depends(get_video_service)],
+) -> VideoLabelsResponse:
+    labels = await video_service.update_video_labels(
+        video_id=video_id,
+        owner_id=current_user.id,
+        label_ids=payload.label_ids,
+    )
+    return VideoLabelsResponse(
+        video_id=video_id,
+        labels=labels,
+    )
+
+
+@router.put(
+    "/{video_id}/like",
+    response_model=VideoMessageResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Thích video",
+)
+async def like_video(
+    video_id: UUID,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    video_service: Annotated[VideoService, Depends(get_video_service)],
+) -> VideoMessageResponse:
+    await video_service.like_video(video_id=video_id, user=current_user)
+    return VideoMessageResponse(message="Đã thích video")
+
+
+@router.delete(
+    "/{video_id}/like",
+    response_model=VideoMessageResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Bỏ thích video",
+)
+async def unlike_video(
+    video_id: UUID,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    video_service: Annotated[VideoService, Depends(get_video_service)],
+) -> VideoMessageResponse:
+    await video_service.unlike_video(video_id=video_id, user=current_user)
+    return VideoMessageResponse(message="Đã bỏ thích video")
+
+
+@router.put(
+    "/{video_id}/bookmark",
+    response_model=VideoMessageResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Lưu video",
+)
+async def bookmark_video(
+    video_id: UUID,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    video_service: Annotated[VideoService, Depends(get_video_service)],
+) -> VideoMessageResponse:
+    await video_service.bookmark_video(video_id=video_id, user=current_user)
+    return VideoMessageResponse(message="Đã lưu video")
+
+
+@router.delete(
+    "/{video_id}/bookmark",
+    response_model=VideoMessageResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Bỏ lưu video",
+)
+async def unbookmark_video(
+    video_id: UUID,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    video_service: Annotated[VideoService, Depends(get_video_service)],
+) -> VideoMessageResponse:
+    await video_service.unbookmark_video(video_id=video_id, user=current_user)
+    return VideoMessageResponse(message="Đã bỏ lưu video")
+
+
+@router.post(
+    "/{video_id}/reports",
+    response_model=VideoReportResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Báo cáo video",
+)
+async def create_video_report(
+    video_id: UUID,
+    payload: VideoReportCreateRequest,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    video_service: Annotated[VideoService, Depends(get_video_service)],
+) -> VideoReportResponse:
+    report = await video_service.create_video_report(
+        video_id=video_id,
+        reporter=current_user,
+        payload=payload,
+    )
+    return VideoReportResponse.model_validate(report)
+
+
+@router.post(
+    "/{video_id}/appeals",
+    response_model=VideoAppealResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Gửi khiếu nại video",
+)
+async def create_video_appeal(
+    video_id: UUID,
+    payload: VideoAppealCreateRequest,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    video_service: Annotated[VideoService, Depends(get_video_service)],
+) -> VideoAppealResponse:
+    appeal = await video_service.create_video_appeal(
+        video_id=video_id,
+        owner_id=current_user.id,
+        payload=payload,
+    )
+    return VideoAppealResponse.model_validate(appeal)
 
 
 @router.get(

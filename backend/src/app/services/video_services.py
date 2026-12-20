@@ -2,32 +2,56 @@ from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 from sqlalchemy import and_, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.enums import JobName, JobStatus, VideoStatus, VideoVisibility
+from app.core.enums import (
+    AppealStatus,
+    JobName,
+    JobStatus,
+    ReportStatus,
+    VideoStatus,
+    VideoViolationType,
+    VideoVisibility,
+)
 from app.core.exceptions import (
     InvalidThumbnailPathException,
     InvalidVideoUpdateException,
+    LabelNotFoundException,
     StorageError,
     ThumbnailNotFoundException,
     UploadingJobNotFoundException,
+    VideoAppealAlreadyOpenException,
+    VideoAppealNotAllowedException,
     VideoForbiddenException,
     VideoNotFoundException,
+    VideoReportAlreadyExistsException,
     VideoUploadNotCompletedException,
 )
 from app.core.messages import VideoMessage
+from app.models.label import Label
 from app.models.user import User
 from app.models.video import Video
+from app.models.video_appeal import VideoAppeal
 from app.models.video_job import VideoJob
+from app.models.video_report import VideoReport
 from app.repositories.base import Page
+from app.repositories.label import LabelRepository
 from app.repositories.video import VideoRepository
+from app.repositories.video_appeal import VideoAppealRepository
+from app.repositories.video_bookmark import VideoBookmarkRepository
 from app.repositories.video_job import VideoJobRepository
+from app.repositories.video_label import VideoLabelRepository
+from app.repositories.video_like import VideoLikeRepository
+from app.repositories.video_report import VideoReportRepository
 from app.schemas.video import (
-    ThumbnailUploadResponse,
+    VideoAppealCreateRequest,
     VideoCreateRequest,
+    VideoReportCreateRequest,
     VideoUpdateRequest,
     VideoUploadCompleteResponse,
     VideoUploadResponse,
+    ThumbnailUploadResponse,
 )
 from app.services.storage_services import StorageService
 
@@ -41,6 +65,12 @@ class VideoService:
         self.storage_service = storage_service
         self.video_repo = VideoRepository(db)
         self.video_job_repo = VideoJobRepository(db)
+        self.label_repo = LabelRepository(db)
+        self.video_label_repo = VideoLabelRepository(db)
+        self.video_like_repo = VideoLikeRepository(db)
+        self.video_bookmark_repo = VideoBookmarkRepository(db)
+        self.video_report_repo = VideoReportRepository(db)
+        self.video_appeal_repo = VideoAppealRepository(db)
 
     @staticmethod
     def _get_source_path(video_id: UUID) -> str:
@@ -50,12 +80,49 @@ class VideoService:
     def _get_thumbnail_path(video_id: UUID) -> str:
         return f"hls/{video_id}/thumb.jpg"
 
+    @staticmethod
+    def _ensure_video_is_visible(
+        video: Video,
+        current_user: User | None,
+    ) -> None:
+        is_owner = current_user is not None and video.owner_id == current_user.id
+        is_public = (
+            video.visibility == VideoVisibility.PUBLIC
+            and video.status == VideoStatus.PUBLISHED
+        )
+        if not is_owner and not is_public:
+            raise VideoNotFoundException()
+
     async def _get_owned_video(self, video_id: UUID, owner_id: UUID) -> Video:
         video = await self.video_repo.get_by_id(video_id)
         if video is None or video.deleted_at is not None:
             raise VideoNotFoundException()
         if video.owner_id != owner_id:
             raise VideoForbiddenException()
+        return video
+
+    async def _get_owned_video_for_update(
+        self,
+        video_id: UUID,
+        owner_id: UUID,
+    ) -> Video:
+        video = await self.video_repo.get_by_id_for_update(video_id)
+        if video is None or video.deleted_at is not None:
+            raise VideoNotFoundException()
+        if video.owner_id != owner_id:
+            raise VideoForbiddenException()
+        return video
+
+    async def _get_visible_video_for_update(
+        self,
+        video_id: UUID,
+        current_user: User,
+    ) -> Video:
+        video = await self.video_repo.get_by_id_for_update(video_id)
+        if video is None or video.deleted_at is not None:
+            raise VideoNotFoundException()
+
+        self._ensure_video_is_visible(video, current_user)
         return video
 
     async def create_video(
@@ -233,14 +300,7 @@ class VideoService:
         if video is None or video.deleted_at is not None:
             raise VideoNotFoundException()
 
-        is_owner = current_user is not None and video.owner_id == current_user.id
-        is_public = (
-            video.visibility == VideoVisibility.PUBLIC
-            and video.status == VideoStatus.PUBLISHED
-        )
-        if not is_owner and not is_public:
-            raise VideoNotFoundException()
-
+        self._ensure_video_is_visible(video, current_user)
         return video
 
     async def update_video(
@@ -276,6 +336,203 @@ class VideoService:
                 raise
 
         return video
+
+    async def update_video_labels(
+        self,
+        video_id: UUID,
+        owner_id: UUID,
+        label_ids: list[UUID],
+    ) -> list[Label]:
+        video = await self._get_owned_video_for_update(video_id, owner_id)
+        unique_label_ids = list(dict.fromkeys(label_ids))
+        labels = await self.label_repo.get_by_ids(unique_label_ids)
+
+        if len(labels) != len(unique_label_ids):
+            raise LabelNotFoundException()
+
+        labels_by_id = {label.id: label for label in labels}
+
+        try:
+            await self.video_label_repo.delete_by_video_id(video.id)
+            await self.video_label_repo.create_many(video.id, unique_label_ids)
+            await self.db.commit()
+        except Exception:
+            await self.db.rollback()
+            raise
+
+        return [labels_by_id[label_id] for label_id in unique_label_ids]
+
+    async def like_video(self, video_id: UUID, user: User) -> None:
+        video = await self._get_visible_video_for_update(video_id, user)
+        conditions = [
+            self.video_like_repo.model.video_id == video.id,
+            self.video_like_repo.model.user_id == user.id,
+        ]
+
+        if await self.video_like_repo.exists(conditions):
+            await self.db.commit()
+            return
+
+        try:
+            await self.video_like_repo.create(
+                {
+                    "video_id": video.id,
+                    "user_id": user.id,
+                }
+            )
+            video.like_count += 1
+            await self.db.commit()
+        except IntegrityError:
+            await self.db.rollback()
+            if await self.video_like_repo.exists(conditions):
+                return
+            raise
+        except Exception:
+            await self.db.rollback()
+            raise
+
+    async def unlike_video(self, video_id: UUID, user: User) -> None:
+        video = await self._get_visible_video_for_update(video_id, user)
+        video_like = await self.video_like_repo.get_by_video_and_user(
+            video_id=video.id,
+            user_id=user.id,
+        )
+
+        try:
+            if video_like is not None:
+                await self.video_like_repo.delete(video_like)
+                video.like_count = max(0, video.like_count - 1)
+
+            await self.db.commit()
+        except Exception:
+            await self.db.rollback()
+            raise
+
+    async def bookmark_video(self, video_id: UUID, user: User) -> None:
+        video = await self._get_visible_video_for_update(video_id, user)
+        bookmark = await self.video_bookmark_repo.get_by_video_and_user(
+            video_id=video.id,
+            user_id=user.id,
+        )
+
+        try:
+            if bookmark is None:
+                await self.video_bookmark_repo.create(
+                    {
+                        "video_id": video.id,
+                        "user_id": user.id,
+                    }
+                )
+
+            await self.db.commit()
+        except IntegrityError:
+            await self.db.rollback()
+            if await self.video_bookmark_repo.exists(
+                [
+                    self.video_bookmark_repo.model.video_id == video.id,
+                    self.video_bookmark_repo.model.user_id == user.id,
+                ]
+            ):
+                return
+            raise
+        except Exception:
+            await self.db.rollback()
+            raise
+
+    async def unbookmark_video(self, video_id: UUID, user: User) -> None:
+        video = await self._get_visible_video_for_update(video_id, user)
+        bookmark = await self.video_bookmark_repo.get_by_video_and_user(
+            video_id=video.id,
+            user_id=user.id,
+        )
+
+        try:
+            if bookmark is not None:
+                await self.video_bookmark_repo.delete(bookmark)
+
+            await self.db.commit()
+        except Exception:
+            await self.db.rollback()
+            raise
+
+    async def create_video_report(
+        self,
+        video_id: UUID,
+        reporter: User,
+        payload: VideoReportCreateRequest,
+    ) -> VideoReport:
+        video = await self._get_visible_video_for_update(video_id, reporter)
+        if video.owner_id == reporter.id:
+            raise VideoForbiddenException()
+
+        existing_report = await self.video_report_repo.get_by_video_and_reporter(
+            video_id=video.id,
+            reporter_id=reporter.id,
+        )
+        if existing_report is not None:
+            raise VideoReportAlreadyExistsException()
+
+        try:
+            report = await self.video_report_repo.create(
+                {
+                    "video_id": video.id,
+                    "reporter_id": reporter.id,
+                    "violation_type": payload.violation_type,
+                    "detail": payload.detail,
+                    "status": ReportStatus.OPEN,
+                }
+            )
+            await self.db.commit()
+            await self.db.refresh(report)
+            return report
+        except IntegrityError:
+            await self.db.rollback()
+            if await self.video_report_repo.exists(
+                [
+                    self.video_report_repo.model.video_id == video.id,
+                    self.video_report_repo.model.reporter_id == reporter.id,
+                ]
+            ):
+                raise VideoReportAlreadyExistsException() from None
+            raise
+        except Exception:
+            await self.db.rollback()
+            raise
+
+    async def create_video_appeal(
+        self,
+        video_id: UUID,
+        owner_id: UUID,
+        payload: VideoAppealCreateRequest,
+    ) -> VideoAppeal:
+        video = await self._get_owned_video_for_update(video_id, owner_id)
+        if video.status != VideoStatus.REJECTED:
+            raise VideoAppealNotAllowedException()
+
+        has_open_appeal = await self.video_appeal_repo.exists(
+            [
+                VideoAppeal.video_id == video.id,
+                VideoAppeal.status == AppealStatus.OPEN,
+            ]
+        )
+        if has_open_appeal:
+            raise VideoAppealAlreadyOpenException()
+
+        try:
+            appeal = await self.video_appeal_repo.create(
+                {
+                    "video_id": video.id,
+                    "appellant_id": owner_id,
+                    "detail": payload.detail,
+                    "status": AppealStatus.OPEN,
+                }
+            )
+            await self.db.commit()
+            await self.db.refresh(appeal)
+            return appeal
+        except Exception:
+            await self.db.rollback()
+            raise
 
     async def delete_video(self, video_id: UUID, owner_id: UUID) -> None:
         video = await self._get_owned_video(video_id, owner_id)
