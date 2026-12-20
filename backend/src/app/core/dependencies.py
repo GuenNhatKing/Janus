@@ -18,6 +18,8 @@ from app.repositories.refresh_token_family import RefreshTokenFamilyRepository
 from app.repositories.user import UserRepository
 from app.services.admin_services import AdminService
 from app.services.auth_services import AuthService
+from app.services.email_services import EmailService
+from app.services.smtp_email_services import SMTPEmailService
 from app.services.label_services import LabelService
 from app.services.storage_services import StorageService
 from app.services.user_services import UserService
@@ -33,8 +35,15 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
             raise
 
 
-def get_auth_service(db: Annotated[AsyncSession, Depends(get_db)]) -> AuthService:
-    return AuthService(db)
+def get_email_service() -> EmailService:
+    return SMTPEmailService()
+
+
+def get_auth_service(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    email_service: Annotated[EmailService, Depends(get_email_service)],
+) -> AuthService:
+    return AuthService(db, email_service)
 
 
 def get_storage_service() -> StorageService:

@@ -2,7 +2,6 @@ from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 import jwt
-from aiosmtplib.errors import SMTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -42,19 +41,19 @@ from app.repositories.refresh_token import RefreshTokenRepository
 from app.repositories.refresh_token_family import RefreshTokenFamilyRepository
 from app.repositories.user import UserRepository
 from app.schemas.auth import RegisterRequest, TokenResponse
-from app.services.email_services import EmailService
+from app.services.email_services import EmailService, EmailServiceError
 from app.utils.otp import generate_otp
 
 
 class AuthService:
-    def __init__(self, db: AsyncSession):
+    def __init__(self, db: AsyncSession, email_service: EmailService) -> None:
         self.db = db
         self.user_repo = UserRepository(db)
         self.blacklist_repo = AccessTokenBlacklistRepository(db)
         self.refresh_token_repo = RefreshTokenRepository(db)
         self.family_repo = RefreshTokenFamilyRepository(db)
         self.otp_repo = EmailVerificationOTPRepository(db)
-        self.email_service = EmailService()
+        self.email_service = email_service
 
     async def register(self, payload: RegisterRequest) -> User:
         email = payload.email
@@ -83,10 +82,7 @@ class AuthService:
                 raise EmailAlreadyExistsException() from None
             raise UsernameAlreadyExistsException() from None
 
-        try:
-            await self._issue_email_verification_otp(user)
-        except SMTPException as exc:
-            raise EmailDeliveryFailedException() from exc
+        await self._issue_email_verification_otp(user)
         return user
 
     async def request_email_verification(self, email: str) -> None:
@@ -123,7 +119,7 @@ class AuthService:
 
         try:
             await self.email_service.send_verification_otp(user.email, otp)
-        except SMTPException as exc:
+        except EmailServiceError as exc:
             raise EmailDeliveryFailedException() from exc
 
     async def confirm_email_verification(self, email: str, otp: str) -> None:
@@ -155,8 +151,6 @@ class AuthService:
             raise InvalidEmailVerificationOTPException()
 
         user.is_email_verified = True
-        user.token_version += 1
-        await self.family_repo.revoke_all_by_user(user.id, now)
         await self.otp_repo.delete(otp_record)
         await self.db.commit()
 
