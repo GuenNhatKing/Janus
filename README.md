@@ -91,8 +91,6 @@
         - `GET admin/users/{id}`
         - `PATCH admin/users/{id}` — Update role (`User`/`Moderator`/`Admin`), `is_active`
         - `DELETE admin/users/{id}` — Soft delete
-    - **Video Hard-Action**
-        - `DELETE admin/videos/{id}` — Gỡ bỏ/Xóa vĩnh viễn video vi phạm nghiêm trọng
     - **Label Management**
         - `POST admin/labels`
         - `PATCH admin/labels/{id}`
