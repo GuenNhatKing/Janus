@@ -18,7 +18,7 @@
     - POST auth/change-password — Auth
 
 2. User 
-    - GET users — Search, Filter, Pagination
+    - GET users — Search, Pagination
     - GET users/me — Auth
     - PATCH users/me — Auth
     - GET users/{id}
