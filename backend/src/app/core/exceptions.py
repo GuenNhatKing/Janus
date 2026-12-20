@@ -1,4 +1,9 @@
-from app.core.messages import AuthMessage, StorageMessage, VideoMessage
+from app.core.messages import (
+    AuthMessage,
+    StorageMessage,
+    UserMessage,
+    VideoMessage,
+)
 
 
 class AppException(Exception):
@@ -65,6 +70,14 @@ class StorageFileNotFoundException(AppException):
     def __init__(self, key: str) -> None:
         super().__init__(
             message=f"{StorageMessage.FILE_NOT_FOUND.value}: {key}",
+            status_code=404,
+        )
+
+
+class UserNotFoundException(AppException):
+    def __init__(self) -> None:
+        super().__init__(
+            message=UserMessage.NOT_FOUND.value,
             status_code=404,
         )
 

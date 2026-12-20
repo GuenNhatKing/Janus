@@ -17,6 +17,7 @@ from app.repositories.refresh_token_family import RefreshTokenFamilyRepository
 from app.repositories.user import UserRepository
 from app.services.auth_services import AuthService
 from app.services.storage_services import StorageService
+from app.services.user_services import UserService
 from app.services.video_services import VideoService
 
 
@@ -37,6 +38,12 @@ def get_auth_service(
 
 def get_storage_service() -> StorageService:
     return StorageService()
+
+
+def get_user_service(
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> UserService:
+    return UserService(db)
 
 
 def get_video_service(

@@ -30,6 +30,10 @@ class AuthMessage(str, Enum):
     OLD_PASSWORD_INCORRECT = "Mật khẩu hiện tại không chính xác"
 
 
+class UserMessage(str, Enum):
+    NOT_FOUND = "Không tìm thấy người dùng"
+
+
 class StorageMessage(str, Enum):
     UPLOAD_FAILED = "Không thể tải tệp lên kho lưu trữ"
     DOWNLOAD_FAILED = "Không thể tải tệp xuống từ kho lưu trữ"
