@@ -35,6 +35,7 @@ class AdminService:
 
     async def list_users(
         self,
+        actor: User,
         page: int,
         page_size: int,
         search: str | None,
@@ -42,6 +43,9 @@ class AdminService:
         is_active: bool | None,
     ) -> Page[User]:
         conditions = []
+
+        if actor.role == UserRole.ADMIN:
+            conditions.append(User.role != UserRole.SUPER_ADMIN)
 
         if role is not None:
             conditions.append(User.role == role)
@@ -66,10 +70,12 @@ class AdminService:
             conditions=conditions,
         )
 
-    async def get_user(self, user_id: UUID) -> User:
+    async def get_user(self, user_id: UUID, actor: User) -> User:
         user = await self.user_repo.get_by_id(user_id)
         if user is None:
             raise UserNotFoundException()
+        if actor.role == UserRole.ADMIN and user.role == UserRole.SUPER_ADMIN:
+            raise PermissionDeniedException()
         return user
 
     async def update_user(
@@ -92,11 +98,12 @@ class AdminService:
                 or update_data.get("is_active", True) is False
             ):
                 raise PermissionDeniedException()
-        elif actor.role == UserRole.ADMIN:
-            if user.role == UserRole.ADMIN and actor.id != user.id:
-                raise PermissionDeniedException()
-            if update_data.get("role") == UserRole.ADMIN:
-                raise PermissionDeniedException()
+        elif (
+            actor.role == UserRole.ADMIN
+            and user.role == UserRole.ADMIN
+            and actor.id != user.id
+        ):
+            raise PermissionDeniedException()
 
         requested_role = update_data.get("role")
         if requested_role is not None:

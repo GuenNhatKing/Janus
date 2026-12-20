@@ -5,7 +5,6 @@ from fastapi import APIRouter, Depends, Query, status
 
 from app.core.dependencies import get_admin_service, get_current_admin
 from app.core.enums import UserRole
-from app.core.exceptions import PermissionDeniedException
 from app.models.user import User
 from app.schemas.admin import (
     AdminUserListResponse,
@@ -37,6 +36,7 @@ async def get_admin_users(
     is_active: bool | None = None,
 ) -> AdminUserListResponse:
     result = await admin_service.list_users(
+        actor=current_admin,
         page=page,
         page_size=page_size,
         search=search,
@@ -63,9 +63,7 @@ async def get_admin_user(
     admin_service: Annotated[AdminService, Depends(get_admin_service)],
     current_admin: Annotated[User, Depends(get_current_admin)],
 ) -> AdminUserResponse:
-    user = await admin_service.get_user(user_id)
-    if current_admin.role == UserRole.ADMIN and user.role == UserRole.SUPER_ADMIN:
-        raise PermissionDeniedException()
+    user = await admin_service.get_user(user_id=user_id, actor=current_admin)
     return AdminUserResponse.model_validate(user)
 
 
