@@ -33,9 +33,7 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
             raise
 
 
-def get_auth_service(
-    db: Annotated[AsyncSession, Depends(get_db)],
-) -> AuthService:
+def get_auth_service(db: Annotated[AsyncSession, Depends(get_db)]) -> AuthService:
     return AuthService(db)
 
 
@@ -43,9 +41,7 @@ def get_storage_service() -> StorageService:
     return StorageService()
 
 
-def get_user_service(
-    db: Annotated[AsyncSession, Depends(get_db)],
-) -> UserService:
+def get_user_service(db: Annotated[AsyncSession, Depends(get_db)]) -> UserService:
     return UserService(db)
 
 
@@ -56,9 +52,7 @@ def get_admin_service(
     return AdminService(db, storage_service)
 
 
-def get_label_service(
-    db: Annotated[AsyncSession, Depends(get_db)],
-) -> LabelService:
+def get_label_service(db: Annotated[AsyncSession, Depends(get_db)]) -> LabelService:
     return LabelService(db)
 
 
@@ -76,9 +70,7 @@ optional_oauth2_scheme = OAuth2PasswordBearer(
 )
 
 
-async def get_current_token(
-    token: Annotated[str, Depends(oauth2_scheme)],
-) -> str:
+async def get_current_token(token: Annotated[str, Depends(oauth2_scheme)]) -> str:
     return token
 
 
@@ -87,7 +79,6 @@ async def _get_active_user(token: str, db: AsyncSession) -> User:
         payload = decode_token(token)
         if payload.get("type") != "access":
             raise InvalidTokenException()
-
         user_id = UUID(payload["sub"])
         family_id = UUID(payload["fid"])
         jti = str(payload["jti"])
@@ -98,22 +89,20 @@ async def _get_active_user(token: str, db: AsyncSession) -> User:
     blacklist_repo = AccessTokenBlacklistRepository(db)
     if await blacklist_repo.exists([AccessTokenBlacklist.jti == jti]):
         raise InvalidTokenException()
-
     user_repo = UserRepository(db)
     user = await user_repo.get_by_id(user_id)
     if (
         user is None
         or not user.is_active
         or user.deleted_at is not None
+        or not user.is_email_verified
         or user.token_version != token_version
     ):
         raise InvalidTokenException()
-
     family_repo = RefreshTokenFamilyRepository(db)
     family = await family_repo.get_by_id(family_id)
     if family is None or family.user_id != user_id or family.status is not None:
         raise InvalidTokenException()
-
     return user
 
 

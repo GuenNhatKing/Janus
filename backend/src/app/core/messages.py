@@ -21,13 +21,21 @@ class ValidationMessage(str, Enum):
 class AuthMessage(str, Enum):
     EMAIL_ALREADY_EXISTS = "Email đã được sử dụng"
     USERNAME_ALREADY_EXISTS = "Username đã được sử dụng"
-
     INVALID_CREDENTIALS = "Username hoặc password không chính xác"
     ACCOUNT_INACTIVE = "Tài khoản đã bị vô hiệu hóa"
-
+    EMAIL_NOT_VERIFIED = (
+        "Tài khoản chưa xác thực email. Vui lòng xác thực email trước khi đăng nhập."
+    )
+    EMAIL_VERIFICATION_OTP_INVALID = "OTP không hợp lệ hoặc đã hết hạn"
+    EMAIL_VERIFICATION_OTP_ATTEMPTS_EXCEEDED = (
+        "Bạn đã nhập sai OTP quá số lần cho phép. Vui lòng yêu cầu mã mới."
+    )
+    EMAIL_VERIFICATION_OTP_COOLDOWN = (
+        "Bạn vừa yêu cầu OTP. Vui lòng chờ trước khi yêu cầu mã mới."
+    )
+    EMAIL_DELIVERY_FAILED = "Không thể gửi email xác thực. Vui lòng thử lại."
     INVALID_TOKEN = "Token không hợp lệ hoặc đã hết hạn"
     INSUFFICIENT_PERMISSIONS = "Bạn không có quyền truy cập tài nguyên này"
-
     OLD_PASSWORD_INCORRECT = "Mật khẩu hiện tại không chính xác"
 
 
@@ -57,7 +65,6 @@ class VideoMessage(str, Enum):
     THUMBNAIL_NOT_FOUND = "Không tìm thấy thumbnail đã tải lên"
     STORAGE_DELETE_FAILED = "Không thể xóa toàn bộ file của video khỏi kho lưu trữ"
     INVALID_UPDATE = "Dữ liệu cập nhật video không hợp lệ"
-
     LABEL_NOT_FOUND = "Không tìm thấy một hoặc nhiều nhãn"
     REPORT_ALREADY_EXISTS = "Bạn đã báo cáo video này"
     APPEAL_NOT_ALLOWED = "Chỉ có thể khiếu nại video đã bị từ chối"

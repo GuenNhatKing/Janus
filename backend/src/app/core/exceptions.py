@@ -23,183 +23,165 @@ class AppException(Exception):
 
 class EmailAlreadyExistsException(AppException):
     def __init__(self) -> None:
-        super().__init__(
-            message=AuthMessage.EMAIL_ALREADY_EXISTS.value,
-            status_code=409,
-        )
+        super().__init__(AuthMessage.EMAIL_ALREADY_EXISTS.value, 409)
 
 
 class UsernameAlreadyExistsException(AppException):
     def __init__(self) -> None:
-        super().__init__(
-            message=AuthMessage.USERNAME_ALREADY_EXISTS.value,
-            status_code=409,
-        )
+        super().__init__(AuthMessage.USERNAME_ALREADY_EXISTS.value, 409)
 
 
 class InvalidCredentialsException(AppException):
     def __init__(self) -> None:
         super().__init__(
-            message=AuthMessage.INVALID_CREDENTIALS.value,
-            status_code=401,
-            headers={"WWW-Authenticate": "Bearer"},
+            AuthMessage.INVALID_CREDENTIALS.value,
+            401,
+            {"WWW-Authenticate": "Bearer"},
         )
+
+
+class EmailNotVerifiedException(AppException):
+    def __init__(self) -> None:
+        super().__init__(AuthMessage.EMAIL_NOT_VERIFIED.value, 403)
+
+
+class InvalidEmailVerificationOTPException(AppException):
+    def __init__(self) -> None:
+        super().__init__(AuthMessage.EMAIL_VERIFICATION_OTP_INVALID.value, 400)
+
+
+class EmailVerificationOTPAttemptsExceededException(AppException):
+    def __init__(self) -> None:
+        super().__init__(
+            AuthMessage.EMAIL_VERIFICATION_OTP_ATTEMPTS_EXCEEDED.value,
+            429,
+        )
+
+
+class EmailVerificationOTPCooldownException(AppException):
+    def __init__(self, retry_after: int) -> None:
+        super().__init__(
+            f"{AuthMessage.EMAIL_VERIFICATION_OTP_COOLDOWN.value} "
+            f"Thử lại sau {retry_after} giây.",
+            429,
+            {"Retry-After": str(retry_after)},
+        )
+
+
+class EmailDeliveryFailedException(AppException):
+    def __init__(self) -> None:
+        super().__init__(AuthMessage.EMAIL_DELIVERY_FAILED.value, 502)
 
 
 class InvalidTokenException(AppException):
     def __init__(self) -> None:
         super().__init__(
-            message=AuthMessage.INVALID_TOKEN.value,
-            status_code=401,
-            headers={"WWW-Authenticate": "Bearer"},
+            AuthMessage.INVALID_TOKEN.value,
+            401,
+            {"WWW-Authenticate": "Bearer"},
         )
 
 
 class PermissionDeniedException(AppException):
     def __init__(self) -> None:
-        super().__init__(
-            message=AuthMessage.INSUFFICIENT_PERMISSIONS.value,
-            status_code=403,
-        )
+        super().__init__(AuthMessage.INSUFFICIENT_PERMISSIONS.value, 403)
 
 
 class OldPasswordIncorrectException(AppException):
     def __init__(self) -> None:
-        super().__init__(
-            message=AuthMessage.OLD_PASSWORD_INCORRECT.value,
-            status_code=400,
-        )
+        super().__init__(AuthMessage.OLD_PASSWORD_INCORRECT.value, 400)
 
 
 class StorageError(AppException):
     def __init__(self, message: str) -> None:
-        super().__init__(message=message, status_code=502)
+        super().__init__(message, 502)
 
 
 class StorageFileNotFoundException(AppException):
     def __init__(self, key: str) -> None:
-        super().__init__(
-            message=f"{StorageMessage.FILE_NOT_FOUND.value}: {key}",
-            status_code=404,
-        )
+        super().__init__(f"{StorageMessage.FILE_NOT_FOUND.value}: {key}", 404)
 
 
 class UserNotFoundException(AppException):
     def __init__(self) -> None:
-        super().__init__(
-            message=UserMessage.NOT_FOUND.value,
-            status_code=404,
-        )
+        super().__init__(UserMessage.NOT_FOUND.value, 404)
 
 
 class UserCannotFollowSelfException(AppException):
     def __init__(self) -> None:
-        super().__init__(
-            message=UserMessage.CANNOT_FOLLOW_SELF.value,
-            status_code=400,
-        )
+        super().__init__(UserMessage.CANNOT_FOLLOW_SELF.value, 400)
 
 
 class LabelNotFoundException(AppException):
     def __init__(self) -> None:
-        super().__init__(
-            message=VideoMessage.LABEL_NOT_FOUND.value,
-            status_code=404,
-        )
+        super().__init__(VideoMessage.LABEL_NOT_FOUND.value, 404)
 
 
 class LabelAlreadyExistsException(AppException):
     def __init__(self) -> None:
-        super().__init__(
-            message=LabelMessage.ALREADY_EXISTS.value,
-            status_code=409,
-        )
+        super().__init__(LabelMessage.ALREADY_EXISTS.value, 409)
 
 
 class VideoReportAlreadyExistsException(AppException):
     def __init__(self) -> None:
-        super().__init__(
-            message=VideoMessage.REPORT_ALREADY_EXISTS.value,
-            status_code=409,
-        )
+        super().__init__(VideoMessage.REPORT_ALREADY_EXISTS.value, 409)
 
 
 class VideoAppealNotAllowedException(AppException):
     def __init__(self) -> None:
-        super().__init__(
-            message=VideoMessage.APPEAL_NOT_ALLOWED.value,
-            status_code=409,
-        )
+        super().__init__(VideoMessage.APPEAL_NOT_ALLOWED.value, 409)
 
 
 class VideoAppealAlreadyOpenException(AppException):
     def __init__(self) -> None:
-        super().__init__(
-            message=VideoMessage.APPEAL_ALREADY_OPEN.value,
-            status_code=409,
-        )
+        super().__init__(VideoMessage.APPEAL_ALREADY_OPEN.value, 409)
 
 
 class VideoCommentNotFoundException(AppException):
     def __init__(self) -> None:
-        super().__init__(message=CommentMessage.NOT_FOUND.value, status_code=404)
+        super().__init__(CommentMessage.NOT_FOUND.value, 404)
 
 
 class InvalidCommentParentException(AppException):
     def __init__(self) -> None:
-        super().__init__(message=CommentMessage.INVALID_PARENT.value, status_code=400)
+        super().__init__(CommentMessage.INVALID_PARENT.value, 400)
 
 
 class VideoCommentsDisabledException(AppException):
     def __init__(self) -> None:
-        super().__init__(
-            message=CommentMessage.COMMENTS_DISABLED.value,
-            status_code=403,
-        )
+        super().__init__(CommentMessage.COMMENTS_DISABLED.value, 403)
 
 
 class VideoNotFoundException(AppException):
     def __init__(self) -> None:
-        super().__init__(message=VideoMessage.NOT_FOUND.value, status_code=404)
+        super().__init__(VideoMessage.NOT_FOUND.value, 404)
 
 
 class VideoForbiddenException(AppException):
     def __init__(self) -> None:
-        super().__init__(message=VideoMessage.FORBIDDEN.value, status_code=403)
+        super().__init__(VideoMessage.FORBIDDEN.value, 403)
 
 
 class VideoUploadNotCompletedException(AppException):
     def __init__(self) -> None:
-        super().__init__(
-            message=VideoMessage.UPLOAD_NOT_COMPLETED.value,
-            status_code=409,
-        )
+        super().__init__(VideoMessage.UPLOAD_NOT_COMPLETED.value, 409)
 
 
 class UploadingJobNotFoundException(AppException):
     def __init__(self) -> None:
-        super().__init__(
-            message=VideoMessage.UPLOADING_JOB_NOT_FOUND.value,
-            status_code=409,
-        )
+        super().__init__(VideoMessage.UPLOADING_JOB_NOT_FOUND.value, 409)
 
 
 class InvalidThumbnailPathException(AppException):
     def __init__(self) -> None:
-        super().__init__(
-            message=VideoMessage.INVALID_THUMBNAIL_PATH.value,
-            status_code=400,
-        )
+        super().__init__(VideoMessage.INVALID_THUMBNAIL_PATH.value, 400)
 
 
 class ThumbnailNotFoundException(AppException):
     def __init__(self) -> None:
-        super().__init__(
-            message=VideoMessage.THUMBNAIL_NOT_FOUND.value,
-            status_code=404,
-        )
+        super().__init__(VideoMessage.THUMBNAIL_NOT_FOUND.value, 404)
 
 
 class InvalidVideoUpdateException(AppException):
     def __init__(self) -> None:
-        super().__init__(message=VideoMessage.INVALID_UPDATE.value, status_code=422)
+        super().__init__(VideoMessage.INVALID_UPDATE.value, 422)

@@ -1,4 +1,5 @@
 from .access_token_blacklist import AccessTokenBlacklist
+from .email_verification_otp import EmailVerificationOTP
 from .label import Label
 from .moderation_review import ModerationReview
 from .refresh_token import RefreshToken
@@ -17,6 +18,7 @@ from .video_report import VideoReport
 
 __all__ = [
     "AccessTokenBlacklist",
+    "EmailVerificationOTP",
     "Label",
     "ModerationReview",
     "RefreshToken",

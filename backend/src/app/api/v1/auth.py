@@ -11,6 +11,8 @@ from app.core.dependencies import (
 from app.models.user import User
 from app.schemas.auth import (
     ChangePasswordRequest,
+    EmailVerificationConfirmRequest,
+    EmailVerificationRequest,
     MessageResponse,
     RefreshTokenRequest,
     RegisterRequest,
@@ -19,10 +21,7 @@ from app.schemas.auth import (
 )
 from app.services.auth_services import AuthService
 
-router = APIRouter(
-    prefix="/auth",
-    tags=["Auth"],
-)
+router = APIRouter(prefix="/auth", tags=["Auth"])
 
 
 @router.post(
@@ -36,6 +35,32 @@ async def register(
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> User:
     return await auth_service.register(payload=payload)
+
+
+@router.post(
+    "/email-verification/request",
+    response_model=MessageResponse,
+    summary="Yêu cầu gửi mã OTP xác thực email",
+)
+async def request_email_verification(
+    payload: EmailVerificationRequest,
+    auth_service: Annotated[AuthService, Depends(get_auth_service)],
+) -> MessageResponse:
+    await auth_service.request_email_verification(payload.email)
+    return MessageResponse(message="Đã gửi mã OTP xác thực email")
+
+
+@router.post(
+    "/email-verification/confirm",
+    response_model=MessageResponse,
+    summary="Xác thực email bằng mã OTP",
+)
+async def confirm_email_verification(
+    payload: EmailVerificationConfirmRequest,
+    auth_service: Annotated[AuthService, Depends(get_auth_service)],
+) -> MessageResponse:
+    await auth_service.confirm_email_verification(payload.email, payload.otp)
+    return MessageResponse(message="Xác thực email thành công")
 
 
 @router.post(

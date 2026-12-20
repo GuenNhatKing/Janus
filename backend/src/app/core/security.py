@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
@@ -22,6 +23,14 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+def hash_email_otp(otp: str) -> str:
+    return hmac.new(
+        settings.secret_key.encode("utf-8"),
+        otp.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
 def create_token(
     user_id: UUID,
     family_id: UUID,
@@ -32,7 +41,6 @@ def create_token(
     now = datetime.now(timezone.utc)
     expires_at = now + expires_delta
     jti = uuid4().hex
-
     payload = {
         "sub": str(user_id),
         "fid": str(family_id),
@@ -42,12 +50,7 @@ def create_token(
         "iat": now,
         "exp": expires_at,
     }
-
-    encoded = jwt.encode(
-        payload,
-        settings.secret_key,
-        algorithm=settings.algorithm,
-    )
+    encoded = jwt.encode(payload, settings.secret_key, algorithm=settings.algorithm)
     return encoded, jti, expires_at
 
 
@@ -80,8 +83,4 @@ def create_refresh_token(
 
 
 def decode_token(token: str) -> dict:
-    return jwt.decode(
-        token,
-        settings.secret_key,
-        algorithms=[settings.algorithm],
-    )
+    return jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])

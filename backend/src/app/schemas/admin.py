@@ -31,6 +31,7 @@ class AdminUserResponse(BaseModel):
     avatar_url: str | None
     role: UserRole
     is_active: bool
+    is_email_verified: bool
     created_at: datetime
     updated_at: datetime
     deleted_at: datetime | None

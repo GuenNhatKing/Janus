@@ -54,7 +54,6 @@ class User(Base, TimestampMixin, SoftDeleteMixin):
     display_name: Mapped[str] = mapped_column(
         String(DISPLAY_NAME_MAX_LENGTH), nullable=False
     )
-
     bio: Mapped[str | None] = mapped_column(Text, nullable=True)
     avatar_url: Mapped[str | None] = mapped_column(
         String(URL_MAX_LENGTH), nullable=True
@@ -67,6 +66,9 @@ class User(Base, TimestampMixin, SoftDeleteMixin):
         nullable=False,
     )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    is_email_verified: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false"), nullable=False
+    )
 
     # Bảo mật
     password_hash: Mapped[str | None] = mapped_column(

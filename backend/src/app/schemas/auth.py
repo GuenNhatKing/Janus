@@ -1,7 +1,8 @@
 from datetime import datetime
+from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr
+from pydantic import BaseModel, ConfigDict, EmailStr, StringConstraints
 
 from app.core.enums import UserRole
 from app.core.validator import (
@@ -20,6 +21,19 @@ class RegisterRequest(BaseModel):
     password: ValidPassword
 
 
+class EmailVerificationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: ValidEmail
+
+
+class EmailVerificationConfirmRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: ValidEmail
+    otp: Annotated[str, StringConstraints(pattern=r"^\d{6}$")]
+
+
 class RefreshTokenRequest(BaseModel):
     refresh_token: NonEmptyStr
 
@@ -36,13 +50,11 @@ class UserResponse(BaseModel):
     email: EmailStr
     username: str
     display_name: str
-
     bio: str | None
     avatar_url: str | None
-
     role: UserRole
     is_active: bool
-
+    is_email_verified: bool
     created_at: datetime
     updated_at: datetime
 
