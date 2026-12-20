@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api.v1.auth import router as auth_router
 from app.api.v1.comment import router as comment_router
+from app.api.v1.label import router as label_router
 from app.api.v1.user import router as user_router
 from app.api.v1.video import router as video_router
 
@@ -9,5 +10,6 @@ api_router = APIRouter()
 
 api_router.include_router(auth_router)
 api_router.include_router(comment_router)
+api_router.include_router(label_router)
 api_router.include_router(user_router)
 api_router.include_router(video_router)

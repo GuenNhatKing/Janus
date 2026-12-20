@@ -16,6 +16,7 @@ from app.repositories.access_token_blacklist import AccessTokenBlacklistReposito
 from app.repositories.refresh_token_family import RefreshTokenFamilyRepository
 from app.repositories.user import UserRepository
 from app.services.auth_services import AuthService
+from app.services.label_services import LabelService
 from app.services.storage_services import StorageService
 from app.services.user_services import UserService
 from app.services.video_services import VideoService
@@ -44,6 +45,12 @@ def get_user_service(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> UserService:
     return UserService(db)
+
+
+def get_label_service(
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> LabelService:
+    return LabelService(db)
 
 
 def get_video_service(
