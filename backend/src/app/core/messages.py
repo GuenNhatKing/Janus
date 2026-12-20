@@ -28,3 +28,15 @@ class AuthMessage(str, Enum):
     INVALID_TOKEN = "Token không hợp lệ hoặc đã hết hạn"
 
     OLD_PASSWORD_INCORRECT = "Mật khẩu hiện tại không chính xác"
+
+
+class StorageMessage(str, Enum):
+    UPLOAD_FAILED = "Không thể tải tệp lên kho lưu trữ"
+    DOWNLOAD_FAILED = "Không thể tải tệp xuống từ kho lưu trữ"
+    FILE_NOT_FOUND = "Tệp không tồn tại trên kho lưu trữ"
+    PRESIGNED_UPLOAD_URL_FAILED = "Không thể tạo URL tải tệp lên"
+    PRESIGNED_DOWNLOAD_URL_FAILED = "Không thể tạo URL tải tệp xuống"
+    DELETE_FAILED = "Không thể xóa tệp khỏi kho lưu trữ"
+    DELETE_BATCH_FAILED = "Không thể xóa hàng loạt tệp khỏi kho lưu trữ"
+    LIST_FAILED = "Không thể lấy danh sách tệp từ kho lưu trữ"
+    FILE_EXISTS_CHECK_FAILED = "Không thể kiểm tra tệp trong kho lưu trữ"
