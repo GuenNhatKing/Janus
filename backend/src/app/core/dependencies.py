@@ -16,6 +16,7 @@ from app.models.user import User
 from app.repositories.access_token_blacklist import AccessTokenBlacklistRepository
 from app.repositories.refresh_token_family import RefreshTokenFamilyRepository
 from app.repositories.user import UserRepository
+from app.services.admin_services import AdminService
 from app.services.auth_services import AuthService
 from app.services.label_services import LabelService
 from app.services.storage_services import StorageService
@@ -46,6 +47,13 @@ def get_user_service(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> UserService:
     return UserService(db)
+
+
+def get_admin_service(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    storage_service: Annotated[StorageService, Depends(get_storage_service)],
+) -> AdminService:
+    return AdminService(db, storage_service)
 
 
 def get_label_service(
@@ -119,7 +127,7 @@ async def get_current_active_user(
 async def get_current_admin(
     current_user: Annotated[User, Depends(get_current_active_user)],
 ) -> User:
-    if current_user.role != UserRole.ADMIN:
+    if current_user.role not in {UserRole.ADMIN, UserRole.SUPER_ADMIN}:
         raise PermissionDeniedException()
     return current_user
 

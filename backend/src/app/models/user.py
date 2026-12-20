@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
-from sqlalchemy import Boolean, Integer, String, Text
+from sqlalchemy import Boolean, Index, Integer, String, Text, text
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -34,6 +34,15 @@ if TYPE_CHECKING:
 
 class User(Base, TimestampMixin, SoftDeleteMixin):
     __tablename__ = "users"
+    __table_args__ = (
+        Index(
+            "uq_users_single_super_admin",
+            "role",
+            unique=True,
+            postgresql_where=text("role = 'SUPER_ADMIN'"),
+            sqlite_where=text("role = 'SUPER_ADMIN'"),
+        ),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     email: Mapped[str] = mapped_column(
@@ -51,7 +60,6 @@ class User(Base, TimestampMixin, SoftDeleteMixin):
         String(URL_MAX_LENGTH), nullable=True
     )
 
-    # Phân quyền & Trạng thái
     role: Mapped[UserRole] = mapped_column(
         SAEnum(UserRole, name="user_role", native_enum=False),
         default=UserRole.USER,
@@ -59,7 +67,6 @@ class User(Base, TimestampMixin, SoftDeleteMixin):
     )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
-    # Bảo mật
     password_hash: Mapped[str | None] = mapped_column(
         String(PASSWORD_HASH_MAX_LENGTH), nullable=True
     )
@@ -70,50 +77,38 @@ class User(Base, TimestampMixin, SoftDeleteMixin):
         nullable=False,
     )
 
-    # Quan hệ bảng
     videos: Mapped[list[Video]] = relationship(back_populates="owner")
-
     comments: Mapped[list[VideoComment]] = relationship(back_populates="author")
     likes: Mapped[list[VideoLike]] = relationship(back_populates="user")
     bookmarks: Mapped[list[VideoBookmark]] = relationship(back_populates="user")
-
     reports: Mapped[list[VideoReport]] = relationship(back_populates="reporter")
 
     appeals: Mapped[list[VideoAppeal]] = relationship(
         back_populates="appellant",
         foreign_keys="[VideoAppeal.appellant_id]",
     )
-
     moderated_appeals: Mapped[list[VideoAppeal]] = relationship(
         back_populates="moderator",
         foreign_keys="[VideoAppeal.moderator_id]",
     )
-
     moderated_reviews: Mapped[list[ModerationReview]] = relationship(
         back_populates="moderator",
         foreign_keys="[ModerationReview.moderator_id]",
     )
-
-    # Theo dõi người khác
     following_links: Mapped[list[UserFollow]] = relationship(
         back_populates="follower",
         foreign_keys="[UserFollow.follower_id]",
     )
-
-    # Được người khác theo dõi
     follower_links: Mapped[list[UserFollow]] = relationship(
         back_populates="following",
         foreign_keys="[UserFollow.following_id]",
     )
-
     comment_likes: Mapped[list[VideoCommentLike]] = relationship(
         back_populates="author",
     )
-
     access_token_blacklist_entries: Mapped[list[AccessTokenBlacklist]] = relationship(
         back_populates="user",
     )
-
     refresh_token_families: Mapped[list[RefreshTokenFamily]] = relationship(
         back_populates="user",
     )

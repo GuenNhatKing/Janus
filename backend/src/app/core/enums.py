@@ -5,6 +5,7 @@ class UserRole(str, Enum):
     USER = "USER"
     MODERATOR = "MODERATOR"
     ADMIN = "ADMIN"
+    SUPER_ADMIN = "SUPER_ADMIN"
 
 
 class VideoStatus(str, Enum):
