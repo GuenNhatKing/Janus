@@ -84,6 +84,7 @@ class AuthService:
             raise UsernameAlreadyExistsException() from None
 
         await self._issue_email_verification_otp(user)
+        await self.db.refresh(user)
         return user
 
     async def request_email_verification(self, email: str) -> None:
@@ -93,8 +94,10 @@ class AuthService:
         await self._issue_email_verification_otp(user)
 
     async def _issue_email_verification_otp(self, user: User) -> None:
+        user_id = user.id
+        recipient = user.email
         now = datetime.now(timezone.utc)
-        otp_record = await self.otp_repo.get_by_user_id_for_update(user.id)
+        otp_record = await self.otp_repo.get_by_user_id_for_update(user_id)
         if otp_record is not None:
             sent_at = otp_record.sent_at
             if sent_at.tzinfo is None:
@@ -113,13 +116,13 @@ class AuthService:
             "failed_attempts": 0,
         }
         if otp_record is None:
-            await self.otp_repo.create({"user_id": user.id, **values})
+            await self.otp_repo.create({"user_id": user_id, **values})
         else:
             await self.otp_repo.update(otp_record, values)
         await self.db.commit()
 
         try:
-            await self.email_service.send_verification_otp(user.email, otp)
+            await self.email_service.send_verification_otp(recipient, otp)
         except (SMTPException, OSError, TimeoutError) as exc:
             raise EmailDeliveryFailedException() from exc
 
