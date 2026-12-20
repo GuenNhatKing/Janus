@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.constants import URL_MAX_LENGTH
 from app.core.validator import ValidDisplayName, ValidUsername
@@ -10,18 +10,10 @@ from app.core.validator import ValidDisplayName, ValidUsername
 class UserUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    username: ValidUsername | None = None
-    display_name: ValidDisplayName | None = None
+    username: ValidUsername = Field(default=None, validate_default=False)
+    display_name: ValidDisplayName = Field(default=None, validate_default=False)
     bio: str | None = None
     avatar_url: str | None = Field(default=None, max_length=URL_MAX_LENGTH)
-
-    @model_validator(mode="after")
-    def validate_non_nullable_fields(self) -> "UserUpdateRequest":
-        for field in ("username", "display_name"):
-            if field in self.model_fields_set and getattr(self, field) is None:
-                raise ValueError(f"{field} không được để trống")
-
-        return self
 
 
 class UserPublicResponse(BaseModel):
