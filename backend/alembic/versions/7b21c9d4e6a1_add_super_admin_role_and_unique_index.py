@@ -35,6 +35,9 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_index("uq_users_single_super_admin", table_name="users")
+    op.execute(
+        sa.text("UPDATE users SET role = 'ADMIN' WHERE role = 'SUPER_ADMIN'")
+    )
     op.alter_column(
         "users",
         "role",
