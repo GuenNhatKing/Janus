@@ -3,7 +3,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, status
 
-from app.core.dependencies import get_current_moderator, get_moderation_service
+from app.core.dependencies import (
+    get_current_moderator,
+    get_current_moderator_or_admin,
+    get_moderation_service,
+)
 from app.core.enums import VideoVisibility
 from app.models.user import User
 from app.schemas.moderation import (
@@ -32,7 +36,7 @@ async def get_moderation_videos(
         ModerationService,
         Depends(get_moderation_service),
     ],
-    current_moderator: Annotated[User, Depends(get_current_moderator)],
+    current_user: Annotated[User, Depends(get_current_moderator_or_admin)],
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
     search: Annotated[str | None, Query(max_length=300)] = None,
@@ -72,7 +76,7 @@ async def get_moderation_video(
         ModerationService,
         Depends(get_moderation_service),
     ],
-    current_moderator: Annotated[User, Depends(get_current_moderator)],
+    current_user: Annotated[User, Depends(get_current_moderator_or_admin)],
 ) -> ModerationVideoResponse:
     video = await moderation_service.get_video(video_id)
     return ModerationVideoResponse.model_validate(video)
@@ -132,7 +136,7 @@ async def get_moderation_reviews(
         ModerationService,
         Depends(get_moderation_service),
     ],
-    current_moderator: Annotated[User, Depends(get_current_moderator)],
+    current_user: Annotated[User, Depends(get_current_moderator_or_admin)],
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> ModerationReviewListResponse:

@@ -144,6 +144,14 @@ async def get_current_moderator(
     return current_user
 
 
+async def get_current_moderator_or_admin(
+    current_user: Annotated[User, Depends(get_current_active_user)],
+) -> User:
+    if current_user.role not in {UserRole.ADMIN, UserRole.MODERATOR}:
+        raise PermissionDeniedException()
+    return current_user
+
+
 async def get_optional_current_active_user(
     token: Annotated[str | None, Depends(optional_oauth2_scheme)],
     db: Annotated[AsyncSession, Depends(get_db)],
