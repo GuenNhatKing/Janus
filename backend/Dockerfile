@@ -1,8 +1,17 @@
-FROM python:3.11-slim
+FROM python:3.11-slim AS builder
 
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /uvx /bin/
 
 WORKDIR /app
+
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project
+
+RUN mkdir -p model-weights
+COPY . .
+RUN uv sync --frozen --no-dev
+
+FROM python:3.11-slim AS runtime
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libgomp1 \
@@ -10,15 +19,20 @@ RUN apt-get update \
     && groupadd --system appuser \
     && useradd --system --gid appuser appuser
 
-COPY . .
+WORKDIR /app
 
-RUN uv sync --frozen --no-dev \
-    && chown -R appuser:appuser /app
+ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONUNBUFFERED=1
 
-ENV PATH="/app/.venv/bin:$PATH"
+COPY --from=builder --chown=appuser:appuser /app/.venv ./.venv
+COPY --from=builder --chown=appuser:appuser /app/src ./src
+COPY --from=builder --chown=appuser:appuser /app/alembic ./alembic
+COPY --from=builder --chown=appuser:appuser /app/alembic.ini ./alembic.ini
+COPY --from=builder --chown=appuser:appuser /app/scripts ./scripts
+COPY --from=builder --chown=appuser:appuser /app/model-weights ./model-weights
 
 USER appuser
 
 EXPOSE 8000
 
-CMD ["fastapi", "run", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
