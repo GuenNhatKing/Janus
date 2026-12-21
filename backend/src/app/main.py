@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 import redis.asyncio as redis
@@ -11,7 +11,7 @@ from app.core.exception_handlers import register_exception_handlers
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     redis_pool = redis.ConnectionPool.from_url(
         settings.redis_url,
         max_connections=settings.redis_pool_max_connections,
