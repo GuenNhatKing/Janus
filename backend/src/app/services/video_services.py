@@ -758,6 +758,7 @@ class VideoService:
         try:
             deleted_at = datetime.now(timezone.utc)
             deleted_count = 1
+            comment_ids = [comment.id]
 
             if comment.parent_id is None:
                 replies = await self.video_comment_repo.get_active_replies_for_update(
@@ -765,6 +766,7 @@ class VideoService:
                 )
                 for reply in replies:
                     reply.deleted_at = deleted_at
+                    comment_ids.append(reply.id)
                 deleted_count += len(replies)
                 comment.reply_count = 0
             else:
@@ -776,6 +778,7 @@ class VideoService:
 
             comment.deleted_at = deleted_at
             video.comment_count = max(0, video.comment_count - deleted_count)
+            await self.video_comment_report_repo.resolve_open_reports(comment_ids)
             await self.db.commit()
         except Exception:
             await self.db.rollback()
