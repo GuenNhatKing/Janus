@@ -70,6 +70,8 @@ async def process_video(
             OutboxEventStatus.EXPIRED,
         }:
             return
+        event.status = OutboxEventStatus.ENQUEUED
+        event.payload = None
         if (
             video is None
             or job is None
