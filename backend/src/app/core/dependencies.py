@@ -147,7 +147,11 @@ async def get_current_moderator(
 async def get_current_moderator_or_admin(
     current_user: Annotated[User, Depends(get_current_active_user)],
 ) -> User:
-    if current_user.role not in {UserRole.ADMIN, UserRole.MODERATOR}:
+    if current_user.role not in {
+        UserRole.ADMIN,
+        UserRole.SUPER_ADMIN,
+        UserRole.MODERATOR,
+    }:
         raise PermissionDeniedException()
     return current_user
 
