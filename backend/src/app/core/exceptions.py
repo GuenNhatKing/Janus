@@ -188,6 +188,11 @@ class ThumbnailNotFoundException(AppException):
         super().__init__(VideoMessage.THUMBNAIL_NOT_FOUND.value, 404)
 
 
+class VideoThumbnailUpdateNotAllowedException(AppException):
+    def __init__(self) -> None:
+        super().__init__(VideoMessage.THUMBNAIL_UPDATE_NOT_ALLOWED.value, 409)
+
+
 class InvalidVideoUpdateException(AppException):
     def __init__(self) -> None:
         super().__init__(VideoMessage.INVALID_UPDATE.value, 422)

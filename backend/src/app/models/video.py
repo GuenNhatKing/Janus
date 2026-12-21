@@ -88,7 +88,7 @@ class Video(Base, TimestampMixin, SoftDeleteMixin):
 
     status: Mapped[VideoStatus] = mapped_column(
         SAEnum(VideoStatus, name="video_status", native_enum=False),
-        default=VideoStatus.PROCESSING,
+        default=VideoStatus.UPLOADING,
         index=True,
         nullable=False,
     )

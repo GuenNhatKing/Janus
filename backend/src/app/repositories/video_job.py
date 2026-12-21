@@ -12,6 +12,11 @@ class VideoJobRepository(BaseRepository[VideoJob]):
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(db, VideoJob)
 
+    async def get_by_id_for_update(self, job_id: UUID) -> VideoJob | None:
+        stmt = select(VideoJob).where(VideoJob.id == job_id).with_for_update()
+        result = await self.db.execute(stmt)
+        return result.scalar_one_or_none()
+
     async def get_latest_by_video_and_job_name(
         self,
         video_id: UUID,

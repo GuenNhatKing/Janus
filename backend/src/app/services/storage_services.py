@@ -2,6 +2,7 @@ import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import datetime
+from pathlib import Path
 from typing import Any, BinaryIO, TypedDict
 
 import aioboto3
@@ -91,6 +92,25 @@ class StorageService:
         except (BotoCoreError, ClientError) as exc:
             logger.exception("Không thể upload stream: %s", key)
             raise StorageError(StorageMessage.UPLOAD_FAILED.value) from exc
+
+    async def download_file(self, key: str, destination: Path) -> Path:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            async with self._get_s3_client() as s3:
+                await s3.download_file(
+                    Bucket=settings.s3_bucket_name,
+                    Key=key,
+                    Filename=str(destination),
+                )
+            return destination
+        except ClientError as exc:
+            if self._is_not_found_error(exc):
+                raise StorageFileNotFoundException(key) from exc
+            logger.exception("Không thể download object: %s", key)
+            raise StorageError(StorageMessage.DOWNLOAD_FAILED.value) from exc
+        except BotoCoreError as exc:
+            logger.exception("Không thể download object: %s", key)
+            raise StorageError(StorageMessage.DOWNLOAD_FAILED.value) from exc
 
     async def download_bytes(self, key: str) -> bytes:
         try:

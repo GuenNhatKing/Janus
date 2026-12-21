@@ -9,6 +9,9 @@ class UserRole(str, Enum):
 
 
 class VideoStatus(str, Enum):
+    UPLOADING = "UPLOADING"
+    TRANSCODING = "TRANSCODING"
+    AI_MODERATING = "AI_MODERATING"
     PROCESSING = "PROCESSING"
     PENDING_REVIEW = "PENDING_REVIEW"
     PUBLISHED = "PUBLISHED"

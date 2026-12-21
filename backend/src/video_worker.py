@@ -1,0 +1,151 @@
+import logging
+from dataclasses import replace
+from datetime import datetime, timezone
+from typing import Any
+from uuid import UUID
+
+from arq.connections import RedisSettings
+from arq.worker import Retry
+
+from app.core.config import settings
+from app.core.constants import MAX_VIDEO_JOB_TRIES, VIDEO_QUEUE_NAME
+from app.core.db_session import AsyncSessionLocal
+from app.core.enums import JobName, JobStatus, OutboxEventStatus, VideoStatus
+from app.repositories.outbox_event import OutboxEventRepository
+from app.repositories.video import VideoRepository
+from app.repositories.video_job import VideoJobRepository
+from app.services.storage_services import StorageService
+from app.services.video_processing_services import (
+    VideoDurationExceededError,
+    VideoProcessingService,
+)
+
+logger = logging.getLogger(__name__)
+
+
+async def _finish_failed(
+    video_id: UUID,
+    job_id: UUID,
+    event_id: UUID,
+    error: str,
+) -> None:
+    async with AsyncSessionLocal() as db:
+        video = await VideoRepository(db).get_by_id_for_update(video_id)
+        job = await VideoJobRepository(db).get_by_id_for_update(job_id)
+        event = await OutboxEventRepository(db).get_by_id_for_update(event_id)
+        if video is not None:
+            video.status = VideoStatus.FAILED
+        if job is not None:
+            job.status = JobStatus.FAILED
+            job.error_message = error[:4000]
+            job.completed_at = datetime.now(timezone.utc)
+        if event is not None:
+            event.status = OutboxEventStatus.FAILED
+            event.payload = None
+        await db.commit()
+
+
+async def process_video(
+    ctx: dict[str, Any],
+    video_id: str,
+    video_job_id: str,
+    outbox_event_id: str,
+) -> None:
+    video_uuid = UUID(video_id)
+    job_uuid = UUID(video_job_id)
+    event_uuid = UUID(outbox_event_id)
+    job_try = int(ctx["job_try"])
+
+    async with AsyncSessionLocal() as db:
+        video_repo = VideoRepository(db)
+        job_repo = VideoJobRepository(db)
+        event_repo = OutboxEventRepository(db)
+        video = await video_repo.get_by_id_for_update(video_uuid)
+        job = await job_repo.get_by_id_for_update(job_uuid)
+        event = await event_repo.get_by_id_for_update(event_uuid)
+
+        if event is None or event.status != OutboxEventStatus.ENQUEUED:
+            return
+        if (
+            video is None
+            or job is None
+            or job.video_id != video_uuid
+            or job.job_name != JobName.TRANSCODING
+            or video.deleted_at is not None
+            or video.status != VideoStatus.TRANSCODING
+        ):
+            await db.rollback()
+            await _finish_failed(
+                video_uuid, job_uuid, event_uuid,
+                "Video hoặc transcoding job không còn hợp lệ",
+            )
+            return
+        if job.status == JobStatus.SUCCEEDED:
+            event.status = OutboxEventStatus.COMPLETED
+            await db.commit()
+            return
+        job.status = JobStatus.RUNNING
+        job.retry_count += 1
+        job.started_at = datetime.now(timezone.utc)
+        job.completed_at = None
+        job.error_message = None
+        await db.commit()
+
+    try:
+        metadata = await VideoProcessingService(StorageService()).process(video_uuid)
+    except VideoDurationExceededError as exc:
+        await _finish_failed(video_uuid, job_uuid, event_uuid, str(exc))
+        return
+    except Exception as exc:
+        if job_try >= MAX_VIDEO_JOB_TRIES:
+            await _finish_failed(video_uuid, job_uuid, event_uuid, str(exc))
+            logger.exception("Video processing failed after retries: %s", video_uuid)
+            raise
+        logger.warning(
+            "Video processing attempt %s/%s failed: %s",
+            job_try,
+            MAX_VIDEO_JOB_TRIES,
+            video_uuid,
+            exc_info=True,
+        )
+        raise Retry()
+
+    async with AsyncSessionLocal() as db:
+        video = await VideoRepository(db).get_by_id_for_update(video_uuid)
+        job = await VideoJobRepository(db).get_by_id_for_update(job_uuid)
+        event = await OutboxEventRepository(db).get_by_id_for_update(event_uuid)
+        if video is None or job is None or event is None:
+            raise RuntimeError("Không tìm thấy dữ liệu để hoàn tất video job")
+        if video.deleted_at is not None:
+            video.status = VideoStatus.FAILED
+            job.status = JobStatus.FAILED
+            job.error_message = "Video đã bị xóa trong khi transcoding"
+            event.status = OutboxEventStatus.FAILED
+        else:
+            video.width = metadata.width
+            video.height = metadata.height
+            video.video_duration_ms = metadata.video_duration_ms
+            video.thumbnail_path = f"hls/{video.id}/thumb.jpg"
+            video.hls_master_path = f"hls/{video.id}/master.m3u8"
+            video.status = VideoStatus.AI_MODERATING
+            job.status = JobStatus.SUCCEEDED
+            job.error_message = None
+            event.status = OutboxEventStatus.COMPLETED
+        job.completed_at = datetime.now(timezone.utc)
+        event.payload = None
+        await db.commit()
+
+
+_redis_settings = RedisSettings.from_dsn(settings.redis_url)
+_redis_settings = replace(_redis_settings, conn_timeout=5, conn_retries=5)
+
+
+class VideoWorkerSettings:
+    functions = [process_video]
+    redis_settings = _redis_settings
+    queue_name = VIDEO_QUEUE_NAME
+    max_jobs = 1
+    job_timeout = 3600
+    max_tries = MAX_VIDEO_JOB_TRIES
+    keep_result = 3600
+    health_check_interval = 15

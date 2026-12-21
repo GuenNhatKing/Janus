@@ -63,6 +63,7 @@ class VideoMessage(str, Enum):
     UPLOADING_JOB_NOT_FOUND = "Không tìm thấy upload job của video"
     INVALID_THUMBNAIL_PATH = "Đường dẫn thumbnail không hợp lệ"
     THUMBNAIL_NOT_FOUND = "Không tìm thấy thumbnail đã tải lên"
+    THUMBNAIL_UPDATE_NOT_ALLOWED = "Chỉ có thể thay thumbnail khi video đã được xuất bản"
     STORAGE_DELETE_FAILED = "Không thể xóa toàn bộ file của video khỏi kho lưu trữ"
     INVALID_UPDATE = "Dữ liệu cập nhật video không hợp lệ"
     LABEL_NOT_FOUND = "Không tìm thấy một hoặc nhiều nhãn"

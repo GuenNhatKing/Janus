@@ -5,10 +5,12 @@ from sqlalchemy import and_, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.constants import VIDEO_PROCESSING_TASK
 from app.core.enums import (
     AppealStatus,
     JobName,
     JobStatus,
+    OutboxEventStatus,
     ReportStatus,
     UserRole,
     VideoStatus,
@@ -22,6 +24,7 @@ from app.core.exceptions import (
     LabelNotFoundException,
     StorageError,
     ThumbnailNotFoundException,
+    VideoThumbnailUpdateNotAllowedException,
     UploadingJobNotFoundException,
     VideoAppealAlreadyOpenException,
     VideoAppealNotAllowedException,
@@ -51,6 +54,7 @@ from app.repositories.video_comment import VideoCommentRepository
 from app.repositories.video_comment_like import VideoCommentLikeRepository
 from app.repositories.video_comment_report import VideoCommentReportRepository
 from app.repositories.video_job import VideoJobRepository
+from app.repositories.outbox_event import OutboxEventRepository
 from app.repositories.video_label import VideoLabelRepository
 from app.repositories.video_like import VideoLikeRepository
 from app.repositories.video_report import VideoReportRepository
@@ -78,6 +82,7 @@ class VideoService:
         self.storage_service = storage_service
         self.video_repo = VideoRepository(db)
         self.video_job_repo = VideoJobRepository(db)
+        self.outbox_repo = OutboxEventRepository(db)
         self.label_repo = LabelRepository(db)
         self.video_label_repo = VideoLabelRepository(db)
         self.video_like_repo = VideoLikeRepository(db)
@@ -161,7 +166,7 @@ class VideoService:
                     "description": payload.description,
                     "visibility": payload.visibility,
                     "allow_comments": payload.allow_comments,
-                    "status": VideoStatus.PROCESSING,
+                    "status": VideoStatus.UPLOADING,
                 }
             )
             await self.video_job_repo.create(
@@ -193,47 +198,57 @@ class VideoService:
         video_id: UUID,
         owner_id: UUID,
     ) -> VideoUploadCompleteResponse:
-        video = await self._get_owned_video(video_id, owner_id)
+        video = await self._get_owned_video_for_update(video_id, owner_id)
+        if video.status != VideoStatus.UPLOADING:
+            return VideoUploadCompleteResponse(
+                message="Upload đã được xác nhận trước đó",
+                video_status=video.status,
+            )
+
         upload_job = await self.video_job_repo.get_latest_by_video_and_job_name(
             video_id=video.id,
             job_name=JobName.UPLOADING,
         )
         if upload_job is None:
             raise UploadingJobNotFoundException()
-
         if not await self.storage_service.file_exists(video.storage_path):
             raise VideoUploadNotCompletedException()
 
         try:
-            if upload_job.status != JobStatus.SUCCEEDED:
-                upload_job.status = JobStatus.SUCCEEDED
-                upload_job.completed_at = datetime.now(timezone.utc)
-                upload_job.error_message = None
-
-            has_transcoding_job = await self.video_job_repo.exists(
-                [
-                    VideoJob.video_id == video.id,
-                    VideoJob.job_name == JobName.TRANSCODING,
-                ]
+            upload_job.status = JobStatus.SUCCEEDED
+            upload_job.completed_at = datetime.now(timezone.utc)
+            upload_job.error_message = None
+            transcoding_job = await self.video_job_repo.get_latest_by_video_and_job_name(
+                video_id=video.id,
+                job_name=JobName.TRANSCODING,
             )
-            if not has_transcoding_job:
-                await self.video_job_repo.create(
+            if transcoding_job is None:
+                transcoding_job = await self.video_job_repo.create(
                     {
                         "video_id": video.id,
                         "job_name": JobName.TRANSCODING,
                         "status": JobStatus.PENDING,
                     }
                 )
-
-            video.status = VideoStatus.PROCESSING
+                await self.outbox_repo.create(
+                    {
+                        "task_name": VIDEO_PROCESSING_TASK,
+                        "payload": {
+                            "video_id": str(video.id),
+                            "video_job_id": str(transcoding_job.id),
+                        },
+                        "status": OutboxEventStatus.PENDING,
+                    }
+                )
+            video.status = VideoStatus.TRANSCODING
             await self.db.commit()
         except Exception:
             await self.db.rollback()
             raise
 
         return VideoUploadCompleteResponse(
-            message="Upload hoàn tất, video đang chờ xử lý",
-            video_status=VideoStatus.PROCESSING,
+            message="Upload hoàn tất, video đang chờ chuyển mã",
+            video_status=VideoStatus.TRANSCODING,
         )
 
     async def create_thumbnail_upload_url(
@@ -242,6 +257,8 @@ class VideoService:
         owner_id: UUID,
     ) -> ThumbnailUploadResponse:
         video = await self._get_owned_video(video_id, owner_id)
+        if video.status != VideoStatus.PUBLISHED:
+            raise VideoThumbnailUpdateNotAllowedException()
         thumbnail_path = self._get_thumbnail_path(video.id)
         upload_url = await self.storage_service.generate_presigned_upload_url(
             key=thumbnail_path,
@@ -336,6 +353,8 @@ class VideoService:
         if "thumbnail_path" in update_data:
             thumbnail_path = update_data["thumbnail_path"]
             if thumbnail_path is not None:
+                if video.status != VideoStatus.PUBLISHED:
+                    raise VideoThumbnailUpdateNotAllowedException()
                 expected_path = self._get_thumbnail_path(video.id)
                 if thumbnail_path != expected_path:
                     raise InvalidThumbnailPathException()

@@ -54,52 +54,82 @@ async def dispatch_outbox_events(ctx: dict[str, Any]) -> None:
 
         for event in events:
             payload = event.payload
-            if event.task_name != EMAIL_VERIFICATION_OTP_TASK or payload is None:
+            if payload is None:
+                event.status = OutboxEventStatus.FAILED
+                continue
+
+            if event.task_name == EMAIL_VERIFICATION_OTP_TASK:
+                try:
+                    user_id = UUID(payload["user_id"])
+                    recipient = str(payload["recipient"])
+                    otp = str(payload["otp"])
+                    expires_at = datetime.fromisoformat(payload["expires_at"])
+                except (KeyError, TypeError, ValueError):
+                    event.status = OutboxEventStatus.FAILED
+                    event.payload = None
+                    continue
+
+                if expires_at.tzinfo is None:
+                    expires_at = expires_at.replace(tzinfo=timezone.utc)
+                remaining = expires_at - datetime.now(timezone.utc)
+                if remaining.total_seconds() <= 0:
+                    event.status = OutboxEventStatus.EXPIRED
+                    event.payload = None
+                    continue
+
+                job_payload = VerificationOTPJobPayload(
+                    event_id=event.id,
+                    user_id=user_id,
+                    recipient=recipient,
+                    otp=otp,
+                    expires_at=expires_at,
+                )
+                try:
+                    await redis.enqueue_job(
+                        event.task_name,
+                        job_payload,
+                        _job_id=str(event.id),
+                        _expires=remaining,
+                    )
+                except (RedisError, OSError, asyncio.TimeoutError):
+                    await db.rollback()
+                    logger.warning(
+                        "Could not enqueue outbox event %s; it will be retried",
+                        event.id,
+                        exc_info=True,
+                    )
+                    return
+
+            elif event.task_name == "process_video":
+                try:
+                    video_id = UUID(payload["video_id"])
+                    video_job_id = UUID(payload["video_job_id"])
+                except (KeyError, TypeError, ValueError):
+                    event.status = OutboxEventStatus.FAILED
+                    event.payload = None
+                    continue
+
+                try:
+                    await redis.enqueue_job(
+                        event.task_name,
+                        str(video_id),
+                        str(video_job_id),
+                        str(event.id),
+                        _job_id=str(event.id),
+                        _queue_name="janus:video:queue",
+                    )
+                except (RedisError, OSError, asyncio.TimeoutError):
+                    await db.rollback()
+                    logger.warning(
+                        "Could not enqueue outbox event %s; it will be retried",
+                        event.id,
+                        exc_info=True,
+                    )
+                    return
+            else:
                 event.status = OutboxEventStatus.FAILED
                 event.payload = None
                 continue
-
-            try:
-                user_id = UUID(payload["user_id"])
-                recipient = str(payload["recipient"])
-                otp = str(payload["otp"])
-                expires_at = datetime.fromisoformat(payload["expires_at"])
-            except (KeyError, TypeError, ValueError):
-                event.status = OutboxEventStatus.FAILED
-                event.payload = None
-                continue
-
-            if expires_at.tzinfo is None:
-                expires_at = expires_at.replace(tzinfo=timezone.utc)
-            remaining = expires_at - datetime.now(timezone.utc)
-            if remaining.total_seconds() <= 0:
-                event.status = OutboxEventStatus.EXPIRED
-                event.payload = None
-                continue
-
-            job_payload = VerificationOTPJobPayload(
-                event_id=event.id,
-                user_id=user_id,
-                recipient=recipient,
-                otp=otp,
-                expires_at=expires_at,
-            )
-
-            try:
-                await redis.enqueue_job(
-                    event.task_name,
-                    job_payload,
-                    _job_id=str(event.id),
-                    _expires=remaining,
-                )
-            except (RedisError, OSError, asyncio.TimeoutError):
-                await db.rollback()
-                logger.warning(
-                    "Could not enqueue outbox event %s; it will be retried",
-                    event.id,
-                    exc_info=True,
-                )
-                return
 
             event.status = OutboxEventStatus.ENQUEUED
             event.payload = None
