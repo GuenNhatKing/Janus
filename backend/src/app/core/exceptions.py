@@ -188,7 +188,6 @@ class InvalidVideoUpdateException(AppException):
         super().__init__(VideoMessage.INVALID_UPDATE.value, 422)
 
 
-
 class VideoNotPendingReviewException(AppException):
     def __init__(self) -> None:
         super().__init__(ModerationMessage.VIDEO_NOT_PENDING_REVIEW.value, 409)

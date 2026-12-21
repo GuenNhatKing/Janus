@@ -81,7 +81,6 @@ class CommentMessage(str, Enum):
     COMMENTS_DISABLED = "Video không cho phép bình luận"
 
 
-
 class ModerationMessage(str, Enum):
     VIDEO_NOT_PENDING_REVIEW = "Video không nằm trong hàng đợi kiểm duyệt"
     VIDEO_ALREADY_CLAIMED = "Video đang được moderator khác nhận duyệt"
