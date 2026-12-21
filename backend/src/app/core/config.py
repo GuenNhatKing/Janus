@@ -15,6 +15,7 @@ class Settings(BaseSettings):
 
     # Redis
     redis_url: str = "redis://localhost:6379"
+    redis_pool_max_connections: int = 20
 
     # File upload
     s3_access_key_id: str

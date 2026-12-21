@@ -14,7 +14,7 @@ from app.core.exception_handlers import register_exception_handlers
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     redis_pool = redis.ConnectionPool.from_url(
         settings.redis_url,
-        max_connections=20,
+        max_connections=settings.redis_pool_max_connections,
         decode_responses=True,
     )
     app.state.redis_client = redis.Redis(connection_pool=redis_pool)
