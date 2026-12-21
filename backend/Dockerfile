@@ -28,7 +28,6 @@ COPY --from=builder --chown=appuser:appuser /app/src ./src
 COPY --from=builder --chown=appuser:appuser /app/alembic ./alembic
 COPY --from=builder --chown=appuser:appuser /app/alembic.ini ./alembic.ini
 COPY --from=builder --chown=appuser:appuser /app/scripts ./scripts
-COPY --from=builder --chown=appuser:appuser /app/model-weights ./model-weights
 
 USER appuser
 
