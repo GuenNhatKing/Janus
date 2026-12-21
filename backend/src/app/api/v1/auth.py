@@ -3,6 +3,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, status
 from fastapi.security import OAuth2PasswordRequestForm
 
+from app.core.messages import AuthMessage
+
 from app.core.dependencies import (
     get_auth_service,
     get_current_active_user,
@@ -47,7 +49,7 @@ async def request_email_verification(
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> MessageResponse:
     await auth_service.request_email_verification(payload.email)
-    return MessageResponse(message="Đã gửi mã OTP xác thực email")
+    return MessageResponse(message=AuthMessage.EMAIL_VERIFICATION_OTP_SENT.value)
 
 
 @router.post(
@@ -60,7 +62,7 @@ async def confirm_email_verification(
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> MessageResponse:
     await auth_service.confirm_email_verification(payload.email, payload.otp)
-    return MessageResponse(message="Xác thực email thành công")
+    return MessageResponse(message=AuthMessage.EMAIL_VERIFICATION_SUCCEEDED.value)
 
 
 @router.post(
@@ -91,7 +93,7 @@ async def logout(
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> MessageResponse:
     await auth_service.logout(user_id=current_user.id, access_token=token)
-    return MessageResponse(message="Đăng xuất thành công")
+    return MessageResponse(message=AuthMessage.LOGOUT_SUCCEEDED.value)
 
 
 @router.post(
@@ -123,4 +125,4 @@ async def change_password(
         old_password=payload.old_password,
         new_password=payload.new_password,
     )
-    return MessageResponse(message="Đổi mật khẩu thành công")
+    return MessageResponse(message=AuthMessage.PASSWORD_CHANGED.value)

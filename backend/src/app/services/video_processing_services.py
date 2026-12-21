@@ -8,19 +8,13 @@ from pathlib import Path
 from uuid import UUID
 
 from app.core.constants import MAX_VIDEO_DURATION_MS
+from app.core.exceptions import VideoDurationExceededError, VideoProcessingError
+from app.core.messages import VideoMessage
 from app.services.storage_services import StorageService
 
 logger = logging.getLogger(__name__)
 
 SEGMENT_SECONDS = 6
-
-
-class VideoProcessingError(RuntimeError):
-    pass
-
-
-class VideoDurationExceededError(VideoProcessingError):
-    pass
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,9 +46,7 @@ class VideoProcessingService:
             await self.storage.download_file(f"raw/{video_id}/source.mp4", source)
             metadata = await self._probe(source)
             if metadata.video_duration_ms > MAX_VIDEO_DURATION_MS:
-                raise VideoDurationExceededError(
-                    f"Video vượt quá 5 phút: {metadata.video_duration_ms} ms"
-                )
+                raise VideoDurationExceededError(metadata.video_duration_ms)
             await self._thumbnail(source, hls_dir / "thumb.jpg", metadata.video_duration_ms)
             profiles = self._profiles(metadata.width, metadata.height)
             for profile in profiles:
@@ -74,7 +66,8 @@ class VideoProcessingService:
         stdout, stderr = await process.communicate()
         if process.returncode:
             raise VideoProcessingError(
-                f"{args[0]} failed: {stderr.decode(errors='replace')[-3000:]}"
+                f"{VideoMessage.PROCESSING_COMMAND_FAILED.value}: "
+                f"{args[0]}: {stderr.decode(errors='replace')[-3000:]}"
             )
         return stdout
 
@@ -87,7 +80,7 @@ class VideoProcessingService:
         streams = data.get("streams", [])
         video = next((s for s in streams if s.get("codec_type") == "video"), None)
         if video is None:
-            raise VideoProcessingError("File không có video stream")
+            raise VideoProcessingError(VideoMessage.VIDEO_STREAM_NOT_FOUND.value)
         width, height = int(video["width"]), int(video["height"])
         rotation = 0
         for side_data in video.get("side_data_list", []):
@@ -100,10 +93,10 @@ class VideoProcessingService:
             width, height = height, width
         duration = data.get("format", {}).get("duration") or video.get("duration")
         if duration is None:
-            raise VideoProcessingError("Không đọc được thời lượng video")
+            raise VideoProcessingError(VideoMessage.VIDEO_DURATION_UNAVAILABLE.value)
         duration_ms = round(float(duration) * 1000)
         if duration_ms <= 0:
-            raise VideoProcessingError("Thời lượng video không hợp lệ")
+            raise VideoProcessingError(VideoMessage.INVALID_VIDEO_DURATION.value)
         return VideoMetadata(
             width=width,
             height=height,
@@ -124,18 +117,23 @@ class VideoProcessingService:
                     return
             except (OSError, VideoProcessingError):
                 continue
-        raise VideoProcessingError("Không thể trích xuất thumbnail")
+        raise VideoProcessingError(VideoMessage.THUMBNAIL_EXTRACTION_FAILED.value)
 
     @staticmethod
     def _profiles(width: int, height: int) -> list[HLSProfile]:
+        width = max(2, width - width % 2)
+        height = max(2, height - height % 2)
         short_edge = min(width, height)
         is_portrait = height > width
         targets = [(1080, 1920, 1080), (720, 1280, 720), (480, 854, 480)]
         profiles: list[HLSProfile] = []
-        seen: set[tuple[int, int]] = set()
+        seen_sizes: set[tuple[int, int]] = set()
+        seen_names: set[str] = set()
+
         for name, landscape_width, landscape_height in targets:
             if short_edge < name:
                 continue
+
             max_width, max_height = (
                 (landscape_height, landscape_width)
                 if is_portrait else (landscape_width, landscape_height)
@@ -143,18 +141,33 @@ class VideoProcessingService:
             scale = min(max_width / width, max_height / height, 1.0)
             out_width = max(2, math.floor(width * scale / 2) * 2)
             out_height = max(2, math.floor(height * scale / 2) * 2)
-            profiles.append(HLSProfile(f"{name}p", out_width, out_height))
-            seen.add((out_width, out_height))
+            size = (out_width, out_height)
+            if size in seen_sizes:
+                continue
 
-        native_width = width - width % 2
-        native_height = height - height % 2
-        if (native_width, native_height) not in seen:
+            profile_name = f"{name}p"
+            if profile_name in seen_names:
+                profile_name = f"{out_width}x{out_height}"
+            if profile_name in seen_names:
+                continue
+
+            profiles.append(HLSProfile(profile_name, out_width, out_height))
+            seen_sizes.add(size)
+            seen_names.add(profile_name)
+
+        native_width = width
+        native_height = height
+        native_size = (native_width, native_height)
+        if native_size not in seen_sizes:
             native_name = f"{min(native_width, native_height)}p"
+            if native_name in seen_names:
+                native_name = "source"
+            if native_name in seen_names:
+                native_name = f"{native_width}x{native_height}"
             profiles.append(HLSProfile(native_name, native_width, native_height))
-        if not profiles:
-            profiles.append(
-                HLSProfile(f"{min(native_width, native_height)}p", native_width, native_height)
-            )
+            seen_sizes.add(native_size)
+            seen_names.add(native_name)
+
         return profiles
 
     async def _encode(
@@ -198,7 +211,9 @@ class VideoProcessingService:
                 for line in entries if line.startswith("#EXTINF:")
             ]
             if not segments or len(segments) != len(durations):
-                raise VideoProcessingError(f"HLS playlist lỗi: {playlist}")
+                raise VideoProcessingError(
+                    VideoMessage.HLS_PLAYLIST_INVALID.value.format(playlist=playlist)
+                )
             bandwidth = max(
                 math.ceil((playlist.parent / segment).stat().st_size * 8 / duration)
                 for segment, duration in zip(segments, durations, strict=True)
@@ -215,7 +230,9 @@ class VideoProcessingService:
         if objects:
             failed = await self.storage.delete_files_batch([item["key"] for item in objects])
             if failed:
-                raise VideoProcessingError(f"Không xóa được HLS objects: {failed}")
+                raise VideoProcessingError(
+                    VideoMessage.HLS_OBJECTS_DELETE_FAILED.value.format(failed=failed)
+                )
 
     async def _upload(self, video_id: UUID, hls_dir: Path) -> None:
         await self._delete_hls(video_id)

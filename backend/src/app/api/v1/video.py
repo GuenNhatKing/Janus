@@ -9,6 +9,7 @@ from app.core.dependencies import (
     get_video_service,
 )
 from app.core.enums import VideoStatus, VideoVisibility
+from app.core.messages import VideoMessage
 from app.models.user import User
 from app.schemas.video import (
     ThumbnailUploadResponse,
@@ -156,7 +157,7 @@ async def like_video(
     video_service: Annotated[VideoService, Depends(get_video_service)],
 ) -> VideoMessageResponse:
     await video_service.like_video(video_id=video_id, user=current_user)
-    return VideoMessageResponse(message="Đã thích video")
+    return VideoMessageResponse(message=VideoMessage.VIDEO_LIKED.value)
 
 
 @router.delete(
@@ -171,7 +172,7 @@ async def unlike_video(
     video_service: Annotated[VideoService, Depends(get_video_service)],
 ) -> VideoMessageResponse:
     await video_service.unlike_video(video_id=video_id, user=current_user)
-    return VideoMessageResponse(message="Đã bỏ thích video")
+    return VideoMessageResponse(message=VideoMessage.VIDEO_UNLIKED.value)
 
 
 @router.put(
@@ -186,7 +187,7 @@ async def bookmark_video(
     video_service: Annotated[VideoService, Depends(get_video_service)],
 ) -> VideoMessageResponse:
     await video_service.bookmark_video(video_id=video_id, user=current_user)
-    return VideoMessageResponse(message="Đã lưu video")
+    return VideoMessageResponse(message=VideoMessage.VIDEO_BOOKMARKED.value)
 
 
 @router.delete(
@@ -201,7 +202,7 @@ async def unbookmark_video(
     video_service: Annotated[VideoService, Depends(get_video_service)],
 ) -> VideoMessageResponse:
     await video_service.unbookmark_video(video_id=video_id, user=current_user)
-    return VideoMessageResponse(message="Đã bỏ lưu video")
+    return VideoMessageResponse(message=VideoMessage.VIDEO_UNBOOKMARKED.value)
 
 
 @router.post(
@@ -342,4 +343,4 @@ async def delete_video(
     video_service: Annotated[VideoService, Depends(get_video_service)],
 ) -> VideoMessageResponse:
     await video_service.delete_video(video_id=video_id, owner_id=current_user.id)
-    return VideoMessageResponse(message="Xóa video thành công")
+    return VideoMessageResponse(message=VideoMessage.VIDEO_DELETED.value)

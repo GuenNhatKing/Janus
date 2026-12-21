@@ -14,6 +14,7 @@ from app.core.enums import (
     VideoViolationType,
     VideoVisibility,
 )
+from app.core.messages import ModerationMessage
 from app.models.user import User
 from app.schemas.moderation import (
     ModerationAppealListResponse,
@@ -259,7 +260,7 @@ async def delete_moderation_comment(
     ],
 ) -> VideoMessageResponse:
     await moderation_service.delete_comment(comment_id)
-    return VideoMessageResponse(message="Ẩn bình luận vi phạm thành công")
+    return VideoMessageResponse(message=ModerationMessage.COMMENT_HIDDEN.value)
 
 
 report_moderation_router = APIRouter(

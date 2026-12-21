@@ -193,6 +193,18 @@ class VideoThumbnailUpdateNotAllowedException(AppException):
         super().__init__(VideoMessage.THUMBNAIL_UPDATE_NOT_ALLOWED.value, 409)
 
 
+class VideoProcessingError(AppException):
+    def __init__(self, message: str) -> None:
+        super().__init__(message, 500)
+
+
+class VideoDurationExceededError(VideoProcessingError):
+    def __init__(self, duration_ms: int) -> None:
+        super().__init__(
+            VideoMessage.DURATION_EXCEEDED.value.format(duration_ms=duration_ms)
+        )
+
+
 class InvalidVideoUpdateException(AppException):
     def __init__(self) -> None:
         super().__init__(VideoMessage.INVALID_UPDATE.value, 422)

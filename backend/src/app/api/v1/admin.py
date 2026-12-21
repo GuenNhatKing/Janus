@@ -9,6 +9,7 @@ from app.core.dependencies import (
     get_label_service,
 )
 from app.core.enums import UserRole
+from app.core.messages import VideoMessage
 from app.models.user import User
 from app.schemas.admin import (
     AdminUserListResponse,
@@ -118,7 +119,7 @@ async def delete_admin_video(
     admin_service: Annotated[AdminService, Depends(get_admin_service)],
 ) -> VideoMessageResponse:
     await admin_service.delete_video(video_id=video_id)
-    return VideoMessageResponse(message="Xóa video thành công")
+    return VideoMessageResponse(message=VideoMessage.VIDEO_DELETED.value)
 
 
 @router.post(

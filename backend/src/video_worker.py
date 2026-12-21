@@ -11,14 +11,13 @@ from app.core.config import settings
 from app.core.constants import MAX_VIDEO_JOB_TRIES, VIDEO_QUEUE_NAME
 from app.core.db_session import AsyncSessionLocal
 from app.core.enums import JobName, JobStatus, OutboxEventStatus, VideoStatus
+from app.core.exceptions import VideoDurationExceededError, VideoProcessingError
+from app.core.messages import VideoMessage
 from app.repositories.outbox_event import OutboxEventRepository
 from app.repositories.video import VideoRepository
 from app.repositories.video_job import VideoJobRepository
 from app.services.storage_services import StorageService
-from app.services.video_processing_services import (
-    VideoDurationExceededError,
-    VideoProcessingService,
-)
+from app.services.video_processing_services import VideoProcessingService
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +82,7 @@ async def process_video(
             await db.rollback()
             await _finish_failed(
                 video_uuid, job_uuid, event_uuid,
-                "Video hoặc transcoding job không còn hợp lệ",
+                VideoMessage.TRANSCODING_JOB_INVALID.value,
             )
             return
         if job.status == JobStatus.SUCCEEDED:
@@ -121,11 +120,13 @@ async def process_video(
         job = await VideoJobRepository(db).get_by_id_for_update(job_uuid)
         event = await OutboxEventRepository(db).get_by_id_for_update(event_uuid)
         if video is None or job is None or event is None:
-            raise RuntimeError("Không tìm thấy dữ liệu để hoàn tất video job")
+            raise VideoProcessingError(
+                VideoMessage.VIDEO_JOB_COMPLETION_DATA_NOT_FOUND.value
+            )
         if video.deleted_at is not None:
             video.status = VideoStatus.FAILED
             job.status = JobStatus.FAILED
-            job.error_message = "Video đã bị xóa trong khi transcoding"
+            job.error_message = VideoMessage.VIDEO_DELETED_DURING_TRANSCODING.value
             event.status = OutboxEventStatus.FAILED
         else:
             video.width = metadata.width

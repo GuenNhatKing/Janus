@@ -201,7 +201,7 @@ class VideoService:
         video = await self._get_owned_video_for_update(video_id, owner_id)
         if video.status != VideoStatus.UPLOADING:
             return VideoUploadCompleteResponse(
-                message="Upload đã được xác nhận trước đó",
+                message=VideoMessage.UPLOAD_ALREADY_CONFIRMED.value,
                 video_status=video.status,
             )
 
@@ -247,7 +247,7 @@ class VideoService:
             raise
 
         return VideoUploadCompleteResponse(
-            message="Upload hoàn tất, video đang chờ chuyển mã",
+            message=VideoMessage.UPLOAD_COMPLETED.value,
             video_status=VideoStatus.TRANSCODING,
         )
 

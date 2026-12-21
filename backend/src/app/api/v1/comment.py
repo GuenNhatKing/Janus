@@ -3,6 +3,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, status
 
+from app.core.messages import CommentMessage
+
 from app.core.dependencies import (
     get_current_active_user,
     get_optional_current_active_user,
@@ -105,7 +107,7 @@ async def delete_comment(
         comment_id=comment_id,
         current_user=current_user,
     )
-    return VideoMessageResponse(message="Xóa bình luận thành công")
+    return VideoMessageResponse(message=CommentMessage.COMMENT_DELETED.value)
 
 
 @router.put(
@@ -120,7 +122,7 @@ async def like_comment(
     video_service: Annotated[VideoService, Depends(get_video_service)],
 ) -> VideoMessageResponse:
     await video_service.like_video_comment(comment_id=comment_id, user=current_user)
-    return VideoMessageResponse(message="Đã thích bình luận")
+    return VideoMessageResponse(message=CommentMessage.COMMENT_LIKED.value)
 
 
 @router.delete(
@@ -135,4 +137,4 @@ async def unlike_comment(
     video_service: Annotated[VideoService, Depends(get_video_service)],
 ) -> VideoMessageResponse:
     await video_service.unlike_video_comment(comment_id=comment_id, user=current_user)
-    return VideoMessageResponse(message="Đã bỏ thích bình luận")
+    return VideoMessageResponse(message=CommentMessage.COMMENT_UNLIKED.value)

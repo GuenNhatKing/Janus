@@ -34,6 +34,10 @@ class AuthMessage(str, Enum):
         "Bạn vừa yêu cầu OTP. Vui lòng chờ trước khi yêu cầu mã mới."
     )
     EMAIL_DELIVERY_FAILED = "Không thể gửi email xác thực. Vui lòng thử lại."
+    EMAIL_VERIFICATION_OTP_SENT = "Đã gửi mã OTP xác thực email"
+    EMAIL_VERIFICATION_SUCCEEDED = "Xác thực email thành công"
+    LOGOUT_SUCCEEDED = "Đăng xuất thành công"
+    PASSWORD_CHANGED = "Đổi mật khẩu thành công"
     INVALID_TOKEN = "Token không hợp lệ hoặc đã hết hạn"
     INSUFFICIENT_PERMISSIONS = "Bạn không có quyền truy cập tài nguyên này"
     OLD_PASSWORD_INCORRECT = "Mật khẩu hiện tại không chính xác"
@@ -60,6 +64,8 @@ class VideoMessage(str, Enum):
     NOT_FOUND = "Không tìm thấy video"
     FORBIDDEN = "Bạn không có quyền thực hiện thao tác này"
     UPLOAD_NOT_COMPLETED = "Không tìm thấy file video đã tải lên"
+    UPLOAD_ALREADY_CONFIRMED = "Upload đã được xác nhận trước đó"
+    UPLOAD_COMPLETED = "Upload hoàn tất, video đang chờ chuyển mã"
     UPLOADING_JOB_NOT_FOUND = "Không tìm thấy upload job của video"
     INVALID_THUMBNAIL_PATH = "Đường dẫn thumbnail không hợp lệ"
     THUMBNAIL_NOT_FOUND = "Không tìm thấy thumbnail đã tải lên"
@@ -70,6 +76,22 @@ class VideoMessage(str, Enum):
     REPORT_ALREADY_EXISTS = "Bạn đã báo cáo video này"
     APPEAL_NOT_ALLOWED = "Chỉ có thể khiếu nại video đã bị từ chối"
     APPEAL_ALREADY_OPEN = "Video đã có đơn khiếu nại đang chờ xử lý"
+    VIDEO_LIKED = "Đã thích video"
+    VIDEO_UNLIKED = "Đã bỏ thích video"
+    VIDEO_BOOKMARKED = "Đã lưu video"
+    VIDEO_UNBOOKMARKED = "Đã bỏ lưu video"
+    VIDEO_DELETED = "Xóa video thành công"
+    PROCESSING_COMMAND_FAILED = "Lệnh xử lý video thất bại"
+    VIDEO_STREAM_NOT_FOUND = "File không có video stream"
+    VIDEO_DURATION_UNAVAILABLE = "Không đọc được thời lượng video"
+    INVALID_VIDEO_DURATION = "Thời lượng video không hợp lệ"
+    THUMBNAIL_EXTRACTION_FAILED = "Không thể trích xuất thumbnail"
+    DURATION_EXCEEDED = "Video vượt quá 5 phút: {duration_ms} ms"
+    HLS_PLAYLIST_INVALID = "HLS playlist lỗi: {playlist}"
+    HLS_OBJECTS_DELETE_FAILED = "Không xóa được HLS objects: {failed}"
+    TRANSCODING_JOB_INVALID = "Video hoặc transcoding job không còn hợp lệ"
+    VIDEO_JOB_COMPLETION_DATA_NOT_FOUND = "Không tìm thấy dữ liệu để hoàn tất video job"
+    VIDEO_DELETED_DURING_TRANSCODING = "Video đã bị xóa trong khi transcoding"
 
 
 class LabelMessage(str, Enum):
@@ -81,6 +103,9 @@ class CommentMessage(str, Enum):
     INVALID_PARENT = "Bình luận trả lời phải trỏ đến bình luận gốc thuộc cùng video"
     COMMENTS_DISABLED = "Video không cho phép bình luận"
     REPORT_ALREADY_EXISTS = "Bạn đã báo cáo bình luận này"
+    COMMENT_DELETED = "Xóa bình luận thành công"
+    COMMENT_LIKED = "Đã thích bình luận"
+    COMMENT_UNLIKED = "Đã bỏ thích bình luận"
 
 
 class ModerationMessage(str, Enum):
@@ -100,3 +125,4 @@ class ModerationMessage(str, Enum):
     CANNOT_REVIEW_OWN_REJECTION = (
         "Bạn không thể xử lý khiếu nại của video do chính bạn đã từ chối"
     )
+    COMMENT_HIDDEN = "Ẩn bình luận vi phạm thành công"
