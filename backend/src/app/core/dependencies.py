@@ -20,6 +20,7 @@ from app.services.admin_services import AdminService
 from app.services.auth_services import AuthService
 from app.services.email_services import EmailService
 from app.services.label_services import LabelService
+from app.services.moderation_services import ModerationService
 from app.services.storage_services import StorageService
 from app.services.user_services import UserService
 from app.services.video_services import VideoService
@@ -69,6 +70,12 @@ def get_video_service(
     storage_service: Annotated[StorageService, Depends(get_storage_service)],
 ) -> VideoService:
     return VideoService(db, storage_service)
+
+
+def get_moderation_service(
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> ModerationService:
+    return ModerationService(db)
 
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
@@ -125,6 +132,14 @@ async def get_current_admin(
     current_user: Annotated[User, Depends(get_current_active_user)],
 ) -> User:
     if current_user.role not in {UserRole.ADMIN, UserRole.SUPER_ADMIN}:
+        raise PermissionDeniedException()
+    return current_user
+
+
+async def get_current_moderator(
+    current_user: Annotated[User, Depends(get_current_active_user)],
+) -> User:
+    if current_user.role != UserRole.MODERATOR:
         raise PermissionDeniedException()
     return current_user
 

@@ -79,3 +79,12 @@ class CommentMessage(str, Enum):
     NOT_FOUND = "Không tìm thấy bình luận"
     INVALID_PARENT = "Bình luận trả lời phải trỏ đến bình luận gốc thuộc cùng video"
     COMMENTS_DISABLED = "Video không cho phép bình luận"
+
+
+
+class ModerationMessage(str, Enum):
+    VIDEO_NOT_PENDING_REVIEW = "Video không nằm trong hàng đợi kiểm duyệt"
+    VIDEO_ALREADY_CLAIMED = "Video đang được moderator khác nhận duyệt"
+    VIDEO_NOT_CLAIMED = "Video chưa được nhận kiểm duyệt"
+    CLAIM_PERMISSION_DENIED = "Chỉ moderator đang nhận duyệt mới được nhả hoặc duyệt video"
+    VIDEO_ALREADY_REVIEWED = "Video đã được kiểm duyệt"

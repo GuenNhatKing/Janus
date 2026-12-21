@@ -82,7 +82,10 @@ class User(Base, TimestampMixin, SoftDeleteMixin):
     )
 
     # Quan hệ bảng
-    videos: Mapped[list[Video]] = relationship(back_populates="owner")
+    videos: Mapped[list[Video]] = relationship(
+        back_populates="owner",
+        foreign_keys="Video.owner_id",
+    )
     comments: Mapped[list[VideoComment]] = relationship(back_populates="author")
     likes: Mapped[list[VideoLike]] = relationship(back_populates="user")
     bookmarks: Mapped[list[VideoBookmark]] = relationship(back_populates="user")

@@ -47,6 +47,15 @@ class Video(Base, TimestampMixin, SoftDeleteMixin):
         index=True,
         nullable=False,
     )
+    claimed_by_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
+    claimed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
 
     thumbnail_path: Mapped[str | None] = mapped_column(
         String(STORAGE_PATH_MAX_LENGTH), nullable=True
@@ -100,7 +109,13 @@ class Video(Base, TimestampMixin, SoftDeleteMixin):
         nullable=True,
     )
 
-    owner: Mapped[User] = relationship(back_populates="videos")
+    owner: Mapped[User] = relationship(
+        back_populates="videos",
+        foreign_keys=[owner_id],
+    )
+    claimed_by: Mapped[User | None] = relationship(
+        foreign_keys=[claimed_by_id],
+    )
 
     jobs: Mapped[list[VideoJob]] = relationship(back_populates="video")
     comments: Mapped[list[VideoComment]] = relationship(back_populates="video")
