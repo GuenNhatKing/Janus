@@ -1,21 +1,22 @@
 """init database
 
-Revision ID: ebe9f038362c
+Revision ID: 71764b2438c5
 Revises:
-Create Date: 2026-12-19 12:31:07.038829
+Create Date: 2026-12-21 23:10:09.869411
 
 """
 
-from collections.abc import Sequence
+from typing import Sequence, Union
 
 import sqlalchemy as sa
 from alembic import op
+from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
-revision: str = "ebe9f038362c"
-down_revision: str | Sequence[str] | None = None
-branch_labels: str | Sequence[str] | None = None
-depends_on: str | Sequence[str] | None = None
+revision: str = "71764b2438c5"
+down_revision: Union[str, Sequence[str], None] = None
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
@@ -44,6 +45,45 @@ def upgrade() -> None:
     op.create_index(op.f("ix_labels_name"), "labels", ["name"], unique=True)
     op.create_index(op.f("ix_labels_slug"), "labels", ["slug"], unique=True)
     op.create_table(
+        "outbox_events",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("task_name", sa.String(length=100), nullable=False),
+        sa.Column(
+            "payload",
+            sa.JSON().with_variant(
+                postgresql.JSONB(astext_type=sa.Text()), "postgresql"
+            ),
+            nullable=True,
+        ),
+        sa.Column(
+            "status",
+            sa.Enum(
+                "PENDING",
+                "ENQUEUED",
+                "COMPLETED",
+                "FAILED",
+                "EXPIRED",
+                name="outbox_event_status",
+                native_enum=False,
+            ),
+            server_default="PENDING",
+            nullable=False,
+        ),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_outbox_events")),
+    )
+    op.create_index(
+        "ix_outbox_events_status_created_at",
+        "outbox_events",
+        ["status", "created_at"],
+        unique=False,
+    )
+    op.create_table(
         "users",
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("email", sa.String(length=320), nullable=False),
@@ -53,10 +93,23 @@ def upgrade() -> None:
         sa.Column("avatar_url", sa.String(length=2048), nullable=True),
         sa.Column(
             "role",
-            sa.Enum("USER", "MODERATOR", "ADMIN", name="user_role", native_enum=False),
+            sa.Enum(
+                "USER",
+                "MODERATOR",
+                "ADMIN",
+                "SUPER_ADMIN",
+                name="user_role",
+                native_enum=False,
+            ),
             nullable=False,
         ),
         sa.Column("is_active", sa.Boolean(), nullable=False),
+        sa.Column(
+            "is_email_verified",
+            sa.Boolean(),
+            server_default=sa.text("false"),
+            nullable=False,
+        ),
         sa.Column("password_hash", sa.String(length=255), nullable=True),
         sa.Column("token_version", sa.Integer(), server_default="1", nullable=False),
         sa.Column(
@@ -76,6 +129,107 @@ def upgrade() -> None:
     )
     op.create_index(op.f("ix_users_email"), "users", ["email"], unique=True)
     op.create_index(op.f("ix_users_username"), "users", ["username"], unique=True)
+    op.create_index(
+        "uq_users_single_super_admin",
+        "users",
+        ["role"],
+        unique=True,
+        postgresql_where=sa.text("role = 'SUPER_ADMIN'"),
+        sqlite_where=sa.text("role = 'SUPER_ADMIN'"),
+    )
+    op.create_table(
+        "access_token_blacklist",
+        sa.Column("jti", sa.String(length=36), nullable=False),
+        sa.Column("user_id", sa.Uuid(), nullable=False),
+        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(
+            ["user_id"],
+            ["users.id"],
+            name=op.f("fk_access_token_blacklist_user_id_users"),
+            ondelete="CASCADE",
+        ),
+        sa.PrimaryKeyConstraint("jti", name=op.f("pk_access_token_blacklist")),
+    )
+    op.create_index(
+        op.f("ix_access_token_blacklist_expires_at"),
+        "access_token_blacklist",
+        ["expires_at"],
+        unique=False,
+    )
+    op.create_index(
+        op.f("ix_access_token_blacklist_user_id"),
+        "access_token_blacklist",
+        ["user_id"],
+        unique=False,
+    )
+    op.create_table(
+        "email_verification_otps",
+        sa.Column("user_id", sa.Uuid(), nullable=False),
+        sa.Column("code_hash", sa.String(length=64), nullable=False),
+        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("sent_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("failed_attempts", sa.Integer(), server_default="0", nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(
+            ["user_id"],
+            ["users.id"],
+            name=op.f("fk_email_verification_otps_user_id_users"),
+            ondelete="CASCADE",
+        ),
+        sa.PrimaryKeyConstraint("user_id", name=op.f("pk_email_verification_otps")),
+    )
+    op.create_table(
+        "refresh_token_families",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("user_id", sa.Uuid(), nullable=False),
+        sa.Column(
+            "status",
+            sa.Enum(
+                "REVOKED",
+                "COMPROMISED",
+                name="refresh_token_family_status",
+                native_enum=False,
+            ),
+            nullable=True,
+        ),
+        sa.Column("revoked_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(
+            ["user_id"],
+            ["users.id"],
+            name=op.f("fk_refresh_token_families_user_id_users"),
+            ondelete="CASCADE",
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_refresh_token_families")),
+    )
+    op.create_index(
+        op.f("ix_refresh_token_families_user_id"),
+        "refresh_token_families",
+        ["user_id"],
+        unique=False,
+    )
     op.create_table(
         "user_follows",
         sa.Column("follower_id", sa.Uuid(), nullable=False),
@@ -98,7 +252,9 @@ def upgrade() -> None:
             name=op.f("fk_user_follows_following_id_users"),
             ondelete="CASCADE",
         ),
-        sa.PrimaryKeyConstraint("follower_id", "following_id", name=op.f("pk_user_follows")),
+        sa.PrimaryKeyConstraint(
+            "follower_id", "following_id", name=op.f("pk_user_follows")
+        ),
     )
     op.create_index(
         op.f("ix_user_follows_following_id"),
@@ -110,7 +266,9 @@ def upgrade() -> None:
         "videos",
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("owner_id", sa.Uuid(), nullable=False),
-        sa.Column("thumbnail_url", sa.String(length=2048), nullable=True),
+        sa.Column("claimed_by_id", sa.Uuid(), nullable=True),
+        sa.Column("claimed_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("thumbnail_path", sa.String(length=1024), nullable=True),
         sa.Column("hls_master_path", sa.String(length=1024), nullable=True),
         sa.Column("storage_path", sa.String(length=1024), nullable=False),
         sa.Column("mime_type", sa.String(length=100), nullable=False),
@@ -129,6 +287,9 @@ def upgrade() -> None:
         sa.Column(
             "status",
             sa.Enum(
+                "UPLOADING",
+                "TRANSCODING",
+                "AI_MODERATING",
                 "PROCESSING",
                 "PENDING_REVIEW",
                 "PUBLISHED",
@@ -157,6 +318,12 @@ def upgrade() -> None:
         ),
         sa.Column("deleted_at", sa.DateTime(timezone=True), nullable=True),
         sa.ForeignKeyConstraint(
+            ["claimed_by_id"],
+            ["users.id"],
+            name=op.f("fk_videos_claimed_by_id_users"),
+            ondelete="SET NULL",
+        ),
+        sa.ForeignKeyConstraint(
             ["owner_id"],
             ["users.id"],
             name=op.f("fk_videos_owner_id_users"),
@@ -164,10 +331,17 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_videos")),
     )
+    op.create_index(
+        op.f("ix_videos_claimed_by_id"), "videos", ["claimed_by_id"], unique=False
+    )
     op.create_index(op.f("ix_videos_owner_id"), "videos", ["owner_id"], unique=False)
-    op.create_index(op.f("ix_videos_published_at"), "videos", ["published_at"], unique=False)
+    op.create_index(
+        op.f("ix_videos_published_at"), "videos", ["published_at"], unique=False
+    )
     op.create_index(op.f("ix_videos_status"), "videos", ["status"], unique=False)
-    op.create_index(op.f("ix_videos_visibility"), "videos", ["visibility"], unique=False)
+    op.create_index(
+        op.f("ix_videos_visibility"), "videos", ["visibility"], unique=False
+    )
     op.create_table(
         "moderation_reviews",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -218,13 +392,49 @@ def upgrade() -> None:
         unique=False,
     )
     op.create_table(
+        "refresh_tokens",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("family_id", sa.Uuid(), nullable=False),
+        sa.Column("token_hash", sa.String(length=64), nullable=False),
+        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("revoked_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(
+            ["family_id"],
+            ["refresh_token_families.id"],
+            name=op.f("fk_refresh_tokens_family_id_refresh_token_families"),
+            ondelete="CASCADE",
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_refresh_tokens")),
+        sa.UniqueConstraint("token_hash", name=op.f("uq_refresh_tokens_token_hash")),
+    )
+    op.create_index(
+        op.f("ix_refresh_tokens_expires_at"),
+        "refresh_tokens",
+        ["expires_at"],
+        unique=False,
+    )
+    op.create_index(
+        op.f("ix_refresh_tokens_family_id"),
+        "refresh_tokens",
+        ["family_id"],
+        unique=False,
+    )
+    op.create_table(
         "video_appeals",
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("video_id", sa.Uuid(), nullable=False),
         sa.Column("appellant_id", sa.Uuid(), nullable=False),
         sa.Column(
             "status",
-            sa.Enum("OPEN", "APPROVED", "REJECTED", name="appeal_status", native_enum=False),
+            sa.Enum(
+                "OPEN", "APPROVED", "REJECTED", name="appeal_status", native_enum=False
+            ),
             nullable=False,
         ),
         sa.Column("detail", sa.Text(), nullable=False),
@@ -269,8 +479,12 @@ def upgrade() -> None:
         ["moderator_id"],
         unique=False,
     )
-    op.create_index(op.f("ix_video_appeals_status"), "video_appeals", ["status"], unique=False)
-    op.create_index(op.f("ix_video_appeals_video_id"), "video_appeals", ["video_id"], unique=False)
+    op.create_index(
+        op.f("ix_video_appeals_status"), "video_appeals", ["status"], unique=False
+    )
+    op.create_index(
+        op.f("ix_video_appeals_video_id"), "video_appeals", ["video_id"], unique=False
+    )
     op.create_table(
         "video_bookmarks",
         sa.Column("user_id", sa.Uuid(), nullable=False),
@@ -365,6 +579,7 @@ def upgrade() -> None:
         sa.Column(
             "job_name",
             sa.Enum(
+                "UPLOADING",
                 "TRANSCODING",
                 "NSFW_MODERATING",
                 "VIOLENCE_MODERATING",
@@ -403,9 +618,15 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_video_jobs")),
     )
-    op.create_index(op.f("ix_video_jobs_job_name"), "video_jobs", ["job_name"], unique=False)
-    op.create_index(op.f("ix_video_jobs_status"), "video_jobs", ["status"], unique=False)
-    op.create_index(op.f("ix_video_jobs_video_id"), "video_jobs", ["video_id"], unique=False)
+    op.create_index(
+        op.f("ix_video_jobs_job_name"), "video_jobs", ["job_name"], unique=False
+    )
+    op.create_index(
+        op.f("ix_video_jobs_status"), "video_jobs", ["status"], unique=False
+    )
+    op.create_index(
+        op.f("ix_video_jobs_video_id"), "video_jobs", ["video_id"], unique=False
+    )
     op.create_table(
         "video_labels",
         sa.Column("video_id", sa.Uuid(), nullable=False),
@@ -424,7 +645,9 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("video_id", "label_id", name=op.f("pk_video_labels")),
     )
-    op.create_index(op.f("ix_video_labels_label_id"), "video_labels", ["label_id"], unique=False)
+    op.create_index(
+        op.f("ix_video_labels_label_id"), "video_labels", ["label_id"], unique=False
+    )
     op.create_table(
         "video_likes",
         sa.Column("video_id", sa.Uuid(), nullable=False),
@@ -449,7 +672,9 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("video_id", "user_id", name=op.f("pk_video_likes")),
     )
-    op.create_index(op.f("ix_video_likes_user_id"), "video_likes", ["user_id"], unique=False)
+    op.create_index(
+        op.f("ix_video_likes_user_id"), "video_likes", ["user_id"], unique=False
+    )
     op.create_table(
         "video_reports",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -474,7 +699,9 @@ def upgrade() -> None:
         sa.Column("detail", sa.Text(), nullable=True),
         sa.Column(
             "status",
-            sa.Enum("OPEN", "RESOLVED", "DISMISSED", name="report_status", native_enum=False),
+            sa.Enum(
+                "OPEN", "RESOLVED", "DISMISSED", name="report_status", native_enum=False
+            ),
             nullable=False,
         ),
         sa.Column(
@@ -496,7 +723,9 @@ def upgrade() -> None:
             ondelete="CASCADE",
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_video_reports")),
-        sa.UniqueConstraint("video_id", "reporter_id", name="uq_video_report_video_reporter"),
+        sa.UniqueConstraint(
+            "video_id", "reporter_id", name="uq_video_report_video_reporter"
+        ),
     )
     op.create_index(
         op.f("ix_video_reports_reporter_id"),
@@ -504,8 +733,12 @@ def upgrade() -> None:
         ["reporter_id"],
         unique=False,
     )
-    op.create_index(op.f("ix_video_reports_status"), "video_reports", ["status"], unique=False)
-    op.create_index(op.f("ix_video_reports_video_id"), "video_reports", ["video_id"], unique=False)
+    op.create_index(
+        op.f("ix_video_reports_status"), "video_reports", ["status"], unique=False
+    )
+    op.create_index(
+        op.f("ix_video_reports_video_id"), "video_reports", ["video_id"], unique=False
+    )
     op.create_index(
         op.f("ix_video_reports_violation_type"),
         "video_reports",
@@ -534,12 +767,90 @@ def upgrade() -> None:
             name=op.f("fk_video_comment_likes_comment_id_video_comments"),
             ondelete="CASCADE",
         ),
-        sa.PrimaryKeyConstraint("comment_id", "author_id", name=op.f("pk_video_comment_likes")),
+        sa.PrimaryKeyConstraint(
+            "comment_id", "author_id", name=op.f("pk_video_comment_likes")
+        ),
     )
     op.create_index(
         op.f("ix_video_comment_likes_author_id"),
         "video_comment_likes",
         ["author_id"],
+        unique=False,
+    )
+    op.create_table(
+        "video_comment_reports",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("comment_id", sa.Uuid(), nullable=False),
+        sa.Column("reporter_id", sa.Uuid(), nullable=True),
+        sa.Column(
+            "violation_type",
+            sa.Enum(
+                "SEXUAL_OR_NUDITY",
+                "VIOLENCE_OR_GRAPHIC",
+                "ILLEGAL_ACTS_OR_VICES",
+                "FAKE_NEWS_OR_MISINFORMATION",
+                "HARASSMENT_OR_DEFAMATION",
+                "COPYRIGHT_INFRINGEMENT",
+                "TRADEMARK_OR_RIGHTS_VIOLATION",
+                "MISLEADING_ADVERTISING",
+                name="video_violation_type",
+                native_enum=False,
+            ),
+            nullable=False,
+        ),
+        sa.Column("detail", sa.Text(), nullable=True),
+        sa.Column(
+            "status",
+            sa.Enum(
+                "OPEN", "RESOLVED", "DISMISSED", name="report_status", native_enum=False
+            ),
+            nullable=False,
+        ),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(
+            ["comment_id"],
+            ["video_comments.id"],
+            name=op.f("fk_video_comment_reports_comment_id_video_comments"),
+            ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
+            ["reporter_id"],
+            ["users.id"],
+            name=op.f("fk_video_comment_reports_reporter_id_users"),
+            ondelete="SET NULL",
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_video_comment_reports")),
+        sa.UniqueConstraint(
+            "comment_id", "reporter_id", name="uq_video_comment_report_comment_reporter"
+        ),
+    )
+    op.create_index(
+        op.f("ix_video_comment_reports_comment_id"),
+        "video_comment_reports",
+        ["comment_id"],
+        unique=False,
+    )
+    op.create_index(
+        op.f("ix_video_comment_reports_reporter_id"),
+        "video_comment_reports",
+        ["reporter_id"],
+        unique=False,
+    )
+    op.create_index(
+        op.f("ix_video_comment_reports_status"),
+        "video_comment_reports",
+        ["status"],
+        unique=False,
+    )
+    op.create_index(
+        op.f("ix_video_comment_reports_violation_type"),
+        "video_comment_reports",
+        ["violation_type"],
         unique=False,
     )
     # ### end Alembic commands ###
@@ -548,7 +859,23 @@ def upgrade() -> None:
 def downgrade() -> None:
     """Downgrade schema."""
     # ### commands auto generated by Alembic - please adjust! ###
-    op.drop_index(op.f("ix_video_comment_likes_author_id"), table_name="video_comment_likes")
+    op.drop_index(
+        op.f("ix_video_comment_reports_violation_type"),
+        table_name="video_comment_reports",
+    )
+    op.drop_index(
+        op.f("ix_video_comment_reports_status"), table_name="video_comment_reports"
+    )
+    op.drop_index(
+        op.f("ix_video_comment_reports_reporter_id"), table_name="video_comment_reports"
+    )
+    op.drop_index(
+        op.f("ix_video_comment_reports_comment_id"), table_name="video_comment_reports"
+    )
+    op.drop_table("video_comment_reports")
+    op.drop_index(
+        op.f("ix_video_comment_likes_author_id"), table_name="video_comment_likes"
+    )
     op.drop_table("video_comment_likes")
     op.drop_index(op.f("ix_video_reports_violation_type"), table_name="video_reports")
     op.drop_index(op.f("ix_video_reports_video_id"), table_name="video_reports")
@@ -574,20 +901,49 @@ def downgrade() -> None:
     op.drop_index(op.f("ix_video_appeals_moderator_id"), table_name="video_appeals")
     op.drop_index(op.f("ix_video_appeals_appellant_id"), table_name="video_appeals")
     op.drop_table("video_appeals")
-    op.drop_index(op.f("ix_moderation_reviews_video_id"), table_name="moderation_reviews")
+    op.drop_index(op.f("ix_refresh_tokens_family_id"), table_name="refresh_tokens")
+    op.drop_index(op.f("ix_refresh_tokens_expires_at"), table_name="refresh_tokens")
+    op.drop_table("refresh_tokens")
+    op.drop_index(
+        op.f("ix_moderation_reviews_video_id"), table_name="moderation_reviews"
+    )
     op.drop_index(op.f("ix_moderation_reviews_status"), table_name="moderation_reviews")
-    op.drop_index(op.f("ix_moderation_reviews_moderator_id"), table_name="moderation_reviews")
+    op.drop_index(
+        op.f("ix_moderation_reviews_moderator_id"), table_name="moderation_reviews"
+    )
     op.drop_table("moderation_reviews")
     op.drop_index(op.f("ix_videos_visibility"), table_name="videos")
     op.drop_index(op.f("ix_videos_status"), table_name="videos")
     op.drop_index(op.f("ix_videos_published_at"), table_name="videos")
     op.drop_index(op.f("ix_videos_owner_id"), table_name="videos")
+    op.drop_index(op.f("ix_videos_claimed_by_id"), table_name="videos")
     op.drop_table("videos")
     op.drop_index(op.f("ix_user_follows_following_id"), table_name="user_follows")
     op.drop_table("user_follows")
+    op.drop_index(
+        op.f("ix_refresh_token_families_user_id"), table_name="refresh_token_families"
+    )
+    op.drop_table("refresh_token_families")
+    op.drop_table("email_verification_otps")
+    op.drop_index(
+        op.f("ix_access_token_blacklist_user_id"), table_name="access_token_blacklist"
+    )
+    op.drop_index(
+        op.f("ix_access_token_blacklist_expires_at"),
+        table_name="access_token_blacklist",
+    )
+    op.drop_table("access_token_blacklist")
+    op.drop_index(
+        "uq_users_single_super_admin",
+        table_name="users",
+        postgresql_where=sa.text("role = 'SUPER_ADMIN'"),
+        sqlite_where=sa.text("role = 'SUPER_ADMIN'"),
+    )
     op.drop_index(op.f("ix_users_username"), table_name="users")
     op.drop_index(op.f("ix_users_email"), table_name="users")
     op.drop_table("users")
+    op.drop_index("ix_outbox_events_status_created_at", table_name="outbox_events")
+    op.drop_table("outbox_events")
     op.drop_index(op.f("ix_labels_slug"), table_name="labels")
     op.drop_index(op.f("ix_labels_name"), table_name="labels")
     op.drop_table("labels")
