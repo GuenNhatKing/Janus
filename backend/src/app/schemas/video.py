@@ -45,6 +45,13 @@ class VideoReportCreateRequest(BaseModel):
     detail: NonEmptyStr | None = None
 
 
+class VideoCommentReportCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    violation_type: VideoViolationType
+    detail: NonEmptyStr | None = None
+
+
 class VideoAppealCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -62,6 +69,17 @@ class VideoCommentUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     content: NonEmptyStr
+
+
+class VideoCommentReportResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    comment_id: UUID
+    violation_type: VideoViolationType
+    detail: str | None
+    status: ReportStatus
+    created_at: datetime
 
 
 class VideoCommentResponse(BaseModel):

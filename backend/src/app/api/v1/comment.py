@@ -11,6 +11,8 @@ from app.core.dependencies import (
 from app.models.user import User
 from app.schemas.video import (
     VideoCommentListResponse,
+    VideoCommentReportCreateRequest,
+    VideoCommentReportResponse,
     VideoCommentResponse,
     VideoCommentUpdateRequest,
     VideoMessageResponse,
@@ -46,6 +48,26 @@ async def get_comment_replies(
         page_size=result.page_size,
         total_pages=result.total_pages,
     )
+
+
+@router.post(
+    "/{comment_id}/reports",
+    response_model=VideoCommentReportResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Báo cáo bình luận",
+)
+async def create_comment_report(
+    comment_id: UUID,
+    payload: VideoCommentReportCreateRequest,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    video_service: Annotated[VideoService, Depends(get_video_service)],
+) -> VideoCommentReportResponse:
+    report = await video_service.create_comment_report(
+        comment_id=comment_id,
+        reporter=current_user,
+        payload=payload,
+    )
+    return VideoCommentReportResponse.model_validate(report)
 
 
 @router.patch(

@@ -3,13 +3,20 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.enums import ModerationStatus, VideoStatus, VideoVisibility
+from app.core.enums import (
+    ModerationStatus,
+    ReportStatus,
+    VideoStatus,
+    VideoViolationType,
+    VideoVisibility,
+)
 from app.core.exceptions import (
     InvalidModerationReviewException,
     ModerationClaimConflictException,
     ModerationClaimNotFoundException,
     ModerationClaimPermissionException,
     ModerationVideoAlreadyReviewedException,
+    VideoCommentNotFoundException,
     VideoNotFoundException,
     VideoNotPendingReviewException,
 )
@@ -17,9 +24,12 @@ from app.core.messages import ModerationMessage
 from app.models.moderation_review import ModerationReview
 from app.models.user import User
 from app.models.video import Video
+from app.models.video_comment import VideoComment
 from app.repositories.base import Page
 from app.repositories.moderation_review import ModerationReviewRepository
 from app.repositories.video import VideoRepository
+from app.repositories.video_comment import VideoCommentRepository
+from app.repositories.video_comment_report import VideoCommentReportRepository
 from app.schemas.moderation import ModerationReviewCreateRequest
 
 
@@ -28,6 +38,8 @@ class ModerationService:
         self.db = db
         self.video_repo = VideoRepository(db)
         self.review_repo = ModerationReviewRepository(db)
+        self.comment_repo = VideoCommentRepository(db)
+        self.comment_report_repo = VideoCommentReportRepository(db)
 
     async def list_videos(
         self,
@@ -46,6 +58,68 @@ class ModerationService:
             owner_id=owner_id,
             visibility=visibility,
         )
+
+    async def list_comments(
+        self,
+        page: int,
+        page_size: int,
+        search: str | None,
+        report_status: ReportStatus,
+        violation_type: VideoViolationType | None,
+        video_id: UUID | None,
+        author_id: UUID | None,
+    ) -> Page[VideoComment]:
+        return await self.comment_repo.get_reported_comments(
+            page=page,
+            page_size=page_size,
+            search=search,
+            report_status=report_status,
+            violation_type=violation_type,
+            video_id=video_id,
+            author_id=author_id,
+        )
+
+    async def delete_comment(self, comment_id: UUID) -> None:
+        comment = await self.comment_repo.get_by_id(comment_id)
+        if comment is None or comment.deleted_at is not None:
+            raise VideoCommentNotFoundException()
+
+        video = await self.video_repo.get_by_id_for_update(comment.video_id)
+        if video is None or video.deleted_at is not None:
+            raise VideoNotFoundException()
+
+        comment = await self.comment_repo.get_by_id_for_update(comment_id)
+        if comment is None or comment.deleted_at is not None:
+            raise VideoCommentNotFoundException()
+
+        try:
+            deleted_at = datetime.now(timezone.utc)
+            deleted_count = 1
+            comment_ids = [comment.id]
+
+            if comment.parent_id is None:
+                replies = await self.comment_repo.get_active_replies_for_update(
+                    comment.id
+                )
+                for reply in replies:
+                    reply.deleted_at = deleted_at
+                    comment_ids.append(reply.id)
+                deleted_count += len(replies)
+                comment.reply_count = 0
+            else:
+                parent = await self.comment_repo.get_by_id_for_update(
+                    comment.parent_id
+                )
+                if parent is not None and parent.deleted_at is None:
+                    parent.reply_count = max(0, parent.reply_count - 1)
+
+            comment.deleted_at = deleted_at
+            video.comment_count = max(0, video.comment_count - deleted_count)
+            await self.comment_report_repo.resolve_open_reports(comment_ids)
+            await self.db.commit()
+        except Exception:
+            await self.db.rollback()
+            raise
 
     async def get_video(self, video_id: UUID) -> Video:
         video = await self.video_repo.get_for_moderation(video_id)

@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from app.models.user import User
     from app.models.video import Video
     from app.models.video_comment_like import VideoCommentLike
+    from app.models.video_comment_report import VideoCommentReport
 
 
 class VideoComment(Base, TimestampMixin, SoftDeleteMixin):
@@ -65,5 +66,8 @@ class VideoComment(Base, TimestampMixin, SoftDeleteMixin):
     )
 
     likes: Mapped[list[VideoCommentLike]] = relationship(
+        back_populates="comment",
+    )
+    reports: Mapped[list[VideoCommentReport]] = relationship(
         back_populates="comment",
     )

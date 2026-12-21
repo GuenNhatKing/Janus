@@ -8,15 +8,18 @@ from app.core.dependencies import (
     get_current_moderator_or_admin,
     get_moderation_service,
 )
-from app.core.enums import VideoVisibility
+from app.core.enums import ReportStatus, VideoViolationType, VideoVisibility
 from app.models.user import User
 from app.schemas.moderation import (
+    ModerationCommentListResponse,
+    ModerationCommentResponse,
     ModerationReviewCreateRequest,
     ModerationReviewListResponse,
     ModerationReviewResponse,
     ModerationVideoListResponse,
     ModerationVideoResponse,
 )
+from app.schemas.video import VideoMessageResponse
 from app.services.moderation_services import ModerationService
 
 router = APIRouter(
@@ -178,3 +181,69 @@ async def create_moderation_review(
         payload=payload,
     )
     return ModerationReviewResponse.model_validate(review)
+
+
+
+comment_moderation_router = APIRouter(
+    prefix="/mod/comments",
+    tags=["Comment Moderation"],
+)
+
+
+@comment_moderation_router.get(
+    "",
+    response_model=ModerationCommentListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Lấy danh sách bình luận bị báo cáo",
+)
+async def get_moderation_comments(
+    moderation_service: Annotated[
+        ModerationService,
+        Depends(get_moderation_service),
+    ],
+    current_user: Annotated[User, Depends(get_current_moderator_or_admin)],
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    search: Annotated[str | None, Query(max_length=300)] = None,
+    report_status: Annotated[ReportStatus, Query(alias="status")] = ReportStatus.OPEN,
+    violation_type: VideoViolationType | None = None,
+    video_id: UUID | None = None,
+    author_id: UUID | None = None,
+) -> ModerationCommentListResponse:
+    result = await moderation_service.list_comments(
+        page=page,
+        page_size=page_size,
+        search=search,
+        report_status=report_status,
+        violation_type=violation_type,
+        video_id=video_id,
+        author_id=author_id,
+    )
+    return ModerationCommentListResponse(
+        items=[
+            ModerationCommentResponse.model_validate(comment)
+            for comment in result.items
+        ],
+        total=result.total,
+        page=result.page,
+        page_size=result.page_size,
+        total_pages=result.total_pages,
+    )
+
+
+@comment_moderation_router.delete(
+    "/{comment_id}",
+    response_model=VideoMessageResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Ẩn bình luận vi phạm",
+)
+async def delete_moderation_comment(
+    comment_id: UUID,
+    current_moderator: Annotated[User, Depends(get_current_moderator)],
+    moderation_service: Annotated[
+        ModerationService,
+        Depends(get_moderation_service),
+    ],
+) -> VideoMessageResponse:
+    await moderation_service.delete_comment(comment_id)
+    return VideoMessageResponse(message="Ẩn bình luận vi phạm thành công")

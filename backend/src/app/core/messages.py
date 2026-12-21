@@ -79,6 +79,7 @@ class CommentMessage(str, Enum):
     NOT_FOUND = "Không tìm thấy bình luận"
     INVALID_PARENT = "Bình luận trả lời phải trỏ đến bình luận gốc thuộc cùng video"
     COMMENTS_DISABLED = "Video không cho phép bình luận"
+    REPORT_ALREADY_EXISTS = "Bạn đã báo cáo bình luận này"
 
 
 class ModerationMessage(str, Enum):

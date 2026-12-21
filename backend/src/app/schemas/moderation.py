@@ -3,7 +3,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-from app.core.enums import ModerationStatus
+from app.core.enums import ModerationStatus, ReportStatus, VideoViolationType
 from app.core.validator import NonEmptyStr
 from app.schemas.video import VideoResponse
 
@@ -22,6 +22,51 @@ class ModerationUserResponse(BaseModel):
     username: str
     display_name: str
     avatar_url: str | None
+
+
+class ModerationCommentVideoResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    owner_id: UUID
+    caption: str | None
+
+
+class ModerationCommentReportResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    reporter_id: UUID | None
+    reporter: ModerationUserResponse | None
+    violation_type: VideoViolationType
+    detail: str | None
+    status: ReportStatus
+    created_at: datetime
+
+
+class ModerationCommentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    video_id: UUID
+    author_id: UUID
+    parent_id: UUID | None
+    content: str
+    like_count: int
+    reply_count: int
+    created_at: datetime
+    updated_at: datetime
+    author: ModerationUserResponse
+    video: ModerationCommentVideoResponse
+    reports: list[ModerationCommentReportResponse]
+
+
+class ModerationCommentListResponse(BaseModel):
+    items: list[ModerationCommentResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
 
 
 class ModerationVideoResponse(VideoResponse):

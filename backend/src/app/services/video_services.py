@@ -26,6 +26,7 @@ from app.core.exceptions import (
     VideoAppealAlreadyOpenException,
     VideoAppealNotAllowedException,
     VideoCommentNotFoundException,
+    VideoCommentReportAlreadyExistsException,
     VideoCommentsDisabledException,
     VideoForbiddenException,
     VideoNotFoundException,
@@ -38,6 +39,7 @@ from app.models.user import User
 from app.models.video import Video
 from app.models.video_appeal import VideoAppeal
 from app.models.video_comment import VideoComment
+from app.models.video_comment_report import VideoCommentReport
 from app.models.video_job import VideoJob
 from app.models.video_report import VideoReport
 from app.repositories.base import Page
@@ -46,6 +48,7 @@ from app.repositories.video import VideoRepository
 from app.repositories.video_appeal import VideoAppealRepository
 from app.repositories.video_bookmark import VideoBookmarkRepository
 from app.repositories.video_comment import VideoCommentRepository
+from app.repositories.video_comment_report import VideoCommentReportRepository
 from app.repositories.video_comment_like import VideoCommentLikeRepository
 from app.repositories.video_job import VideoJobRepository
 from app.repositories.video_label import VideoLabelRepository
@@ -55,6 +58,7 @@ from app.schemas.video import (
     ThumbnailUploadResponse,
     VideoAppealCreateRequest,
     VideoCommentCreateRequest,
+    VideoCommentReportCreateRequest,
     VideoCommentUpdateRequest,
     VideoCreateRequest,
     VideoReportCreateRequest,
@@ -79,6 +83,7 @@ class VideoService:
         self.video_like_repo = VideoLikeRepository(db)
         self.video_bookmark_repo = VideoBookmarkRepository(db)
         self.video_comment_repo = VideoCommentRepository(db)
+        self.video_comment_report_repo = VideoCommentReportRepository(db)
         self.video_comment_like_repo = VideoCommentLikeRepository(db)
         self.video_report_repo = VideoReportRepository(db)
         self.video_appeal_repo = VideoAppealRepository(db)
@@ -462,6 +467,59 @@ class VideoService:
                 await self.video_bookmark_repo.delete(bookmark)
 
             await self.db.commit()
+        except Exception:
+            await self.db.rollback()
+            raise
+
+    async def create_comment_report(
+        self,
+        comment_id: UUID,
+        reporter: User,
+        payload: VideoCommentReportCreateRequest,
+    ) -> VideoCommentReport:
+        comment = await self.video_comment_repo.get_by_id(comment_id)
+        if comment is None or comment.deleted_at is not None:
+            raise VideoCommentNotFoundException()
+
+        await self._get_visible_video_for_update(comment.video_id, reporter)
+        comment = await self.video_comment_repo.get_by_id_for_update(comment_id)
+        if comment is None or comment.deleted_at is not None:
+            raise VideoCommentNotFoundException()
+        if comment.author_id == reporter.id:
+            raise VideoForbiddenException()
+
+        existing_report = (
+            await self.video_comment_report_repo.get_by_comment_and_reporter(
+                comment_id=comment.id,
+                reporter_id=reporter.id,
+            )
+        )
+        if existing_report is not None:
+            raise VideoCommentReportAlreadyExistsException()
+
+        try:
+            report = await self.video_comment_report_repo.create(
+                {
+                    "comment_id": comment.id,
+                    "reporter_id": reporter.id,
+                    "violation_type": payload.violation_type,
+                    "detail": payload.detail,
+                    "status": ReportStatus.OPEN,
+                }
+            )
+            await self.db.commit()
+            await self.db.refresh(report)
+            return report
+        except IntegrityError:
+            await self.db.rollback()
+            if await self.video_comment_report_repo.exists(
+                [
+                    VideoCommentReport.comment_id == comment.id,
+                    VideoCommentReport.reporter_id == reporter.id,
+                ]
+            ):
+                raise VideoCommentReportAlreadyExistsException() from None
+            raise
         except Exception:
             await self.db.rollback()
             raise

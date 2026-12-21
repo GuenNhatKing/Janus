@@ -143,6 +143,11 @@ class VideoCommentNotFoundException(AppException):
         super().__init__(CommentMessage.NOT_FOUND.value, 404)
 
 
+class VideoCommentReportAlreadyExistsException(AppException):
+    def __init__(self) -> None:
+        super().__init__(CommentMessage.REPORT_ALREADY_EXISTS.value, 409)
+
+
 class InvalidCommentParentException(AppException):
     def __init__(self) -> None:
         super().__init__(CommentMessage.INVALID_PARENT.value, 400)

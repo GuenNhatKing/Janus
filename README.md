@@ -55,13 +55,14 @@
     - `DELETE comments/{id}` — Auth, Author/Admin
     - `PUT comments/{id}/like` — Auth
     - `DELETE comments/{id}/like` — Auth
+    - `POST comments/{id}/reports` — Auth
 
 5. **Label**
     - `GET labels` — Search, Pagination
     - `GET labels/{slug}`
     - `GET labels/{slug}/videos` — Pagination
 
-6. **Moderator** *(Tất cả endpoint: Auth, Moderator)*
+6. **Moderator** *(Auth; GET cho Moderator/Admin/Super Admin, thao tác ghi chỉ Moderator)*
     - **Moderation Queue & Video Review**
         - `GET mod/videos` — Search, Filter, Pagination
         - `GET mod/videos/{id}`

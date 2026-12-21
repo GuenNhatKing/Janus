@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from app.models.video_appeal import VideoAppeal
     from app.models.video_bookmark import VideoBookmark
     from app.models.video_comment import VideoComment
+    from app.models.video_comment_report import VideoCommentReport
     from app.models.video_comment_like import VideoCommentLike
     from app.models.video_like import VideoLike
     from app.models.video_report import VideoReport
@@ -90,6 +91,9 @@ class User(Base, TimestampMixin, SoftDeleteMixin):
     likes: Mapped[list[VideoLike]] = relationship(back_populates="user")
     bookmarks: Mapped[list[VideoBookmark]] = relationship(back_populates="user")
     reports: Mapped[list[VideoReport]] = relationship(back_populates="reporter")
+    comment_reports: Mapped[list[VideoCommentReport]] = relationship(
+        back_populates="reporter",
+    )
 
     appeals: Mapped[list[VideoAppeal]] = relationship(
         back_populates="appellant",
