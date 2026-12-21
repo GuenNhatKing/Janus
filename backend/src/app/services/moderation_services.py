@@ -4,6 +4,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.enums import (
+    AppealStatus,
     ModerationStatus,
     ReportStatus,
     VideoStatus,
@@ -16,21 +17,34 @@ from app.core.exceptions import (
     ModerationClaimNotFoundException,
     ModerationClaimPermissionException,
     ModerationVideoAlreadyReviewedException,
+    ModeratorCannotReviewOwnRejectionException,
+    VideoAppealAlreadyDecidedException,
+    VideoAppealNotFoundException,
     VideoCommentNotFoundException,
     VideoNotFoundException,
     VideoNotPendingReviewException,
+    VideoReportAlreadyProcessedException,
+    VideoReportNotFoundException,
 )
 from app.core.messages import ModerationMessage
 from app.models.moderation_review import ModerationReview
 from app.models.user import User
 from app.models.video import Video
+from app.models.video_appeal import VideoAppeal
 from app.models.video_comment import VideoComment
+from app.models.video_report import VideoReport
 from app.repositories.base import Page
 from app.repositories.moderation_review import ModerationReviewRepository
 from app.repositories.video import VideoRepository
+from app.repositories.video_appeal import VideoAppealRepository
 from app.repositories.video_comment import VideoCommentRepository
 from app.repositories.video_comment_report import VideoCommentReportRepository
-from app.schemas.moderation import ModerationReviewCreateRequest
+from app.repositories.video_report import VideoReportRepository
+from app.schemas.moderation import (
+    ModerationAppealUpdateRequest,
+    ModerationReportUpdateRequest,
+    ModerationReviewCreateRequest,
+)
 
 
 class ModerationService:
@@ -40,6 +54,8 @@ class ModerationService:
         self.review_repo = ModerationReviewRepository(db)
         self.comment_repo = VideoCommentRepository(db)
         self.comment_report_repo = VideoCommentReportRepository(db)
+        self.report_repo = VideoReportRepository(db)
+        self.appeal_repo = VideoAppealRepository(db)
 
     async def list_videos(
         self,
@@ -120,6 +136,108 @@ class ModerationService:
         except Exception:
             await self.db.rollback()
             raise
+
+    async def list_reports(
+        self,
+        page: int,
+        page_size: int,
+        report_status: ReportStatus,
+        violation_type: VideoViolationType | None,
+        video_id: UUID | None,
+        reporter_id: UUID | None,
+    ) -> Page[VideoReport]:
+        return await self.report_repo.get_moderation_reports(
+            page=page,
+            page_size=page_size,
+            report_status=report_status,
+            violation_type=violation_type,
+            video_id=video_id,
+            reporter_id=reporter_id,
+        )
+
+    async def get_report(self, report_id: UUID) -> VideoReport:
+        report = await self.report_repo.get_for_moderation(report_id)
+        if report is None:
+            raise VideoReportNotFoundException()
+        return report
+
+    async def update_report_status(
+        self,
+        report_id: UUID,
+        payload: ModerationReportUpdateRequest,
+    ) -> VideoReport:
+        report = await self.report_repo.get_by_id_for_update(report_id)
+        if report is None:
+            raise VideoReportNotFoundException()
+        if report.status != ReportStatus.OPEN:
+            raise VideoReportAlreadyProcessedException()
+
+        try:
+            report.status = ReportStatus(payload.status)
+            await self.db.commit()
+        except Exception:
+            await self.db.rollback()
+            raise
+
+        return await self.get_report(report_id)
+
+    async def list_appeals(
+        self,
+        page: int,
+        page_size: int,
+        appeal_status: AppealStatus,
+        video_id: UUID | None,
+        appellant_id: UUID | None,
+        moderator_id: UUID | None,
+    ) -> Page[VideoAppeal]:
+        return await self.appeal_repo.get_moderation_appeals(
+            page=page,
+            page_size=page_size,
+            appeal_status=appeal_status,
+            video_id=video_id,
+            appellant_id=appellant_id,
+            moderator_id=moderator_id,
+        )
+
+    async def get_appeal(self, appeal_id: UUID) -> VideoAppeal:
+        appeal = await self.appeal_repo.get_for_moderation(appeal_id)
+        if appeal is None:
+            raise VideoAppealNotFoundException()
+        return appeal
+
+    async def update_appeal(
+        self,
+        appeal_id: UUID,
+        moderator: User,
+        payload: ModerationAppealUpdateRequest,
+    ) -> VideoAppeal:
+        appeal = await self.appeal_repo.get_by_id_for_update(appeal_id)
+        if appeal is None:
+            raise VideoAppealNotFoundException()
+        if appeal.status != AppealStatus.OPEN:
+            raise VideoAppealAlreadyDecidedException()
+
+        has_rejected_video = await self.review_repo.exists(
+            [
+                ModerationReview.video_id == appeal.video_id,
+                ModerationReview.moderator_id == moderator.id,
+                ModerationReview.status == ModerationStatus.REJECT,
+            ]
+        )
+        if has_rejected_video:
+            raise ModeratorCannotReviewOwnRejectionException()
+
+        try:
+            appeal.status = AppealStatus(payload.status)
+            appeal.moderator_id = moderator.id
+            appeal.decision_reason = payload.decision_reason
+            appeal.decided_at = datetime.now(timezone.utc)
+            await self.db.commit()
+        except Exception:
+            await self.db.rollback()
+            raise
+
+        return await self.get_appeal(appeal_id)
 
     async def get_video(self, video_id: UUID) -> Video:
         video = await self.video_repo.get_for_moderation(video_id)

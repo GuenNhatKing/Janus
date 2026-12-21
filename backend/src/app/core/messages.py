@@ -92,3 +92,10 @@ class ModerationMessage(str, Enum):
     VIDEO_ALREADY_REVIEWED = "Video đã được kiểm duyệt"
     REJECT_REASON_REQUIRED = "Vui lòng cung cấp lý do khi từ chối video"
     REJECT_REASON_NOT_ALLOWED = "Không cung cấp lý do từ chối khi duyệt video"
+    REPORT_NOT_FOUND = "Không tìm thấy báo cáo video"
+    REPORT_ALREADY_PROCESSED = "Báo cáo video đã được xử lý"
+    APPEAL_NOT_FOUND = "Không tìm thấy khiếu nại video"
+    APPEAL_ALREADY_DECIDED = "Khiếu nại video đã được quyết định"
+    CANNOT_REVIEW_OWN_REJECTION = (
+        "Bạn không thể xử lý khiếu nại của video do chính bạn đã từ chối"
+    )

@@ -74,13 +74,13 @@
         - `GET mod/comments` — Search, Filter, Pagination *(Lọc comment bị report)*
         - `DELETE mod/comments/{id}` — Ẩn/Xóa comment vi phạm
     - **Report Management**
-        - `GET mod/reports` — Filter, Pagination
+        - `GET mod/reports` — Filter (`status`, `violation_type`, `video_id`, `reporter_id`), Pagination
         - `GET mod/reports/{id}`
-        - `PATCH mod/reports/{id}` — Update status (`Resolved` / `Dismissed`)
+        - `PATCH mod/reports/{id}` — Moderator: Update status (`RESOLVED` / `DISMISSED`), chỉ xử lý report `OPEN`
     - **Appeal Management**
-        - `GET mod/appeals` — Filter, Pagination
+        - `GET mod/appeals` — Filter (`status`, `video_id`, `appellant_id`, `moderator_id`), Pagination
         - `GET mod/appeals/{id}`
-        - `PATCH mod/appeals/{id}` — Approve/Reject *(Lưu ý: Chặn Mod tự duyệt appeal do chính mình từ chối trước đó)*
+        - `PATCH mod/appeals/{id}` — Moderator: Approve (`APPROVED`) / Reject (`REJECTED`), chỉ xử lý appeal `OPEN`; chặn Mod tự duyệt appeal của video do chính mình từ chối trước đó
     - **User Enforcement**
         - `GET mod/users/{id}` — Xem lịch sử vi phạm của user
         - `POST mod/users/{id}/warnings` — Gửi cảnh cáo vi phạm

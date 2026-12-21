@@ -218,6 +218,31 @@ class ModerationVideoAlreadyReviewedException(AppException):
         super().__init__(ModerationMessage.VIDEO_ALREADY_REVIEWED.value, 409)
 
 
+class VideoReportNotFoundException(AppException):
+    def __init__(self) -> None:
+        super().__init__(ModerationMessage.REPORT_NOT_FOUND.value, 404)
+
+
+class VideoReportAlreadyProcessedException(AppException):
+    def __init__(self) -> None:
+        super().__init__(ModerationMessage.REPORT_ALREADY_PROCESSED.value, 409)
+
+
+class VideoAppealNotFoundException(AppException):
+    def __init__(self) -> None:
+        super().__init__(ModerationMessage.APPEAL_NOT_FOUND.value, 404)
+
+
+class VideoAppealAlreadyDecidedException(AppException):
+    def __init__(self) -> None:
+        super().__init__(ModerationMessage.APPEAL_ALREADY_DECIDED.value, 409)
+
+
+class ModeratorCannotReviewOwnRejectionException(AppException):
+    def __init__(self) -> None:
+        super().__init__(ModerationMessage.CANNOT_REVIEW_OWN_REJECTION.value, 403)
+
+
 class InvalidModerationReviewException(AppException):
     def __init__(self, message: str) -> None:
         super().__init__(message, 422)

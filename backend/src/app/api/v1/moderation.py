@@ -8,11 +8,22 @@ from app.core.dependencies import (
     get_current_moderator_or_admin,
     get_moderation_service,
 )
-from app.core.enums import ReportStatus, VideoViolationType, VideoVisibility
+from app.core.enums import (
+    AppealStatus,
+    ReportStatus,
+    VideoViolationType,
+    VideoVisibility,
+)
 from app.models.user import User
 from app.schemas.moderation import (
+    ModerationAppealListResponse,
+    ModerationAppealResponse,
+    ModerationAppealUpdateRequest,
     ModerationCommentListResponse,
     ModerationCommentResponse,
+    ModerationReportListResponse,
+    ModerationReportResponse,
+    ModerationReportUpdateRequest,
     ModerationReviewCreateRequest,
     ModerationReviewListResponse,
     ModerationReviewResponse,
@@ -249,3 +260,181 @@ async def delete_moderation_comment(
 ) -> VideoMessageResponse:
     await moderation_service.delete_comment(comment_id)
     return VideoMessageResponse(message="Ẩn bình luận vi phạm thành công")
+
+
+
+report_moderation_router = APIRouter(
+    prefix="/mod/reports",
+    tags=["Report Management"],
+)
+
+
+@report_moderation_router.get(
+    "",
+    response_model=ModerationReportListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Lấy danh sách báo cáo video",
+)
+async def get_moderation_reports(
+    moderation_service: Annotated[
+        ModerationService,
+        Depends(get_moderation_service),
+    ],
+    current_user: Annotated[User, Depends(get_current_moderator_or_admin)],
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    report_status: Annotated[
+        ReportStatus,
+        Query(alias="status"),
+    ] = ReportStatus.OPEN,
+    violation_type: VideoViolationType | None = None,
+    video_id: UUID | None = None,
+    reporter_id: UUID | None = None,
+) -> ModerationReportListResponse:
+    result = await moderation_service.list_reports(
+        page=page,
+        page_size=page_size,
+        report_status=report_status,
+        violation_type=violation_type,
+        video_id=video_id,
+        reporter_id=reporter_id,
+    )
+    return ModerationReportListResponse(
+        items=[
+            ModerationReportResponse.model_validate(report)
+            for report in result.items
+        ],
+        total=result.total,
+        page=result.page,
+        page_size=result.page_size,
+        total_pages=result.total_pages,
+    )
+
+
+@report_moderation_router.get(
+    "/{report_id}",
+    response_model=ModerationReportResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Lấy thông tin báo cáo video",
+)
+async def get_moderation_report(
+    report_id: UUID,
+    moderation_service: Annotated[
+        ModerationService,
+        Depends(get_moderation_service),
+    ],
+    current_user: Annotated[User, Depends(get_current_moderator_or_admin)],
+) -> ModerationReportResponse:
+    report = await moderation_service.get_report(report_id)
+    return ModerationReportResponse.model_validate(report)
+
+
+@report_moderation_router.patch(
+    "/{report_id}",
+    response_model=ModerationReportResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Cập nhật trạng thái báo cáo video",
+)
+async def update_moderation_report(
+    report_id: UUID,
+    payload: ModerationReportUpdateRequest,
+    current_moderator: Annotated[User, Depends(get_current_moderator)],
+    moderation_service: Annotated[
+        ModerationService,
+        Depends(get_moderation_service),
+    ],
+) -> ModerationReportResponse:
+    report = await moderation_service.update_report_status(
+        report_id=report_id,
+        payload=payload,
+    )
+    return ModerationReportResponse.model_validate(report)
+
+
+appeal_moderation_router = APIRouter(
+    prefix="/mod/appeals",
+    tags=["Appeal Management"],
+)
+
+
+@appeal_moderation_router.get(
+    "",
+    response_model=ModerationAppealListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Lấy danh sách khiếu nại video",
+)
+async def get_moderation_appeals(
+    moderation_service: Annotated[
+        ModerationService,
+        Depends(get_moderation_service),
+    ],
+    current_user: Annotated[User, Depends(get_current_moderator_or_admin)],
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    appeal_status: Annotated[
+        AppealStatus,
+        Query(alias="status"),
+    ] = AppealStatus.OPEN,
+    video_id: UUID | None = None,
+    appellant_id: UUID | None = None,
+    moderator_id: UUID | None = None,
+) -> ModerationAppealListResponse:
+    result = await moderation_service.list_appeals(
+        page=page,
+        page_size=page_size,
+        appeal_status=appeal_status,
+        video_id=video_id,
+        appellant_id=appellant_id,
+        moderator_id=moderator_id,
+    )
+    return ModerationAppealListResponse(
+        items=[
+            ModerationAppealResponse.model_validate(appeal)
+            for appeal in result.items
+        ],
+        total=result.total,
+        page=result.page,
+        page_size=result.page_size,
+        total_pages=result.total_pages,
+    )
+
+
+@appeal_moderation_router.get(
+    "/{appeal_id}",
+    response_model=ModerationAppealResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Lấy thông tin khiếu nại video",
+)
+async def get_moderation_appeal(
+    appeal_id: UUID,
+    moderation_service: Annotated[
+        ModerationService,
+        Depends(get_moderation_service),
+    ],
+    current_user: Annotated[User, Depends(get_current_moderator_or_admin)],
+) -> ModerationAppealResponse:
+    appeal = await moderation_service.get_appeal(appeal_id)
+    return ModerationAppealResponse.model_validate(appeal)
+
+
+@appeal_moderation_router.patch(
+    "/{appeal_id}",
+    response_model=ModerationAppealResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Quyết định khiếu nại video",
+)
+async def update_moderation_appeal(
+    appeal_id: UUID,
+    payload: ModerationAppealUpdateRequest,
+    current_moderator: Annotated[User, Depends(get_current_moderator)],
+    moderation_service: Annotated[
+        ModerationService,
+        Depends(get_moderation_service),
+    ],
+) -> ModerationAppealResponse:
+    appeal = await moderation_service.update_appeal(
+        appeal_id=appeal_id,
+        moderator=current_moderator,
+        payload=payload,
+    )
+    return ModerationAppealResponse.model_validate(appeal)
