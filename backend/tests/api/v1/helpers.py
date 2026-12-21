@@ -13,6 +13,7 @@ COMMENT_PREFIX = "/api/v1/comments"
 LABEL_PREFIX = "/api/v1/labels"
 ADMIN_PREFIX = "/api/v1/admin"
 MOD_VIDEO_PREFIX = "/api/v1/mod/videos"
+MOD_COMMENT_PREFIX = "/api/v1/mod/comments"
 
 DEFAULT_PASSWORD = "Password123!"
 
