@@ -6,19 +6,16 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
-from aiosmtplib.errors import SMTPException
 from arq import cron, func
 from arq.connections import ArqRedis, RedisSettings
 from arq.worker import Retry
 from redis.exceptions import RedisError
-from sqlalchemy import select
 
 from app.core.config import settings
 from app.core.constants import EMAIL_VERIFICATION_OTP_TASK
 from app.core.db_session import AsyncSessionLocal
 from app.core.enums import OutboxEventStatus
 from app.core.security import hash_email_otp
-from app.models.email_verification_otp import EmailVerificationOTP
 from app.models.outbox_event import OutboxEvent
 from app.repositories.email_verification_otp import EmailVerificationOTPRepository
 from app.repositories.outbox_event import OutboxEventRepository
