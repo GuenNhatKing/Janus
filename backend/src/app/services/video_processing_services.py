@@ -47,7 +47,9 @@ class VideoProcessingService:
             metadata = await self._probe(source)
             if metadata.video_duration_ms > MAX_VIDEO_DURATION_MS:
                 raise VideoDurationExceededError(metadata.video_duration_ms)
-            await self._thumbnail(source, hls_dir / "thumb.jpg", metadata.video_duration_ms)
+            await self._thumbnail(
+                source, hls_dir / "thumb.jpg", metadata.video_duration_ms
+            )
             profiles = self._profiles(metadata.width, metadata.height)
             for profile in profiles:
                 await self._encode(source, hls_dir, profile, metadata.has_audio)
@@ -73,8 +75,14 @@ class VideoProcessingService:
 
     async def _probe(self, source: Path) -> VideoMetadata:
         output = await self._command(
-            "ffprobe", "-v", "error", "-show_streams", "-show_format",
-            "-of", "json", str(source),
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_streams",
+            "-show_format",
+            "-of",
+            "json",
+            str(source),
         )
         data = json.loads(output)
         streams = data.get("streams", [])
@@ -110,8 +118,19 @@ class VideoProcessingService:
             target.unlink(missing_ok=True)
             try:
                 await self._command(
-                    "ffmpeg", "-y", "-ss", seek, "-i", str(source),
-                    "-map", "0:v:0", "-frames:v", "1", "-q:v", "2", str(target),
+                    "ffmpeg",
+                    "-y",
+                    "-ss",
+                    seek,
+                    "-i",
+                    str(source),
+                    "-map",
+                    "0:v:0",
+                    "-frames:v",
+                    "1",
+                    "-q:v",
+                    "2",
+                    str(target),
                 )
                 if target.exists() and target.stat().st_size:
                     return
@@ -136,7 +155,8 @@ class VideoProcessingService:
 
             max_width, max_height = (
                 (landscape_height, landscape_width)
-                if is_portrait else (landscape_width, landscape_height)
+                if is_portrait
+                else (landscape_width, landscape_height)
             )
             scale = min(max_width / width, max_height / height, 1.0)
             out_width = max(2, math.floor(width * scale / 2) * 2)
@@ -170,23 +190,48 @@ class VideoProcessingService:
         directory = hls_dir / profile.name
         directory.mkdir(parents=True)
         command = [
-            "ffmpeg", "-y", "-i", str(source), "-map", "0:v:0",
-            "-vf", f"scale={profile.width}:{profile.height}",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-            "-pix_fmt", "yuv420p", "-force_key_frames",
+            "ffmpeg",
+            "-y",
+            "-i",
+            str(source),
+            "-map",
+            "0:v:0",
+            "-vf",
+            f"scale={profile.width}:{profile.height}",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "23",
+            "-pix_fmt",
+            "yuv420p",
+            "-force_key_frames",
             f"expr:gte(t,n_forced*{SEGMENT_SECONDS})",
         ]
         if has_audio:
-            command.extend(["-map", "0:a:0?", "-c:a", "aac", "-b:a", "128k", "-ar", "48000"])
+            command.extend(
+                ["-map", "0:a:0?", "-c:a", "aac", "-b:a", "128k", "-ar", "48000"]
+            )
         else:
             command.append("-an")
-        command.extend([
-            "-f", "hls", "-hls_time", str(SEGMENT_SECONDS),
-            "-hls_list_size", "0", "-hls_playlist_type", "vod",
-            "-hls_flags", "independent_segments",
-            "-hls_segment_filename", str(directory / "segment_%05d.ts"),
-            str(directory / "index.m3u8"),
-        ])
+        command.extend(
+            [
+                "-f",
+                "hls",
+                "-hls_time",
+                str(SEGMENT_SECONDS),
+                "-hls_list_size",
+                "0",
+                "-hls_playlist_type",
+                "vod",
+                "-hls_flags",
+                "independent_segments",
+                "-hls_segment_filename",
+                str(directory / "segment_%05d.ts"),
+                str(directory / "index.m3u8"),
+            ]
+        )
         await self._command(*command)
 
     @staticmethod
@@ -198,7 +243,8 @@ class VideoProcessingService:
             segments = [line for line in entries if line and not line.startswith("#")]
             durations = [
                 float(line.split(":", 1)[1].split(",", 1)[0])
-                for line in entries if line.startswith("#EXTINF:")
+                for line in entries
+                if line.startswith("#EXTINF:")
             ]
             if not segments or len(segments) != len(durations):
                 raise VideoProcessingError(
@@ -209,16 +255,20 @@ class VideoProcessingService:
                 for segment, duration in zip(segments, durations, strict=True)
                 if duration > 0
             )
-            lines.extend([
-                f"#EXT-X-STREAM-INF:BANDWIDTH={bandwidth},RESOLUTION={profile.width}x{profile.height}",
-                f"{profile.name}/index.m3u8",
-            ])
+            lines.extend(
+                [
+                    f"#EXT-X-STREAM-INF:BANDWIDTH={bandwidth},RESOLUTION={profile.width}x{profile.height}",
+                    f"{profile.name}/index.m3u8",
+                ]
+            )
         (hls_dir / "master.m3u8").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     async def _delete_hls(self, video_id: UUID) -> None:
         objects = await self.storage.list_files(prefix=f"hls/{video_id}/")
         if objects:
-            failed = await self.storage.delete_files_batch([item["key"] for item in objects])
+            failed = await self.storage.delete_files_batch(
+                [item["key"] for item in objects]
+            )
             if failed:
                 raise VideoProcessingError(
                     VideoMessage.HLS_OBJECTS_DELETE_FAILED.value.format(failed=failed)
@@ -226,7 +276,6 @@ class VideoProcessingService:
 
     async def _upload(self, video_id: UUID, hls_dir: Path) -> None:
         await self._delete_hls(video_id)
-        uploaded: list[str] = []
         files = sorted(
             (p for p in hls_dir.rglob("*") if p.is_file()),
             key=lambda p: (p.name == "master.m3u8", p.suffix == ".m3u8", p.as_posix()),
@@ -242,7 +291,6 @@ class VideoProcessingService:
                 }.get(path.suffix, "application/octet-stream")
                 with path.open("rb") as stream:
                     await self.storage.upload_file_stream(key, stream, content_type)
-                uploaded.append(key)
         except Exception:
             try:
                 await self._delete_hls(video_id)
