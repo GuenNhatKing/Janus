@@ -42,9 +42,8 @@ def get_email_service() -> EmailService:
 
 def get_auth_service(
     db: Annotated[AsyncSession, Depends(get_db)],
-    email_service: Annotated[EmailService, Depends(get_email_service)],
 ) -> AuthService:
-    return AuthService(db, email_service)
+    return AuthService(db)
 
 
 def get_storage_service() -> StorageService:

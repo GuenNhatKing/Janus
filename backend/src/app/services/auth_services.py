@@ -2,7 +2,6 @@ from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 import jwt
-from aiosmtplib.errors import SMTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,10 +10,10 @@ from app.core.constants import (
     EMAIL_OTP_EXPIRE_MINUTES,
     EMAIL_OTP_MAX_ATTEMPTS,
     EMAIL_OTP_RESEND_COOLDOWN_SECONDS,
+    EMAIL_VERIFICATION_OTP_TASK,
 )
-from app.core.enums import RefreshTokenFamilyStatus, UserRole
+from app.core.enums import OutboxEventStatus, RefreshTokenFamilyStatus, UserRole
 from app.core.exceptions import (
-    EmailDeliveryFailedException,
     EmailNotVerifiedException,
     EmailVerificationOTPAttemptsExceededException,
     EmailVerificationOTPCooldownException,
@@ -38,23 +37,23 @@ from app.models.email_verification_otp import EmailVerificationOTP
 from app.models.user import User
 from app.repositories.access_token_blacklist import AccessTokenBlacklistRepository
 from app.repositories.email_verification_otp import EmailVerificationOTPRepository
+from app.repositories.outbox_event import OutboxEventRepository
 from app.repositories.refresh_token import RefreshTokenRepository
 from app.repositories.refresh_token_family import RefreshTokenFamilyRepository
 from app.repositories.user import UserRepository
 from app.schemas.auth import RegisterRequest, TokenResponse
-from app.services.email_services import EmailService
 from app.utils.otp import generate_otp
 
 
 class AuthService:
-    def __init__(self, db: AsyncSession, email_service: EmailService) -> None:
+    def __init__(self, db: AsyncSession) -> None:
         self.db = db
         self.user_repo = UserRepository(db)
         self.blacklist_repo = AccessTokenBlacklistRepository(db)
         self.refresh_token_repo = RefreshTokenRepository(db)
         self.family_repo = RefreshTokenFamilyRepository(db)
         self.otp_repo = EmailVerificationOTPRepository(db)
-        self.email_service = email_service
+        self.outbox_repo = OutboxEventRepository(db)
 
     async def register(self, payload: RegisterRequest) -> User:
         email = payload.email
@@ -109,9 +108,10 @@ class AuthService:
                 )
 
         otp = generate_otp()
+        expires_at = now + timedelta(minutes=EMAIL_OTP_EXPIRE_MINUTES)
         values = {
             "code_hash": hash_email_otp(otp),
-            "expires_at": now + timedelta(minutes=EMAIL_OTP_EXPIRE_MINUTES),
+            "expires_at": expires_at,
             "sent_at": now,
             "failed_attempts": 0,
         }
@@ -119,12 +119,18 @@ class AuthService:
             await self.otp_repo.create({"user_id": user_id, **values})
         else:
             await self.otp_repo.update(otp_record, values)
-        await self.db.commit()
 
-        try:
-            await self.email_service.send_verification_otp(recipient, otp)
-        except (SMTPException, OSError, TimeoutError) as exc:
-            raise EmailDeliveryFailedException() from exc
+        await self.outbox_repo.create({
+            "task_name": EMAIL_VERIFICATION_OTP_TASK,
+            "payload": {
+                "user_id": str(user_id),
+                "recipient": recipient,
+                "otp": otp,
+                "expires_at": expires_at.isoformat(),
+            },
+            "status": OutboxEventStatus.PENDING,
+        })
+        await self.db.commit()
 
     async def confirm_email_verification(self, email: str, otp: str) -> None:
         user = await self.user_repo.get_by_email_for_update(email)

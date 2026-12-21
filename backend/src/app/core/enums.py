@@ -52,6 +52,14 @@ class AppealStatus(str, Enum):
     REJECTED = "REJECTED"
 
 
+class OutboxEventStatus(str, Enum):
+    PENDING = "PENDING"
+    ENQUEUED = "ENQUEUED"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+    EXPIRED = "EXPIRED"
+
+
 class VideoViolationType(str, Enum):
     SEXUAL_OR_NUDITY = "SEXUAL_OR_NUDITY"
     VIOLENCE_OR_GRAPHIC = "VIOLENCE_OR_GRAPHIC"
