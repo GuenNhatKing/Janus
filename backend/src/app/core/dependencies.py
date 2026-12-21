@@ -3,7 +3,7 @@ from typing import Annotated
 from uuid import UUID
 
 import jwt
-from fastapi import Depends
+from fastapi import Depends, Request
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +21,7 @@ from app.services.auth_services import AuthService
 from app.services.email_services import EmailService
 from app.services.label_services import LabelService
 from app.services.moderation_services import ModerationService
+from app.services.redis_services import RedisService
 from app.services.storage_services import StorageService
 from app.services.user_services import UserService
 from app.services.video_services import VideoService
@@ -48,6 +49,10 @@ def get_auth_service(
 
 def get_storage_service() -> StorageService:
     return StorageService()
+
+
+def get_redis_service(request: Request) -> RedisService:
+    return RedisService(request.app.state.redis_client)
 
 
 def get_user_service(db: Annotated[AsyncSession, Depends(get_db)]) -> UserService:

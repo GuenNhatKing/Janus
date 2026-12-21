@@ -1,5 +1,7 @@
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+import redis.asyncio as redis
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -9,8 +11,18 @@ from app.core.exception_handlers import register_exception_handlers
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
-    yield
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    redis_pool = redis.ConnectionPool.from_url(
+        settings.redis_url,
+        max_connections=20,
+        decode_responses=True,
+    )
+    app.state.redis_client = redis.Redis(connection_pool=redis_pool)
+
+    try:
+        yield
+    finally:
+        await redis_pool.disconnect()
 
 
 app = FastAPI(title="Janus Backend API", lifespan=lifespan)

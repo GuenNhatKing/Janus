@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     # Database
     database_url: str
 
+    # Redis
+    redis_url: str = "redis://localhost:6379"
+
     # File upload
     s3_access_key_id: str
     s3_secret_access_key: str
