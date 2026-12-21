@@ -4,6 +4,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.enums import ModerationStatus, VideoStatus, VideoVisibility
+from app.core.messages import ModerationMessage
 from app.core.exceptions import (
     InvalidModerationReviewException,
     ModerationClaimConflictException,
@@ -103,13 +104,19 @@ class ModerationService:
         moderator: User,
         payload: ModerationReviewCreateRequest,
     ) -> ModerationReview:
-        if payload.status == ModerationStatus.REJECT and payload.reject_reason is None:
+        if (
+            payload.status == ModerationStatus.REJECT
+            and payload.reject_reason is None
+        ):
             raise InvalidModerationReviewException(
-                "Vui lòng cung cấp lý do khi từ chối video."
+                ModerationMessage.REJECT_REASON_REQUIRED.value
             )
-        if payload.status == ModerationStatus.APPROVE and payload.reject_reason is not None:
+        if (
+            payload.status == ModerationStatus.APPROVE
+            and payload.reject_reason is not None
+        ):
             raise InvalidModerationReviewException(
-                "Không cung cấp lý do từ chối khi duyệt video."
+                ModerationMessage.REJECT_REASON_NOT_ALLOWED.value
             )
 
         video = await self.video_repo.get_by_id_for_update(video_id)

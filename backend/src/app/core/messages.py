@@ -88,3 +88,15 @@ class ModerationMessage(str, Enum):
     VIDEO_NOT_CLAIMED = "Video chưa được nhận kiểm duyệt"
     CLAIM_PERMISSION_DENIED = "Chỉ moderator đang nhận duyệt mới được nhả hoặc duyệt video"
     VIDEO_ALREADY_REVIEWED = "Video đã được kiểm duyệt"
+
+
+class ModerationMessage(str, Enum):
+    VIDEO_NOT_PENDING_REVIEW = "Video không nằm trong hàng đợi kiểm duyệt"
+    VIDEO_ALREADY_CLAIMED = "Video đang được moderator khác nhận duyệt"
+    VIDEO_NOT_CLAIMED = "Video chưa được nhận kiểm duyệt"
+    CLAIM_PERMISSION_DENIED = (
+        "Chỉ moderator đang nhận duyệt mới được nhả hoặc duyệt video"
+    )
+    VIDEO_ALREADY_REVIEWED = "Video đã được kiểm duyệt"
+    REJECT_REASON_REQUIRED = "Vui lòng cung cấp lý do khi từ chối video"
+    REJECT_REASON_NOT_ALLOWED = "Không cung cấp lý do từ chối khi duyệt video"

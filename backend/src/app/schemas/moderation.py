@@ -25,6 +25,8 @@ class ModerationUserResponse(BaseModel):
 
 
 class ModerationVideoResponse(VideoResponse):
+    model_config = ConfigDict(from_attributes=True)
+
     owner: ModerationUserResponse
     claimed_by: ModerationUserResponse | None
     claimed_at: datetime | None
