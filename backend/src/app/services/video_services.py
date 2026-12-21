@@ -48,8 +48,8 @@ from app.repositories.video import VideoRepository
 from app.repositories.video_appeal import VideoAppealRepository
 from app.repositories.video_bookmark import VideoBookmarkRepository
 from app.repositories.video_comment import VideoCommentRepository
-from app.repositories.video_comment_report import VideoCommentReportRepository
 from app.repositories.video_comment_like import VideoCommentLikeRepository
+from app.repositories.video_comment_report import VideoCommentReportRepository
 from app.repositories.video_job import VideoJobRepository
 from app.repositories.video_label import VideoLabelRepository
 from app.repositories.video_like import VideoLikeRepository

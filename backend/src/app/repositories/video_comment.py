@@ -50,10 +50,7 @@ class VideoCommentRepository(BaseRepository[VideoComment]):
                 VideoCommentReport.violation_type == violation_type
             )
 
-        conditions = [
-            VideoComment.deleted_at.is_(None),
-            VideoComment.reports.any(and_(*report_conditions)),
-        ]
+        conditions = [VideoComment.reports.any(and_(*report_conditions))]
 
         if video_id is not None:
             conditions.append(VideoComment.video_id == video_id)

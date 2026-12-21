@@ -27,8 +27,8 @@ if TYPE_CHECKING:
     from app.models.video_appeal import VideoAppeal
     from app.models.video_bookmark import VideoBookmark
     from app.models.video_comment import VideoComment
-    from app.models.video_comment_report import VideoCommentReport
     from app.models.video_comment_like import VideoCommentLike
+    from app.models.video_comment_report import VideoCommentReport
     from app.models.video_like import VideoLike
     from app.models.video_report import VideoReport
 

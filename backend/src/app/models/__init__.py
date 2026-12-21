@@ -10,8 +10,8 @@ from .video import Video
 from .video_appeal import VideoAppeal
 from .video_bookmark import VideoBookmark
 from .video_comment import VideoComment
-from .video_comment_report import VideoCommentReport
 from .video_comment_like import VideoCommentLike
+from .video_comment_report import VideoCommentReport
 from .video_job import VideoJob
 from .video_label import VideoLabel
 from .video_like import VideoLike
@@ -30,8 +30,8 @@ __all__ = [
     "VideoAppeal",
     "VideoBookmark",
     "VideoComment",
-    "VideoCommentReport",
     "VideoCommentLike",
+    "VideoCommentReport",
     "VideoJob",
     "VideoLabel",
     "VideoLike",

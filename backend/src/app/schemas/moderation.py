@@ -56,6 +56,7 @@ class ModerationCommentResponse(BaseModel):
     reply_count: int
     created_at: datetime
     updated_at: datetime
+    deleted_at: datetime | None
     author: ModerationUserResponse
     video: ModerationCommentVideoResponse
     reports: list[ModerationCommentReportResponse]

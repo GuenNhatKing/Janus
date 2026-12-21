@@ -183,7 +183,6 @@ async def create_moderation_review(
     return ModerationReviewResponse.model_validate(review)
 
 
-
 comment_moderation_router = APIRouter(
     prefix="/mod/comments",
     tags=["Comment Moderation"],
@@ -205,7 +204,10 @@ async def get_moderation_comments(
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
     search: Annotated[str | None, Query(max_length=300)] = None,
-    report_status: Annotated[ReportStatus, Query(alias="status")] = ReportStatus.OPEN,
+    report_status: Annotated[
+        ReportStatus,
+        Query(alias="status"),
+    ] = ReportStatus.OPEN,
     violation_type: VideoViolationType | None = None,
     video_id: UUID | None = None,
     author_id: UUID | None = None,
