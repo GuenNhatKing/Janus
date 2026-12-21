@@ -130,8 +130,8 @@ class VideoProcessingService:
         seen_sizes: set[tuple[int, int]] = set()
         seen_names: set[str] = set()
 
-        for name, landscape_width, landscape_height in targets:
-            if short_edge < name:
+        for target_short_edge, landscape_width, landscape_height in targets:
+            if short_edge < target_short_edge:
                 continue
 
             max_width, max_height = (
@@ -145,9 +145,7 @@ class VideoProcessingService:
             if size in seen_sizes:
                 continue
 
-            profile_name = f"{name}p"
-            if profile_name in seen_names:
-                profile_name = f"{out_width}x{out_height}"
+            profile_name = f"{min(out_width, out_height)}p"
             if profile_name in seen_names:
                 continue
 
@@ -155,18 +153,10 @@ class VideoProcessingService:
             seen_sizes.add(size)
             seen_names.add(profile_name)
 
-        native_width = width
-        native_height = height
-        native_size = (native_width, native_height)
-        if native_size not in seen_sizes:
-            native_name = f"{min(native_width, native_height)}p"
-            if native_name in seen_names:
-                native_name = "source"
-            if native_name in seen_names:
-                native_name = f"{native_width}x{native_height}"
-            profiles.append(HLSProfile(native_name, native_width, native_height))
-            seen_sizes.add(native_size)
-            seen_names.add(native_name)
+        native_size = (width, height)
+        native_name = f"{min(width, height)}p"
+        if native_size not in seen_sizes and native_name not in seen_names:
+            profiles.append(HLSProfile(native_name, width, height))
 
         return profiles
 
