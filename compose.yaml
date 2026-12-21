@@ -29,9 +29,22 @@ services:
       retries: 5
       start_period: 15s
 
-  worker:
+  dispatcher:
     image: janus-backend
     command: ["arq", "worker.WorkerSettings"]
+    env_file: ./backend/.env
+    environment:
+      REDIS_URL: redis://redis:6379
+      PYTHONPATH: /app/src
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  email-worker:
+    image: janus-backend
+    command: ["arq", "email_worker.EmailWorkerSettings"]
     env_file: ./backend/.env
     environment:
       REDIS_URL: redis://redis:6379
