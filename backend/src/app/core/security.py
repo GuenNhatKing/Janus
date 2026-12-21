@@ -54,6 +54,25 @@ def create_token(
     return encoded, jti, expires_at
 
 
+def create_playback_token(
+    video_id: UUID,
+    user_id: UUID | None,
+    expires_delta: timedelta,
+) -> tuple[str, datetime]:
+    now = datetime.now(timezone.utc)
+    expires_at = now + expires_delta
+    payload = {
+        "type": "playback",
+        "video_id": str(video_id),
+        "iat": now,
+        "exp": expires_at,
+    }
+    if user_id is not None:
+        payload["sub"] = str(user_id)
+    encoded = jwt.encode(payload, settings.secret_key, algorithm=settings.algorithm)
+    return encoded, expires_at
+
+
 def create_access_token(
     user_id: UUID,
     family_id: UUID,

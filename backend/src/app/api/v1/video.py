@@ -2,6 +2,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, status
+from fastapi.responses import Response
 
 from app.core.dependencies import (
     get_current_active_user,
@@ -25,6 +26,7 @@ from app.schemas.video import (
     VideoMessageResponse,
     VideoReportCreateRequest,
     VideoReportResponse,
+    VideoPlaybackResponse,
     VideoResponse,
     VideoUpdateRequest,
     VideoUploadCompleteResponse,
@@ -102,6 +104,46 @@ async def complete_video_upload(
     return await video_service.complete_upload(
         video_id=video_id,
         owner_id=current_user.id,
+    )
+
+
+@router.get(
+    "/{video_id}/playback",
+    response_model=VideoPlaybackResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Lấy URL phát video",
+)
+async def create_video_playback(
+    video_id: UUID,
+    current_user: Annotated[User | None, Depends(get_optional_current_active_user)],
+    video_service: Annotated[VideoService, Depends(get_video_service)],
+) -> VideoPlaybackResponse:
+    return await video_service.create_playback(
+        video_id=video_id,
+        current_user=current_user,
+    )
+
+
+@router.get(
+    "/{video_id}/hls/{playlist_path:path}",
+    status_code=status.HTTP_200_OK,
+    summary="Lấy HLS playlist",
+)
+async def get_video_hls_playlist(
+    video_id: UUID,
+    playlist_path: str,
+    video_service: Annotated[VideoService, Depends(get_video_service)],
+    token: Annotated[str, Query(min_length=1)],
+) -> Response:
+    content = await video_service.get_hls_playlist(
+        video_id=video_id,
+        playlist_path=playlist_path,
+        token=token,
+    )
+    return Response(
+        content=content,
+        media_type="application/vnd.apple.mpegurl",
+        headers={"Cache-Control": "private, no-store"},
     )
 
 

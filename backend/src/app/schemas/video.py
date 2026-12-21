@@ -149,6 +149,11 @@ class VideoUploadCompleteResponse(BaseModel):
     video_status: VideoStatus
 
 
+class VideoPlaybackResponse(BaseModel):
+    playback_url: str
+    expires_in: int
+
+
 class ThumbnailUploadResponse(BaseModel):
     upload_url: str
     thumbnail_path: str

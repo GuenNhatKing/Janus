@@ -168,6 +168,29 @@ class VideoForbiddenException(AppException):
         super().__init__(VideoMessage.FORBIDDEN.value, 403)
 
 
+class InvalidPlaybackTokenException(AppException):
+    def __init__(self) -> None:
+        super().__init__(VideoMessage.INVALID_PLAYBACK_TOKEN.value, 401)
+
+
+class VideoPlaybackNotReadyException(AppException):
+    def __init__(self) -> None:
+        super().__init__(VideoMessage.PLAYBACK_NOT_READY.value, 409)
+
+
+class InvalidVideoPlaylistPathException(AppException):
+    def __init__(self) -> None:
+        super().__init__(VideoMessage.INVALID_PLAYLIST_PATH.value, 400)
+
+
+class InvalidHLSPlaylistException(AppException):
+    def __init__(self, playlist: str) -> None:
+        super().__init__(
+            VideoMessage.INVALID_HLS_PLAYLIST.value.format(playlist=playlist),
+            500,
+        )
+
+
 class VideoUploadNotCompletedException(AppException):
     def __init__(self) -> None:
         super().__init__(VideoMessage.UPLOAD_NOT_COMPLETED.value, 409)

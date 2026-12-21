@@ -1,11 +1,15 @@
-from datetime import datetime, timezone
+import re
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlencode
 from uuid import UUID, uuid4
+
+import jwt
 
 from sqlalchemy import and_, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.constants import VIDEO_PROCESSING_TASK
+from app.core.constants import PLAYBACK_TOKEN_EXPIRE_SECONDS, VIDEO_PROCESSING_TASK
 from app.core.enums import (
     AppealStatus,
     JobName,
@@ -19,6 +23,9 @@ from app.core.enums import (
 )
 from app.core.exceptions import (
     InvalidCommentParentException,
+    InvalidHLSPlaylistException,
+    InvalidPlaybackTokenException,
+    InvalidVideoPlaylistPathException,
     InvalidThumbnailPathException,
     InvalidVideoUpdateException,
     LabelNotFoundException,
@@ -33,10 +40,12 @@ from app.core.exceptions import (
     VideoCommentsDisabledException,
     VideoForbiddenException,
     VideoNotFoundException,
+    VideoPlaybackNotReadyException,
     VideoReportAlreadyExistsException,
     VideoUploadNotCompletedException,
 )
 from app.core.messages import VideoMessage
+from app.core.security import create_playback_token, decode_token
 from app.models.label import Label
 from app.models.user import User
 from app.models.video import Video
@@ -67,6 +76,7 @@ from app.schemas.video import (
     VideoCreateRequest,
     VideoReportCreateRequest,
     VideoUpdateRequest,
+    VideoPlaybackResponse,
     VideoUploadCompleteResponse,
     VideoUploadResponse,
 )
@@ -74,6 +84,10 @@ from app.services.storage_services import StorageService
 
 PRESIGNED_URL_EXPIRES_IN = 600
 THUMBNAIL_CONTENT_TYPE = "image/jpeg"
+PLAYLIST_PATH_PATTERN = r"(?:master\.m3u8|[0-9]+p/index\.m3u8)"
+MASTER_PLAYLIST_URI_PATTERN = r"[0-9]+p/index\.m3u8"
+SEGMENT_URI_PATTERN = r"segment_[0-9]{5}\.ts"
+URI_ATTRIBUTE_PATTERN = r'URI="([^"]*)"'
 
 
 class VideoService:
@@ -270,6 +284,163 @@ class VideoService:
             thumbnail_path=thumbnail_path,
             expires_in=PRESIGNED_URL_EXPIRES_IN,
         )
+
+    async def create_playback(
+        self,
+        video_id: UUID,
+        current_user: User | None,
+    ) -> VideoPlaybackResponse:
+        video = await self.video_repo.get_by_id(video_id)
+        if video is None or video.deleted_at is not None:
+            raise VideoNotFoundException()
+
+        self._ensure_video_is_visible(video, current_user)
+        expected_master_path = f"hls/{video.id}/master.m3u8"
+        if video.hls_master_path != expected_master_path:
+            raise VideoPlaybackNotReadyException()
+
+        token, _ = create_playback_token(
+            video_id=video.id,
+            user_id=current_user.id if current_user is not None else None,
+            expires_delta=timedelta(seconds=PLAYBACK_TOKEN_EXPIRE_SECONDS),
+        )
+        playback_url = (
+            f"/api/v1/videos/{video.id}/hls/master.m3u8?"
+            f"{urlencode({'token': token})}"
+        )
+        return VideoPlaybackResponse(
+            playback_url=playback_url,
+            expires_in=PLAYBACK_TOKEN_EXPIRE_SECONDS,
+        )
+
+    def _decode_playback_token(
+        self,
+        video_id: UUID,
+        token: str,
+    ) -> tuple[UUID | None, int]:
+        try:
+            payload = decode_token(token)
+        except jwt.InvalidTokenError:
+            raise InvalidPlaybackTokenException() from None
+
+        if (
+            payload.get("type") != "playback"
+            or payload.get("video_id") != str(video_id)
+        ):
+            raise InvalidPlaybackTokenException()
+
+        expires_at = payload.get("exp")
+        if type(expires_at) not in {int, float}:
+            raise InvalidPlaybackTokenException()
+        expires_in = int(expires_at - datetime.now(timezone.utc).timestamp())
+        if expires_in <= 0:
+            raise InvalidPlaybackTokenException()
+
+        subject = payload.get("sub")
+        if subject is None:
+            return None, expires_in
+        try:
+            return UUID(subject), expires_in
+        except (TypeError, ValueError):
+            raise InvalidPlaybackTokenException() from None
+
+    async def _get_playback_resource_url(
+        self,
+        video_id: UUID,
+        playlist_path: str,
+        resource_path: str,
+        token: str,
+        expires_in: int,
+    ) -> str:
+        if playlist_path == "master.m3u8":
+            if not re.fullmatch(MASTER_PLAYLIST_URI_PATTERN, resource_path):
+                raise InvalidHLSPlaylistException(playlist_path)
+            return (
+                f"/api/v1/videos/{video_id}/hls/{resource_path}?"
+                f"{urlencode({'token': token})}"
+            )
+
+        if not re.fullmatch(SEGMENT_URI_PATTERN, resource_path):
+            raise InvalidHLSPlaylistException(playlist_path)
+        profile_path = playlist_path.rsplit("/", 1)[0]
+        key = f"hls/{video_id}/{profile_path}/{resource_path}"
+        return await self.storage_service.generate_presigned_download_url(
+            key=key,
+            expires_in=expires_in,
+        )
+
+    async def get_hls_playlist(
+        self,
+        video_id: UUID,
+        playlist_path: str,
+        token: str,
+    ) -> str:
+        if not re.fullmatch(PLAYLIST_PATH_PATTERN, playlist_path):
+            raise InvalidVideoPlaylistPathException()
+
+        token_user_id, expires_in = self._decode_playback_token(video_id, token)
+        video = await self.video_repo.get_by_id(video_id)
+        if video is None or video.deleted_at is not None:
+            raise VideoNotFoundException()
+
+        is_owner = token_user_id == video.owner_id
+        is_public = (
+            video.visibility == VideoVisibility.PUBLIC
+            and video.status == VideoStatus.PUBLISHED
+        )
+        if not is_owner and not is_public:
+            raise VideoNotFoundException()
+        if video.hls_master_path != f"hls/{video.id}/master.m3u8":
+            raise VideoPlaybackNotReadyException()
+
+        key = f"hls/{video.id}/{playlist_path}"
+        playlist_bytes = await self.storage_service.download_bytes(key)
+        try:
+            content = playlist_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            raise InvalidHLSPlaylistException(playlist_path) from None
+
+        rewritten_lines: list[str] = []
+        resource_count = 0
+        for raw_line in content.splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+
+            if line.startswith("#"):
+                matches = list(re.finditer(URI_ATTRIBUTE_PATTERN, line))
+                if "URI=" in line and not matches:
+                    raise InvalidHLSPlaylistException(playlist_path)
+                for match in reversed(matches):
+                    resource_url = await self._get_playback_resource_url(
+                        video_id=video.id,
+                        playlist_path=playlist_path,
+                        resource_path=match.group(1),
+                        token=token,
+                        expires_in=expires_in,
+                    )
+                    line = (
+                        line[:match.start(1)]
+                        + resource_url
+                        + line[match.end(1):]
+                    )
+                    resource_count += 1
+                rewritten_lines.append(line)
+                continue
+
+            resource_url = await self._get_playback_resource_url(
+                video_id=video.id,
+                playlist_path=playlist_path,
+                resource_path=line,
+                token=token,
+                expires_in=expires_in,
+            )
+            rewritten_lines.append(resource_url)
+            resource_count += 1
+
+        if resource_count == 0:
+            raise InvalidHLSPlaylistException(playlist_path)
+        return "\n".join(rewritten_lines) + "\n"
 
     async def list_videos(
         self,
