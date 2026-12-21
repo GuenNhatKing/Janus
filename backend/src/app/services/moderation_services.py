@@ -4,7 +4,6 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.enums import ModerationStatus, VideoStatus, VideoVisibility
-from app.core.messages import ModerationMessage
 from app.core.exceptions import (
     InvalidModerationReviewException,
     ModerationClaimConflictException,
@@ -14,6 +13,7 @@ from app.core.exceptions import (
     VideoNotFoundException,
     VideoNotPendingReviewException,
 )
+from app.core.messages import ModerationMessage
 from app.models.moderation_review import ModerationReview
 from app.models.user import User
 from app.models.video import Video

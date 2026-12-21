@@ -217,33 +217,3 @@ class ModerationVideoAlreadyReviewedException(AppException):
 class InvalidModerationReviewException(AppException):
     def __init__(self, message: str) -> None:
         super().__init__(message, 422)
-
-
-class VideoNotPendingReviewException(AppException):
-    def __init__(self) -> None:
-        super().__init__(ModerationMessage.VIDEO_NOT_PENDING_REVIEW.value, 409)
-
-
-class ModerationClaimConflictException(AppException):
-    def __init__(self) -> None:
-        super().__init__(ModerationMessage.VIDEO_ALREADY_CLAIMED.value, 409)
-
-
-class ModerationClaimNotFoundException(AppException):
-    def __init__(self) -> None:
-        super().__init__(ModerationMessage.VIDEO_NOT_CLAIMED.value, 409)
-
-
-class ModerationClaimPermissionException(AppException):
-    def __init__(self) -> None:
-        super().__init__(ModerationMessage.CLAIM_PERMISSION_DENIED.value, 403)
-
-
-class ModerationVideoAlreadyReviewedException(AppException):
-    def __init__(self) -> None:
-        super().__init__(ModerationMessage.VIDEO_ALREADY_REVIEWED.value, 409)
-
-
-class InvalidModerationReviewException(AppException):
-    def __init__(self, message: str) -> None:
-        super().__init__(message, 422)
