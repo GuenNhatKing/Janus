@@ -64,7 +64,11 @@ async def process_video(
         job = await job_repo.get_by_id_for_update(job_uuid)
         event = await event_repo.get_by_id_for_update(event_uuid)
 
-        if event is None or event.status != OutboxEventStatus.ENQUEUED:
+        if event is None or event.status in {
+            OutboxEventStatus.COMPLETED,
+            OutboxEventStatus.FAILED,
+            OutboxEventStatus.EXPIRED,
+        }:
             return
         if (
             video is None

@@ -96,7 +96,7 @@ class VideoProcessingService:
                 break
         else:
             rotation = int(round(float(video.get("tags", {}).get("rotate", 0))))
-        if rotation % 180:
+        if rotation % 360 in {90, 270}:
             width, height = height, width
         duration = data.get("format", {}).get("duration") or video.get("duration")
         if duration is None:
