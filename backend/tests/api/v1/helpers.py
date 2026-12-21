@@ -14,6 +14,8 @@ LABEL_PREFIX = "/api/v1/labels"
 ADMIN_PREFIX = "/api/v1/admin"
 MOD_VIDEO_PREFIX = "/api/v1/mod/videos"
 MOD_COMMENT_PREFIX = "/api/v1/mod/comments"
+MOD_REPORT_PREFIX = "/api/v1/mod/reports"
+MOD_APPEAL_PREFIX = "/api/v1/mod/appeals"
 
 DEFAULT_PASSWORD = "Password123!"
 
