@@ -31,8 +31,10 @@ async def set_user_role(db_session: AsyncSession, user_id: str, role: UserRole) 
 async def test_admin_users_auth_and_permissions(
     client: AsyncClient, db_session: AsyncSession
 ):
-    user_headers, user_id = await register_and_login(client, NORMAL_USER_DATA)
-    mod_headers, mod_id = await register_and_login(client, MOD_DATA)
+    user_headers, user_id = await register_and_login(
+        client, db_session, NORMAL_USER_DATA
+    )
+    mod_headers, mod_id = await register_and_login(client, db_session, MOD_DATA)
     await set_user_role(db_session, mod_id, UserRole.MODERATOR)
 
     # Chưa đăng nhập -> 401
@@ -67,10 +69,12 @@ async def test_admin_users_auth_and_permissions(
 async def test_list_admin_users_search_filter_and_pagination(
     client: AsyncClient, db_session: AsyncSession
 ):
-    super_headers, super_id = await register_and_login(client, SUPER_ADMIN_DATA)
-    admin_headers, admin_id = await register_and_login(client, ADMIN_1_DATA)
-    _, mod_id = await register_and_login(client, MOD_DATA)
-    _, user_id = await register_and_login(client, NORMAL_USER_DATA)
+    super_headers, super_id = await register_and_login(
+        client, db_session, SUPER_ADMIN_DATA
+    )
+    admin_headers, admin_id = await register_and_login(client, db_session, ADMIN_1_DATA)
+    _, mod_id = await register_and_login(client, db_session, MOD_DATA)
+    _, user_id = await register_and_login(client, db_session, NORMAL_USER_DATA)
 
     await set_user_role(db_session, super_id, UserRole.SUPER_ADMIN)
     await set_user_role(db_session, admin_id, UserRole.ADMIN)
@@ -155,9 +159,11 @@ async def test_list_admin_users_search_filter_and_pagination(
 
 @pytest.mark.asyncio
 async def test_get_admin_user_by_id(client: AsyncClient, db_session: AsyncSession):
-    super_headers, super_id = await register_and_login(client, SUPER_ADMIN_DATA)
-    admin_headers, admin_id = await register_and_login(client, ADMIN_1_DATA)
-    _, user_id = await register_and_login(client, NORMAL_USER_DATA)
+    super_headers, super_id = await register_and_login(
+        client, db_session, SUPER_ADMIN_DATA
+    )
+    admin_headers, admin_id = await register_and_login(client, db_session, ADMIN_1_DATA)
+    _, user_id = await register_and_login(client, db_session, NORMAL_USER_DATA)
 
     await set_user_role(db_session, super_id, UserRole.SUPER_ADMIN)
     await set_user_role(db_session, admin_id, UserRole.ADMIN)
@@ -194,10 +200,14 @@ async def test_get_admin_user_by_id(client: AsyncClient, db_session: AsyncSessio
 async def test_update_admin_user_role_and_status(
     client: AsyncClient, db_session: AsyncSession
 ):
-    super_headers, super_id = await register_and_login(client, SUPER_ADMIN_DATA)
-    admin_1_headers, admin_1_id = await register_and_login(client, ADMIN_1_DATA)
-    _, admin_2_id = await register_and_login(client, ADMIN_2_DATA)
-    _, user_id = await register_and_login(client, NORMAL_USER_DATA)
+    super_headers, super_id = await register_and_login(
+        client, db_session, SUPER_ADMIN_DATA
+    )
+    admin_1_headers, admin_1_id = await register_and_login(
+        client, db_session, ADMIN_1_DATA
+    )
+    _, admin_2_id = await register_and_login(client, db_session, ADMIN_2_DATA)
+    _, user_id = await register_and_login(client, db_session, NORMAL_USER_DATA)
 
     await set_user_role(db_session, super_id, UserRole.SUPER_ADMIN)
     await set_user_role(db_session, admin_1_id, UserRole.ADMIN)
@@ -285,10 +295,16 @@ async def test_update_admin_user_role_and_status(
 async def test_delete_admin_user_soft_delete_and_revoke_tokens(
     client: AsyncClient, db_session: AsyncSession
 ):
-    super_headers, super_id = await register_and_login(client, SUPER_ADMIN_DATA)
-    admin_1_headers, admin_1_id = await register_and_login(client, ADMIN_1_DATA)
-    _, admin_2_id = await register_and_login(client, ADMIN_2_DATA)
-    user_headers, user_id = await register_and_login(client, NORMAL_USER_DATA)
+    super_headers, super_id = await register_and_login(
+        client, db_session, SUPER_ADMIN_DATA
+    )
+    admin_1_headers, admin_1_id = await register_and_login(
+        client, db_session, ADMIN_1_DATA
+    )
+    _, admin_2_id = await register_and_login(client, db_session, ADMIN_2_DATA)
+    user_headers, user_id = await register_and_login(
+        client, db_session, NORMAL_USER_DATA
+    )
 
     await set_user_role(db_session, super_id, UserRole.SUPER_ADMIN)
     await set_user_role(db_session, admin_1_id, UserRole.ADMIN)

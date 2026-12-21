@@ -29,8 +29,8 @@ OTHER_USER_DATA = make_user_data("otheruser", "other@example.com", "Other User")
 
 @pytest.mark.asyncio
 async def test_update_video_labels(client: AsyncClient, db_session: AsyncSession):
-    owner_headers, _ = await register_and_login(client, OWNER_DATA)
-    other_headers, _ = await register_and_login(client, OTHER_USER_DATA)
+    owner_headers, _ = await register_and_login(client, db_session, OWNER_DATA)
+    other_headers, _ = await register_and_login(client, db_session, OTHER_USER_DATA)
     video_id = await create_video_id(client, owner_headers)
 
     label_1 = Label(name="Music", slug="music", description="Music videos")
@@ -112,8 +112,8 @@ async def test_update_video_labels(client: AsyncClient, db_session: AsyncSession
 
 @pytest.mark.asyncio
 async def test_like_and_unlike_video(client: AsyncClient, db_session: AsyncSession):
-    owner_headers, _ = await register_and_login(client, OWNER_DATA)
-    other_headers, _ = await register_and_login(client, OTHER_USER_DATA)
+    owner_headers, _ = await register_and_login(client, db_session, OWNER_DATA)
+    other_headers, _ = await register_and_login(client, db_session, OTHER_USER_DATA)
     video_id = await create_video_id(client, owner_headers)
 
     # Chưa đăng nhập -> 401
@@ -168,8 +168,8 @@ async def test_like_and_unlike_video(client: AsyncClient, db_session: AsyncSessi
 async def test_bookmark_and_unbookmark_video(
     client: AsyncClient, db_session: AsyncSession
 ):
-    owner_headers, _ = await register_and_login(client, OWNER_DATA)
-    other_headers, _ = await register_and_login(client, OTHER_USER_DATA)
+    owner_headers, _ = await register_and_login(client, db_session, OWNER_DATA)
+    other_headers, _ = await register_and_login(client, db_session, OTHER_USER_DATA)
     video_id = await create_video_id(client, owner_headers)
 
     # Chưa đăng nhập -> 401
@@ -234,8 +234,8 @@ async def test_bookmark_and_unbookmark_video(
 
 @pytest.mark.asyncio
 async def test_create_video_report(client: AsyncClient, db_session: AsyncSession):
-    owner_headers, _ = await register_and_login(client, OWNER_DATA)
-    other_headers, _ = await register_and_login(client, OTHER_USER_DATA)
+    owner_headers, _ = await register_and_login(client, db_session, OWNER_DATA)
+    other_headers, _ = await register_and_login(client, db_session, OTHER_USER_DATA)
     video_id = await create_video_id(client, owner_headers)
 
     report_payload = {
@@ -313,8 +313,8 @@ async def test_create_video_report(client: AsyncClient, db_session: AsyncSession
 
 @pytest.mark.asyncio
 async def test_create_video_appeal(client: AsyncClient, db_session: AsyncSession):
-    owner_headers, _ = await register_and_login(client, OWNER_DATA)
-    other_headers, _ = await register_and_login(client, OTHER_USER_DATA)
+    owner_headers, _ = await register_and_login(client, db_session, OWNER_DATA)
+    other_headers, _ = await register_and_login(client, db_session, OTHER_USER_DATA)
     video_id = await create_video_id(client, owner_headers)
 
     appeal_payload = {"detail": "  Video khong vi pham chinh sach  "}

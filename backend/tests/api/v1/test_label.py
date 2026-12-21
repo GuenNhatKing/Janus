@@ -92,8 +92,8 @@ async def test_get_label_by_slug(client: AsyncClient, db_session: AsyncSession):
 async def test_get_label_videos_pagination_and_visibility(
     client: AsyncClient, db_session: AsyncSession
 ):
-    owner_headers, _ = await register_and_login(client, OWNER_DATA)
-    other_headers, _ = await register_and_login(client, OTHER_USER_DATA)
+    owner_headers, _ = await register_and_login(client, db_session, OWNER_DATA)
+    other_headers, _ = await register_and_login(client, db_session, OTHER_USER_DATA)
 
     music_label = Label(name="Music", slug="music", description="Music videos")
     other_label = Label(name="Sports", slug="sports", description="Sports videos")

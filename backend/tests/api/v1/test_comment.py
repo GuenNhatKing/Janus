@@ -34,8 +34,8 @@ async def publish_video(db_session: AsyncSession, video_id: UUID) -> Video:
 async def test_create_and_list_video_comments(
     client: AsyncClient, db_session: AsyncSession
 ):
-    owner_headers, _ = await register_and_login(client, OWNER_DATA)
-    user_headers, user_id = await register_and_login(client, USER_DATA)
+    owner_headers, _ = await register_and_login(client, db_session, OWNER_DATA)
+    user_headers, user_id = await register_and_login(client, db_session, USER_DATA)
 
     video_id = await create_video_id(client, owner_headers, caption="Main Video")
     other_video_id = await create_video_id(client, owner_headers, caption="Other Video")
@@ -180,8 +180,8 @@ async def test_create_and_list_video_comments(
 async def test_get_comment_replies_pagination_and_visibility(
     client: AsyncClient, db_session: AsyncSession
 ):
-    owner_headers, _ = await register_and_login(client, OWNER_DATA)
-    user_headers, _ = await register_and_login(client, USER_DATA)
+    owner_headers, _ = await register_and_login(client, db_session, OWNER_DATA)
+    user_headers, _ = await register_and_login(client, db_session, USER_DATA)
 
     video_id = await create_video_id(client, owner_headers)
     video = await publish_video(db_session, video_id)
@@ -243,9 +243,9 @@ async def test_get_comment_replies_pagination_and_visibility(
 async def test_update_and_delete_comment_permissions_and_counts(
     client: AsyncClient, db_session: AsyncSession
 ):
-    owner_headers, _ = await register_and_login(client, OWNER_DATA)
-    user_headers, _ = await register_and_login(client, USER_DATA)
-    admin_headers, admin_id = await register_and_login(client, ADMIN_DATA)
+    owner_headers, _ = await register_and_login(client, db_session, OWNER_DATA)
+    user_headers, _ = await register_and_login(client, db_session, USER_DATA)
+    admin_headers, admin_id = await register_and_login(client, db_session, ADMIN_DATA)
 
     admin_user = await db_session.get(User, UUID(admin_id))
     admin_user.role = UserRole.ADMIN
@@ -365,8 +365,8 @@ async def test_update_and_delete_comment_permissions_and_counts(
 
 @pytest.mark.asyncio
 async def test_like_and_unlike_comment(client: AsyncClient, db_session: AsyncSession):
-    owner_headers, _ = await register_and_login(client, OWNER_DATA)
-    user_headers, _ = await register_and_login(client, USER_DATA)
+    owner_headers, _ = await register_and_login(client, db_session, OWNER_DATA)
+    user_headers, _ = await register_and_login(client, db_session, USER_DATA)
 
     video_id = await create_video_id(client, owner_headers)
     video = await publish_video(db_session, video_id)

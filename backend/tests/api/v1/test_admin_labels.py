@@ -32,8 +32,8 @@ async def set_user_role(db_session: AsyncSession, user_id: str, role: UserRole) 
 async def test_admin_labels_auth_and_permissions(
     client: AsyncClient, db_session: AsyncSession
 ):
-    user_headers, _ = await register_and_login(client, USER_DATA)
-    mod_headers, mod_id = await register_and_login(client, MOD_DATA)
+    user_headers, _ = await register_and_login(client, db_session, USER_DATA)
+    mod_headers, mod_id = await register_and_login(client, db_session, MOD_DATA)
     await set_user_role(db_session, mod_id, UserRole.MODERATOR)
 
     payload = {"name": "Music", "slug": "music", "description": "Music videos"}
@@ -67,7 +67,7 @@ async def test_admin_labels_auth_and_permissions(
 
 @pytest.mark.asyncio
 async def test_create_admin_label(client: AsyncClient, db_session: AsyncSession):
-    admin_headers, admin_id = await register_and_login(client, ADMIN_DATA)
+    admin_headers, admin_id = await register_and_login(client, db_session, ADMIN_DATA)
     await set_user_role(db_session, admin_id, UserRole.ADMIN)
 
     # Tạo nhãn thành công (có strip whitespace) -> 201
@@ -128,7 +128,7 @@ async def test_create_admin_label(client: AsyncClient, db_session: AsyncSession)
 
 @pytest.mark.asyncio
 async def test_update_admin_label(client: AsyncClient, db_session: AsyncSession):
-    admin_headers, admin_id = await register_and_login(client, ADMIN_DATA)
+    admin_headers, admin_id = await register_and_login(client, db_session, ADMIN_DATA)
     await set_user_role(db_session, admin_id, UserRole.ADMIN)
 
     label_1 = (
@@ -215,7 +215,7 @@ async def test_update_admin_label(client: AsyncClient, db_session: AsyncSession)
 async def test_delete_admin_label_and_cascade_video_labels(
     client: AsyncClient, db_session: AsyncSession
 ):
-    admin_headers, admin_id = await register_and_login(client, ADMIN_DATA)
+    admin_headers, admin_id = await register_and_login(client, db_session, ADMIN_DATA)
     await set_user_role(db_session, admin_id, UserRole.ADMIN)
 
     label_id = UUID(

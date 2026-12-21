@@ -5,22 +5,32 @@ import pytest
 from helpers import (
     AUTH_PREFIX,
     confirm_email_verification,
+    get_latest_otp_from_outbox,
     login_user,
     make_user_data,
     register_and_verify,
     register_user,
 )
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.constants import EMAIL_OTP_MAX_ATTEMPTS, EMAIL_OTP_RESEND_COOLDOWN_SECONDS
+from app.core.constants import (
+    EMAIL_OTP_MAX_ATTEMPTS,
+    EMAIL_OTP_RESEND_COOLDOWN_SECONDS,
+    EMAIL_VERIFICATION_OTP_TASK,
+)
+from app.core.enums import OutboxEventStatus
 from app.models.email_verification_otp import EmailVerificationOTP
+from app.models.outbox_event import OutboxEvent
 
 USER_DATA = make_user_data()
 
 
 @pytest.mark.asyncio
-async def test_register_and_email_verification_flow(client: AsyncClient, fake_email):
+async def test_register_and_email_verification_flow(
+    client: AsyncClient, db_session: AsyncSession
+):
     res = await register_user(client, USER_DATA)
     assert res.status_code == 201
     body = res.json()
@@ -28,6 +38,13 @@ async def test_register_and_email_verification_flow(client: AsyncClient, fake_em
     assert body["username"] == USER_DATA["username"]
     assert body["is_email_verified"] is False
     assert "password_hash" not in body
+
+    # Kiểm tra đã ghi OutboxEvent ở trạng thái PENDING
+    events = (await db_session.execute(select(OutboxEvent))).scalars().all()
+    assert len(events) == 1
+    assert events[0].task_name == EMAIL_VERIFICATION_OTP_TASK
+    assert events[0].status == OutboxEventStatus.PENDING
+    assert events[0].payload["recipient"] == USER_DATA["email"]
 
     # Chưa xác thực email -> đăng nhập bị 403
     res_unverified = await login_user(
@@ -41,7 +58,7 @@ async def test_register_and_email_verification_flow(client: AsyncClient, fake_em
     ).status_code == 422
 
     # OTP sai giá trị -> 400
-    otp = fake_email.get_latest_otp(USER_DATA["email"])
+    otp = await get_latest_otp_from_outbox(db_session, USER_DATA["email"])
     wrong_otp = "000000" if otp != "000000" else "111111"
     assert (
         await confirm_email_verification(client, USER_DATA["email"], wrong_otp)
@@ -63,15 +80,8 @@ async def test_register_and_email_verification_flow(client: AsyncClient, fake_em
 
 
 @pytest.mark.asyncio
-async def test_register_email_delivery_failed(client: AsyncClient, fake_email):
-    fake_email.fail_send = True
-    res = await register_user(client, USER_DATA)
-    assert res.status_code == 502
-
-
-@pytest.mark.asyncio
 async def test_email_verification_resend_cooldown_and_invalid(
-    client: AsyncClient, db_session: AsyncSession, fake_email
+    client: AsyncClient, db_session: AsyncSession
 ):
     reg_res = await register_user(client, USER_DATA)
     assert reg_res.status_code == 201
@@ -85,7 +95,7 @@ async def test_email_verification_resend_cooldown_and_invalid(
     assert res_cooldown.status_code == 429
     assert "retry-after" in res_cooldown.headers
 
-    # Lùi sent_at quá thời gian cooldown -> gửi lại thành công 200
+    # Lùi sent_at quá thời gian cooldown -> gửi lại thành công 200 & tạo thêm OutboxEvent
     otp_record = await db_session.get(EmailVerificationOTP, user_id)
     otp_record.sent_at = datetime.now(timezone.utc) - timedelta(
         seconds=EMAIL_OTP_RESEND_COOLDOWN_SECONDS + 5
@@ -97,7 +107,8 @@ async def test_email_verification_resend_cooldown_and_invalid(
         json={"email": USER_DATA["email"]},
     )
     assert res_resend.status_code == 200
-    assert len(fake_email.sent_otps[USER_DATA["email"]]) == 2
+    events = (await db_session.execute(select(OutboxEvent))).scalars().all()
+    assert len(events) == 2
 
     # Email không tồn tại -> 400
     assert (
@@ -108,7 +119,7 @@ async def test_email_verification_resend_cooldown_and_invalid(
     ).status_code == 400
 
     # Xác thực bằng OTP mới -> 200, sau đó yêu cầu gửi lại -> 400
-    new_otp = fake_email.get_latest_otp(USER_DATA["email"])
+    new_otp = await get_latest_otp_from_outbox(db_session, USER_DATA["email"])
     assert (
         await confirm_email_verification(client, USER_DATA["email"], new_otp)
     ).status_code == 200
@@ -122,11 +133,11 @@ async def test_email_verification_resend_cooldown_and_invalid(
 
 @pytest.mark.asyncio
 async def test_email_verification_otp_expired_and_max_attempts(
-    client: AsyncClient, db_session: AsyncSession, fake_email
+    client: AsyncClient, db_session: AsyncSession
 ):
     reg_res = await register_user(client, USER_DATA)
     user_id = UUID(reg_res.json()["id"])
-    otp = fake_email.get_latest_otp(USER_DATA["email"])
+    otp = await get_latest_otp_from_outbox(db_session, USER_DATA["email"])
     wrong_otp = "000000" if otp != "000000" else "111111"
 
     # Nhập sai quá số lần cho phép -> lần cuối trả 429
@@ -179,8 +190,8 @@ async def test_register_duplicate(
 
 
 @pytest.mark.asyncio
-async def test_login_success_and_fail(client: AsyncClient):
-    await register_and_verify(client, USER_DATA)
+async def test_login_success_and_fail(client: AsyncClient, db_session: AsyncSession):
+    await register_and_verify(client, db_session, USER_DATA)
 
     # Thành công bằng username
     res = await login_user(client, USER_DATA["username"], USER_DATA["password"])
@@ -194,8 +205,10 @@ async def test_login_success_and_fail(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_logout_revokes_access_token(client: AsyncClient):
-    await register_and_verify(client, USER_DATA)
+async def test_logout_revokes_access_token(
+    client: AsyncClient, db_session: AsyncSession
+):
+    await register_and_verify(client, db_session, USER_DATA)
     tokens = (
         await login_user(client, USER_DATA["username"], USER_DATA["password"])
     ).json()
@@ -210,8 +223,10 @@ async def test_logout_revokes_access_token(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_refresh_rotation_and_reuse_detection(client: AsyncClient):
-    await register_and_verify(client, USER_DATA)
+async def test_refresh_rotation_and_reuse_detection(
+    client: AsyncClient, db_session: AsyncSession
+):
+    await register_and_verify(client, db_session, USER_DATA)
     tokens = (
         await login_user(client, USER_DATA["username"], USER_DATA["password"])
     ).json()
@@ -239,8 +254,10 @@ async def test_refresh_rotation_and_reuse_detection(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_change_password_invalidates_old_tokens(client: AsyncClient):
-    await register_and_verify(client, USER_DATA)
+async def test_change_password_invalidates_old_tokens(
+    client: AsyncClient, db_session: AsyncSession
+):
+    await register_and_verify(client, db_session, USER_DATA)
     tokens = (
         await login_user(client, USER_DATA["username"], USER_DATA["password"])
     ).json()

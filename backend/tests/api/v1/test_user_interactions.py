@@ -31,9 +31,9 @@ CHARLIE_DATA = make_user_data("charlieuser", "charlie@example.com", "Charlie Le"
 async def test_follow_unfollow_and_lists_pagination(
     client: AsyncClient, db_session: AsyncSession
 ):
-    alice_headers, alice_id = await register_and_login(client, ALICE_DATA)
-    _, bob_id = await register_and_login(client, BOB_DATA)
-    _, charlie_id = await register_and_login(client, CHARLIE_DATA)
+    alice_headers, alice_id = await register_and_login(client, db_session, ALICE_DATA)
+    _, bob_id = await register_and_login(client, db_session, BOB_DATA)
+    _, charlie_id = await register_and_login(client, db_session, CHARLIE_DATA)
 
     # Chưa đăng nhập -> 401
     assert (await client.put(f"{USER_PREFIX}/{bob_id}/follow")).status_code == 401
@@ -126,8 +126,8 @@ async def test_my_liked_videos_and_bookmarks_pagination(
     assert (await client.get(f"{USER_PREFIX}/me/liked-videos")).status_code == 401
     assert (await client.get(f"{USER_PREFIX}/me/bookmarks")).status_code == 401
 
-    owner_headers, _ = await register_and_login(client, ALICE_DATA)
-    viewer_headers, _ = await register_and_login(client, BOB_DATA)
+    owner_headers, _ = await register_and_login(client, db_session, ALICE_DATA)
+    viewer_headers, _ = await register_and_login(client, db_session, BOB_DATA)
 
     vid_1 = await create_video_id(client, owner_headers, caption="Video 1")
     vid_2 = await create_video_id(client, owner_headers, caption="Video 2")
@@ -204,8 +204,8 @@ async def test_my_reports_and_appeals_pagination(
     assert (await client.get(f"{USER_PREFIX}/me/reports")).status_code == 401
     assert (await client.get(f"{USER_PREFIX}/me/appeals")).status_code == 401
 
-    owner_headers, _ = await register_and_login(client, ALICE_DATA)
-    reporter_headers, _ = await register_and_login(client, BOB_DATA)
+    owner_headers, _ = await register_and_login(client, db_session, ALICE_DATA)
+    reporter_headers, _ = await register_and_login(client, db_session, BOB_DATA)
 
     pub_1 = await create_video_id(client, owner_headers, caption="Pub 1")
     pub_2 = await create_video_id(client, owner_headers, caption="Pub 2")

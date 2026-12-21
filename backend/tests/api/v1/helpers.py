@@ -1,10 +1,12 @@
 from uuid import UUID
 
 from httpx import AsyncClient, Response
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import get_email_service
+from app.core.constants import EMAIL_VERIFICATION_OTP_TASK
 from app.core.enums import VideoVisibility
-from app.main import app
+from app.models.outbox_event import OutboxEvent
 
 AUTH_PREFIX = "/api/v1/auth"
 USER_PREFIX = "/api/v1/users"
@@ -16,6 +18,7 @@ MOD_VIDEO_PREFIX = "/api/v1/mod/videos"
 MOD_COMMENT_PREFIX = "/api/v1/mod/comments"
 MOD_REPORT_PREFIX = "/api/v1/mod/reports"
 MOD_APPEAL_PREFIX = "/api/v1/mod/appeals"
+
 
 DEFAULT_PASSWORD = "Password123!"
 
@@ -60,12 +63,31 @@ async def confirm_email_verification(
     )
 
 
-async def register_and_verify(client: AsyncClient, data: dict) -> Response:
+async def get_latest_otp_from_outbox(db_session: AsyncSession, email: str) -> str:
+    events = (
+        (
+            await db_session.execute(
+                select(OutboxEvent)
+                .where(OutboxEvent.task_name == EMAIL_VERIFICATION_OTP_TASK)
+                .order_by(OutboxEvent.created_at.desc(), OutboxEvent.id.desc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for event in events:
+        if event.payload and event.payload.get("recipient") == email:
+            return str(event.payload["otp"])
+    raise AssertionError(f"No OTP outbox event found for {email}")
+
+
+async def register_and_verify(
+    client: AsyncClient, db_session: AsyncSession, data: dict
+) -> Response:
     reg_res = await register_user(client, data)
     assert reg_res.status_code == 201
 
-    email_service = app.dependency_overrides[get_email_service]()
-    otp = email_service.get_latest_otp(data["email"])
+    otp = await get_latest_otp_from_outbox(db_session, data["email"])
     verify_res = await confirm_email_verification(client, data["email"], otp)
     assert verify_res.status_code == 200
     return reg_res
@@ -81,10 +103,12 @@ async def login_user(
 
 
 async def register_and_login(
-    client: AsyncClient, user_data: dict | None = None
+    client: AsyncClient,
+    db_session: AsyncSession,
+    user_data: dict | None = None,
 ) -> tuple[dict[str, str], str]:
     data = user_data or make_user_data()
-    reg_res = await register_and_verify(client, data)
+    reg_res = await register_and_verify(client, db_session, data)
     user_id = reg_res.json()["id"]
 
     login_res = await login_user(client, data["username"], data["password"])

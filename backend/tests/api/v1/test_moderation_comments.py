@@ -51,9 +51,9 @@ async def publish_video(db_session: AsyncSession, video_id: UUID) -> Video:
 
 @pytest.mark.asyncio
 async def test_create_comment_report(client: AsyncClient, db_session: AsyncSession):
-    owner_headers, _ = await register_and_login(client, OWNER_DATA)
-    author_headers, _ = await register_and_login(client, AUTHOR_DATA)
-    reporter_headers, _ = await register_and_login(client, REPORTER_DATA)
+    owner_headers, _ = await register_and_login(client, db_session, OWNER_DATA)
+    author_headers, _ = await register_and_login(client, db_session, AUTHOR_DATA)
+    reporter_headers, _ = await register_and_login(client, db_session, REPORTER_DATA)
 
     video_id = await create_video_id(client, owner_headers)
     video = await publish_video(db_session, video_id)
@@ -148,9 +148,11 @@ async def test_create_comment_report(client: AsyncClient, db_session: AsyncSessi
 async def test_moderation_comments_auth_and_permissions(
     client: AsyncClient, db_session: AsyncSession
 ):
-    user_headers, _ = await register_and_login(client, OWNER_DATA)
-    admin_headers, admin_id = await register_and_login(client, ADMIN_DATA)
-    super_headers, super_id = await register_and_login(client, SUPER_ADMIN_DATA)
+    user_headers, _ = await register_and_login(client, db_session, OWNER_DATA)
+    admin_headers, admin_id = await register_and_login(client, db_session, ADMIN_DATA)
+    super_headers, super_id = await register_and_login(
+        client, db_session, SUPER_ADMIN_DATA
+    )
     await set_user_role(db_session, admin_id, UserRole.ADMIN)
     await set_user_role(db_session, super_id, UserRole.SUPER_ADMIN)
 
@@ -182,10 +184,12 @@ async def test_moderation_comments_auth_and_permissions(
 async def test_list_moderation_comments_search_filter_and_pagination(
     client: AsyncClient, db_session: AsyncSession
 ):
-    owner_headers, owner_id = await register_and_login(client, OWNER_DATA)
-    author_headers, author_id = await register_and_login(client, AUTHOR_DATA)
-    reporter_headers, _ = await register_and_login(client, REPORTER_DATA)
-    mod_headers, mod_id = await register_and_login(client, MOD_DATA)
+    owner_headers, owner_id = await register_and_login(client, db_session, OWNER_DATA)
+    author_headers, author_id = await register_and_login(
+        client, db_session, AUTHOR_DATA
+    )
+    reporter_headers, _ = await register_and_login(client, db_session, REPORTER_DATA)
+    mod_headers, mod_id = await register_and_login(client, db_session, MOD_DATA)
     await set_user_role(db_session, mod_id, UserRole.MODERATOR)
 
     vid_1 = await create_video_id(client, owner_headers, caption="Video 1")
@@ -291,10 +295,10 @@ async def test_list_moderation_comments_search_filter_and_pagination(
 async def test_delete_moderation_comment_cascade_and_resolve_reports(
     client: AsyncClient, db_session: AsyncSession
 ):
-    owner_headers, _ = await register_and_login(client, OWNER_DATA)
-    author_headers, _ = await register_and_login(client, AUTHOR_DATA)
-    reporter_headers, _ = await register_and_login(client, REPORTER_DATA)
-    mod_headers, mod_id = await register_and_login(client, MOD_DATA)
+    owner_headers, _ = await register_and_login(client, db_session, OWNER_DATA)
+    author_headers, _ = await register_and_login(client, db_session, AUTHOR_DATA)
+    reporter_headers, _ = await register_and_login(client, db_session, REPORTER_DATA)
+    mod_headers, mod_id = await register_and_login(client, db_session, MOD_DATA)
     await set_user_role(db_session, mod_id, UserRole.MODERATOR)
 
     video_id = await create_video_id(client, owner_headers)

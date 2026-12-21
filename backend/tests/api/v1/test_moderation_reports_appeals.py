@@ -56,10 +56,12 @@ async def set_video_status(
 async def test_moderation_reports_and_appeals_auth_and_permissions(
     client: AsyncClient, db_session: AsyncSession
 ):
-    owner_headers, _ = await register_and_login(client, OWNER_DATA)
-    reporter_headers, _ = await register_and_login(client, REPORTER_1_DATA)
-    admin_headers, admin_id = await register_and_login(client, ADMIN_DATA)
-    super_headers, super_id = await register_and_login(client, SUPER_ADMIN_DATA)
+    owner_headers, _ = await register_and_login(client, db_session, OWNER_DATA)
+    reporter_headers, _ = await register_and_login(client, db_session, REPORTER_1_DATA)
+    admin_headers, admin_id = await register_and_login(client, db_session, ADMIN_DATA)
+    super_headers, super_id = await register_and_login(
+        client, db_session, SUPER_ADMIN_DATA
+    )
     await set_user_role(db_session, admin_id, UserRole.ADMIN)
     await set_user_role(db_session, super_id, UserRole.SUPER_ADMIN)
 
@@ -158,10 +160,12 @@ async def test_moderation_reports_and_appeals_auth_and_permissions(
 async def test_moderation_reports_list_detail_and_update(
     client: AsyncClient, db_session: AsyncSession
 ):
-    owner_headers, owner_id = await register_and_login(client, OWNER_DATA)
-    rep_1_headers, rep_1_id = await register_and_login(client, REPORTER_1_DATA)
-    rep_2_headers, _ = await register_and_login(client, REPORTER_2_DATA)
-    mod_headers, mod_id = await register_and_login(client, MOD_1_DATA)
+    owner_headers, owner_id = await register_and_login(client, db_session, OWNER_DATA)
+    rep_1_headers, rep_1_id = await register_and_login(
+        client, db_session, REPORTER_1_DATA
+    )
+    rep_2_headers, _ = await register_and_login(client, db_session, REPORTER_2_DATA)
+    mod_headers, mod_id = await register_and_login(client, db_session, MOD_1_DATA)
     await set_user_role(db_session, mod_id, UserRole.MODERATOR)
 
     vid_1 = await create_video_id(client, owner_headers, caption="Video 1")
@@ -298,9 +302,9 @@ async def test_moderation_reports_list_detail_and_update(
 async def test_moderation_appeals_list_detail_and_decision(
     client: AsyncClient, db_session: AsyncSession
 ):
-    owner_headers, owner_id = await register_and_login(client, OWNER_DATA)
-    mod_1_headers, mod_1_id = await register_and_login(client, MOD_1_DATA)
-    mod_2_headers, mod_2_id = await register_and_login(client, MOD_2_DATA)
+    owner_headers, owner_id = await register_and_login(client, db_session, OWNER_DATA)
+    mod_1_headers, mod_1_id = await register_and_login(client, db_session, MOD_1_DATA)
+    mod_2_headers, mod_2_id = await register_and_login(client, db_session, MOD_2_DATA)
     await set_user_role(db_session, mod_1_id, UserRole.MODERATOR)
     await set_user_role(db_session, mod_2_id, UserRole.MODERATOR)
 

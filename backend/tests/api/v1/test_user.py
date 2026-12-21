@@ -24,9 +24,9 @@ USER_3_DATA = make_user_data("charlieuser", "charlie@example.com", "Charlie Le")
 async def test_list_users_search_and_pagination(
     client: AsyncClient, db_session: AsyncSession
 ):
-    _, alice_id = await register_and_login(client, USER_1_DATA)
-    _, bob_id = await register_and_login(client, USER_2_DATA)
-    _, charlie_id = await register_and_login(client, USER_3_DATA)
+    _, alice_id = await register_and_login(client, db_session, USER_1_DATA)
+    _, bob_id = await register_and_login(client, db_session, USER_2_DATA)
+    _, charlie_id = await register_and_login(client, db_session, USER_3_DATA)
 
     # Ẩn Charlie bằng is_active=False để kiểm tra lọc user active
     charlie = await db_session.get(User, UUID(charlie_id))
@@ -68,13 +68,13 @@ async def test_list_users_search_and_pagination(
 
 
 @pytest.mark.asyncio
-async def test_get_me_auth(client: AsyncClient):
+async def test_get_me_auth(client: AsyncClient, db_session: AsyncSession):
     # Chưa đăng nhập -> 401
     res_unauth = await client.get(f"{USER_PREFIX}/me")
     assert res_unauth.status_code == 401
 
     # Đã đăng nhập -> 200, có đầy đủ thông tin tài khoản (kể cả email)
-    headers, user_id = await register_and_login(client, USER_1_DATA)
+    headers, user_id = await register_and_login(client, db_session, USER_1_DATA)
     res_me = await client.get(f"{USER_PREFIX}/me", headers=headers)
     assert res_me.status_code == 200
     body = res_me.json()
@@ -85,14 +85,16 @@ async def test_get_me_auth(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_update_me_flow_and_validation(client: AsyncClient):
+async def test_update_me_flow_and_validation(
+    client: AsyncClient, db_session: AsyncSession
+):
     # Chưa đăng nhập -> 401
     assert (
         await client.patch(f"{USER_PREFIX}/me", json={"bio": "Hello"})
     ).status_code == 401
 
-    alice_headers, _ = await register_and_login(client, USER_1_DATA)
-    await register_and_login(client, USER_2_DATA)
+    alice_headers, _ = await register_and_login(client, db_session, USER_1_DATA)
+    await register_and_login(client, db_session, USER_2_DATA)
 
     # Payload rỗng -> 200, giữ nguyên dữ liệu
     res_empty = await client.patch(f"{USER_PREFIX}/me", json={}, headers=alice_headers)
@@ -160,8 +162,8 @@ async def test_update_me_flow_and_validation(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_get_user_by_id(client: AsyncClient, db_session: AsyncSession):
-    _, alice_id = await register_and_login(client, USER_1_DATA)
-    _, bob_id = await register_and_login(client, USER_2_DATA)
+    _, alice_id = await register_and_login(client, db_session, USER_1_DATA)
+    _, bob_id = await register_and_login(client, db_session, USER_2_DATA)
 
     # User active -> 200, không lộ email
     res_ok = await client.get(f"{USER_PREFIX}/{alice_id}")
@@ -185,8 +187,8 @@ async def test_get_user_by_id(client: AsyncClient, db_session: AsyncSession):
 async def test_get_user_videos_search_filter_and_pagination(
     client: AsyncClient, db_session: AsyncSession
 ):
-    owner_headers, owner_id = await register_and_login(client, USER_1_DATA)
-    other_headers, _ = await register_and_login(client, USER_2_DATA)
+    owner_headers, owner_id = await register_and_login(client, db_session, USER_1_DATA)
+    other_headers, _ = await register_and_login(client, db_session, USER_2_DATA)
 
     pub_id = await create_video_id(
         client,

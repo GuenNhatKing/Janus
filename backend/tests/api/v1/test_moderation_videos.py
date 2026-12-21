@@ -47,9 +47,11 @@ async def set_video_status(
 async def test_moderation_videos_auth_and_permissions(
     client: AsyncClient, db_session: AsyncSession
 ):
-    user_headers, _ = await register_and_login(client, OWNER_DATA)
-    admin_headers, admin_id = await register_and_login(client, ADMIN_DATA)
-    super_headers, super_id = await register_and_login(client, SUPER_ADMIN_DATA)
+    user_headers, _ = await register_and_login(client, db_session, OWNER_DATA)
+    admin_headers, admin_id = await register_and_login(client, db_session, ADMIN_DATA)
+    super_headers, super_id = await register_and_login(
+        client, db_session, SUPER_ADMIN_DATA
+    )
     await set_user_role(db_session, admin_id, UserRole.ADMIN)
     await set_user_role(db_session, super_id, UserRole.SUPER_ADMIN)
 
@@ -133,8 +135,8 @@ async def test_moderation_videos_auth_and_permissions(
 async def test_list_and_get_moderation_videos(
     client: AsyncClient, db_session: AsyncSession
 ):
-    owner_headers, owner_id = await register_and_login(client, OWNER_DATA)
-    mod_headers, mod_id = await register_and_login(client, MOD_1_DATA)
+    owner_headers, owner_id = await register_and_login(client, db_session, OWNER_DATA)
+    mod_headers, mod_id = await register_and_login(client, db_session, MOD_1_DATA)
     await set_user_role(db_session, mod_id, UserRole.MODERATOR)
 
     vid_pub = await create_video_id(
@@ -244,9 +246,9 @@ async def test_list_and_get_moderation_videos(
 async def test_claim_and_release_moderation_video(
     client: AsyncClient, db_session: AsyncSession
 ):
-    owner_headers, _ = await register_and_login(client, OWNER_DATA)
-    mod_1_headers, mod_1_id = await register_and_login(client, MOD_1_DATA)
-    mod_2_headers, mod_2_id = await register_and_login(client, MOD_2_DATA)
+    owner_headers, _ = await register_and_login(client, db_session, OWNER_DATA)
+    mod_1_headers, mod_1_id = await register_and_login(client, db_session, MOD_1_DATA)
+    mod_2_headers, mod_2_id = await register_and_login(client, db_session, MOD_2_DATA)
     await set_user_role(db_session, mod_1_id, UserRole.MODERATOR)
     await set_user_role(db_session, mod_2_id, UserRole.MODERATOR)
 
@@ -325,9 +327,9 @@ async def test_claim_and_release_moderation_video(
 async def test_create_moderation_review_and_history(
     client: AsyncClient, db_session: AsyncSession
 ):
-    owner_headers, _ = await register_and_login(client, OWNER_DATA)
-    mod_1_headers, mod_1_id = await register_and_login(client, MOD_1_DATA)
-    mod_2_headers, mod_2_id = await register_and_login(client, MOD_2_DATA)
+    owner_headers, _ = await register_and_login(client, db_session, OWNER_DATA)
+    mod_1_headers, mod_1_id = await register_and_login(client, db_session, MOD_1_DATA)
+    mod_2_headers, mod_2_id = await register_and_login(client, db_session, MOD_2_DATA)
     await set_user_role(db_session, mod_1_id, UserRole.MODERATOR)
     await set_user_role(db_session, mod_2_id, UserRole.MODERATOR)
 

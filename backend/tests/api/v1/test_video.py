@@ -26,7 +26,7 @@ OTHER_USER_DATA = make_user_data("otheruser", "other@example.com", "Other User")
 async def test_create_video_success_and_rollback(
     client: AsyncClient, db_session: AsyncSession, fake_storage
 ):
-    headers, _ = await register_and_login(client, OWNER_DATA)
+    headers, _ = await register_and_login(client, db_session, OWNER_DATA)
 
     # Thành công -> 201, tạo Video và VideoJob(UPLOADING, PENDING)
     res = await create_video(client, headers)
@@ -72,8 +72,10 @@ async def test_create_video_success_and_rollback(
         {"size_bytes": -10},
     ],
 )
-async def test_create_video_validation_error(client: AsyncClient, bad_override: dict):
-    headers, _ = await register_and_login(client, OWNER_DATA)
+async def test_create_video_validation_error(
+    client: AsyncClient, bad_override: dict, db_session: AsyncSession
+):
+    headers, _ = await register_and_login(client, db_session, OWNER_DATA)
     res = await create_video(client, headers, make_video_payload(**bad_override))
     assert res.status_code == 422
 
@@ -82,8 +84,8 @@ async def test_create_video_validation_error(client: AsyncClient, bad_override: 
 async def test_complete_upload_flow_and_idempotency(
     client: AsyncClient, db_session: AsyncSession, fake_storage
 ):
-    owner_headers, _ = await register_and_login(client, OWNER_DATA)
-    other_headers, _ = await register_and_login(client, OTHER_USER_DATA)
+    owner_headers, _ = await register_and_login(client, db_session, OWNER_DATA)
+    other_headers, _ = await register_and_login(client, db_session, OTHER_USER_DATA)
 
     created = (await create_video(client, owner_headers)).json()
     video_id = created["video_id"]
@@ -132,9 +134,11 @@ async def test_complete_upload_flow_and_idempotency(
 
 
 @pytest.mark.asyncio
-async def test_thumbnail_upload_url_and_update_video(client: AsyncClient, fake_storage):
-    owner_headers, _ = await register_and_login(client, OWNER_DATA)
-    other_headers, _ = await register_and_login(client, OTHER_USER_DATA)
+async def test_thumbnail_upload_url_and_update_video(
+    client: AsyncClient, fake_storage, db_session: AsyncSession
+):
+    owner_headers, _ = await register_and_login(client, db_session, OWNER_DATA)
+    other_headers, _ = await register_and_login(client, db_session, OTHER_USER_DATA)
 
     video_id = await create_video_id(client, owner_headers)
 
@@ -198,8 +202,8 @@ async def test_thumbnail_upload_url_and_update_video(client: AsyncClient, fake_s
 async def test_list_and_get_videos_visibility(
     client: AsyncClient, db_session: AsyncSession
 ):
-    owner_headers, owner_id = await register_and_login(client, OWNER_DATA)
-    other_headers, _ = await register_and_login(client, OTHER_USER_DATA)
+    owner_headers, owner_id = await register_and_login(client, db_session, OWNER_DATA)
+    other_headers, _ = await register_and_login(client, db_session, OTHER_USER_DATA)
 
     pub_id = await create_video_id(client, owner_headers, caption="Public Published")
     priv_id = await create_video_id(
@@ -262,7 +266,7 @@ async def test_list_and_get_videos_visibility(
 async def test_delete_video_storage_failure_and_success(
     client: AsyncClient, db_session: AsyncSession, fake_storage
 ):
-    owner_headers, _ = await register_and_login(client, OWNER_DATA)
+    owner_headers, _ = await register_and_login(client, db_session, OWNER_DATA)
     created = (await create_video(client, owner_headers)).json()
     video_id = created["video_id"]
     raw_key = created["storage_path"]
