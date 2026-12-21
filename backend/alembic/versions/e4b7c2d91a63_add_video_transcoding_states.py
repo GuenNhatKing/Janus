@@ -1,7 +1,7 @@
 """add video transcoding workflow
 
 Revision ID: e4b7c2d91a63
-Revises: d8e3c6a91f42
+Revises: d8e3c6a91f42, f3fc626176c8
 Create Date: 2026-12-21 19:00:00.000000
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "e4b7c2d91a63"
-down_revision: str | Sequence[str] | None = "d8e3c6a91f42"
+down_revision: str | Sequence[str] | None = ("d8e3c6a91f42", "f3fc626176c8")
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
