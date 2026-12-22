@@ -1,21 +1,25 @@
 from decimal import Decimal, ROUND_HALF_UP
 
+from app.ai.nsfw.constants import (
+    MAX_SCORE,
+    MERGE_GAP_MS,
+    MIN_SCORE,
+    SCORE_PRECISION,
+)
 from app.ai.nsfw.schemas import NSFWModerationEvidenceResult
-
-_SCORE_QUANT = Decimal("0.0001")
 
 
 def to_score_decimal(score: float) -> Decimal:
-    clamped = min(max(score, 0.0), 1.0)
-    return Decimal(str(clamped)).quantize(
-        _SCORE_QUANT,
+    clamped_score = min(max(score, MIN_SCORE), MAX_SCORE)
+    return Decimal(str(clamped_score)).quantize(
+        Decimal(SCORE_PRECISION),
         rounding=ROUND_HALF_UP,
     )
 
 
 def merge_evidences(
     flagged_points: list[tuple[int, float]],
-    merge_gap_ms: int,
+    merge_gap_ms: int = MERGE_GAP_MS,
 ) -> tuple[NSFWModerationEvidenceResult, ...]:
     if not flagged_points:
         return ()

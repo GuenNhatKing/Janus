@@ -14,34 +14,32 @@ from app.ai.nsfw.constants import (
     MODEL_VERSION,
     NSFW_JOB_TIMEOUT,
     NSFW_MAX_JOB_TRIES,
+    NSFW_MODERATOR_CONTEXT_KEY,
     NSFW_QUEUE_NAME,
+    NSFW_SOURCE_FILENAME,
+    NSFW_TEMP_DIR,
 )
 from app.ai.nsfw.main import NSFWVideoModerator
-from app.ai.nsfw.services import AIModerationService
 from app.core.config import settings
 from app.core.db_session import AsyncSessionLocal
-from app.core.enums import JobStatus, OutboxEventStatus, VideoStatus
+from app.core.enums import JobName, JobStatus, OutboxEventStatus, VideoStatus
+from app.core.exceptions import VideoProcessingError
+from app.core.messages import AIModerationMessage
 from app.repositories.outbox_event import OutboxEventRepository
 from app.repositories.video import VideoRepository
 from app.repositories.video_job import VideoJobRepository
+from app.services.ai_moderation_services import AIModerationService
 from app.services.storage_services import StorageService
 
 logger = logging.getLogger(__name__)
-_moderator: NSFWVideoModerator | None = None
-
-
-def _get_moderator() -> NSFWVideoModerator:
-    global _moderator
-    if _moderator is None:
-        _moderator = NSFWVideoModerator(
-            checkpoint_path=CHECKPOINT_PATH,
-            model_version=MODEL_VERSION,
-        )
-    return _moderator
 
 
 async def startup(ctx: dict[str, Any]) -> None:
-    ctx["moderator"] = await asyncio.to_thread(_get_moderator)
+    ctx[NSFW_MODERATOR_CONTEXT_KEY] = await asyncio.to_thread(
+        NSFWVideoModerator,
+        checkpoint_path=CHECKPOINT_PATH,
+        model_version=MODEL_VERSION,
+    )
 
 
 async def process_nsfw_moderation(
@@ -51,83 +49,65 @@ async def process_nsfw_moderation(
     outbox_event_id: str,
 ) -> None:
     video_uuid = UUID(video_id)
-    job_uuid = UUID(video_job_id)
-    event_uuid = UUID(outbox_event_id)
+    video_job_uuid = UUID(video_job_id)
+    outbox_event_uuid = UUID(outbox_event_id)
     job_try = int(ctx["job_try"])
-    work_dir = Path("/tmp/janus-nsfw") / str(video_uuid)
-    source_path = work_dir / "source.mp4"
+    work_dir = NSFW_TEMP_DIR / str(video_uuid)
+    video_path = work_dir / NSFW_SOURCE_FILENAME
 
     try:
         async with AsyncSessionLocal() as db:
-            video = await VideoRepository(db).get_by_id_for_update(video_uuid)
-            job = await VideoJobRepository(db).get_by_id_for_update(job_uuid)
-            event = await OutboxEventRepository(db).get_by_id_for_update(event_uuid)
+            video = await VideoRepository(db).get_by_id(video_uuid)
+            job = await VideoJobRepository(db).get_by_id(video_job_uuid)
+            event = await OutboxEventRepository(db).get_by_id(outbox_event_uuid)
+
+            if event is not None and event.status in {
+                OutboxEventStatus.COMPLETED,
+                OutboxEventStatus.FAILED,
+                OutboxEventStatus.EXPIRED,
+            }:
+                return
             if (
                 video is None
                 or job is None
                 or event is None
                 or video.deleted_at is not None
                 or video.status != VideoStatus.AI_MODERATING
+                or job.video_id != video_uuid
+                or job.job_name != JobName.NSFW_MODERATING
                 or job.status == JobStatus.SUCCEEDED
-                or event.status in {
-                    OutboxEventStatus.FAILED,
-                    OutboxEventStatus.EXPIRED,
-                    OutboxEventStatus.COMPLETED,
-                }
             ):
-                return
-            storage_path = video.storage_path
-            event.status = OutboxEventStatus.ENQUEUED
-            event.payload = None
-            await db.commit()
+                raise VideoProcessingError(
+                    AIModerationMessage.MODERATION_JOB_INVALID.value
+                )
 
-        await asyncio.to_thread(shutil.rmtree, work_dir, True)
-        work_dir.mkdir(parents=True, exist_ok=True)
-        await StorageService().download_file(storage_path, source_path)
+            storage_path = video.storage_path
+
+        await asyncio.to_thread(work_dir.mkdir, parents=True, exist_ok=True)
+        await StorageService().download_file(storage_path, video_path)
 
         async with AsyncSessionLocal() as db:
-            await AIModerationService(db, ctx["moderator"]).process(
+            service = AIModerationService(db)
+            await service.process_nsfw_moderation(
                 video_uuid,
-                str(source_path),
-                job_uuid,
+                video_job_uuid,
+                outbox_event_uuid,
+                str(video_path),
+                ctx[NSFW_MODERATOR_CONTEXT_KEY],
             )
-            event = await OutboxEventRepository(db).get_by_id_for_update(event_uuid)
-            if event is not None:
-                event.status = OutboxEventStatus.COMPLETED
-                event.payload = None
-            await db.commit()
     except Exception as exc:
         if job_try >= NSFW_MAX_JOB_TRIES:
             async with AsyncSessionLocal() as db:
-                moderation = await __import__(
-                    "app.repositories.ai_moderation",
-                    fromlist=["AIModerationRepository"],
-                ).AIModerationRepository(db).get_by_video_category_version(
+                await AIModerationService(db).mark_nsfw_moderation_failed(
                     video_uuid,
-                    __import__(
-                        "app.core.enums",
-                        fromlist=["AIModerationCategory"],
-                    ).AIModerationCategory.NSFW,
+                    video_job_uuid,
+                    outbox_event_uuid,
+                    str(exc),
                     MODEL_VERSION,
-                    for_update=True,
                 )
-                video = await VideoRepository(db).get_by_id_for_update(video_uuid)
-                job = await VideoJobRepository(db).get_by_id_for_update(job_uuid)
-                event = await OutboxEventRepository(db).get_by_id_for_update(event_uuid)
-                if moderation is not None:
-                    from app.core.enums import AIModerationStatus
-                    moderation.status = AIModerationStatus.FAILED
-                if video is not None and video.status == VideoStatus.AI_MODERATING:
-                    video.status = VideoStatus.FAILED
-                if job is not None:
-                    job.status = JobStatus.FAILED
-                    job.error_message = str(exc)[:4000]
-                if event is not None:
-                    event.status = OutboxEventStatus.FAILED
-                    event.payload = None
-                await db.commit()
             logger.exception("NSFW moderation failed for video %s", video_uuid)
             raise
+
         logger.warning(
             "NSFW moderation attempt %s/%s failed for video %s",
             job_try,
@@ -137,7 +117,11 @@ async def process_nsfw_moderation(
         )
         raise Retry()
     finally:
-        await asyncio.to_thread(shutil.rmtree, work_dir, True)
+        await asyncio.to_thread(
+            shutil.rmtree,
+            work_dir,
+            ignore_errors=True,
+        )
 
 
 _redis_settings = RedisSettings.from_dsn(settings.redis_url)

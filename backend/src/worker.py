@@ -9,6 +9,7 @@ from arq import cron
 from arq.connections import ArqRedis, RedisSettings
 from redis.exceptions import RedisError
 
+from app.ai.nsfw.constants import NSFW_MODERATION_TASK, NSFW_QUEUE_NAME
 from app.core.config import settings
 from app.core.constants import (
     EMAIL_QUEUE_NAME,
@@ -102,6 +103,32 @@ async def dispatch_outbox_events(ctx: dict[str, Any]) -> None:
                         str(event.id),
                         _job_id=str(event.id),
                         _queue_name=VIDEO_QUEUE_NAME,
+                    )
+                except (RedisError, OSError, asyncio.TimeoutError):
+                    await db.rollback()
+                    logger.warning(
+                        "Could not enqueue outbox event %s; it will be retried",
+                        event.id,
+                        exc_info=True,
+                    )
+                    return
+            elif event.task_name == NSFW_MODERATION_TASK:
+                try:
+                    video_id = UUID(payload["video_id"])
+                    video_job_id = UUID(payload["video_job_id"])
+                except (KeyError, TypeError, ValueError):
+                    event.status = OutboxEventStatus.FAILED
+                    event.payload = None
+                    continue
+
+                try:
+                    await redis.enqueue_job(
+                        event.task_name,
+                        str(video_id),
+                        str(video_job_id),
+                        str(event.id),
+                        _job_id=str(event.id),
+                        _queue_name=NSFW_QUEUE_NAME,
                     )
                 except (RedisError, OSError, asyncio.TimeoutError):
                     await db.rollback()

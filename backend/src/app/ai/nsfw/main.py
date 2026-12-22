@@ -9,18 +9,24 @@ from app.ai.nsfw.constants import (
     BATCH_SIZE,
     BLOCK_THRESHOLD,
     CHECKPOINT_PATH,
+    CPU_DEVICE,
+    CUDA_DEVICE,
     HASH_HIGH,
     HASH_LOW,
+    MAX_SCORE,
     MERGE_GAP_MS,
+    MIN_SCORE,
     MODEL_VERSION,
     REVIEW_THRESHOLD,
     SSIM_THRESHOLD,
 )
 from app.ai.nsfw.schemas import NSFWModerationResult
 from app.ai.nsfw.utils.evidence import merge_evidences, to_score_decimal
-from app.ai.nsfw.utils.model import ResNet50FCN, load_model_checkpoint
+from app.ai.nsfw.utils.model import load_model_checkpoint
 from app.ai.nsfw.utils.video import stream_filtered_tensors
 from app.core.enums import AIModerationCategory, AIModerationStatus
+from app.core.exceptions import VideoProcessingError
+from app.core.messages import AIModerationMessage
 
 
 class NSFWVideoModerator:
@@ -34,29 +40,29 @@ class NSFWVideoModerator:
         merge_gap_ms: int = MERGE_GAP_MS,
         device: str | None = None,
     ) -> None:
-        if not (0.0 <= review_threshold < block_threshold <= 1.0):
-            raise ValueError(
-                "Yêu cầu 0.0 <= review_threshold < block_threshold <= 1.0"
-            )
+        if not (MIN_SCORE <= review_threshold < block_threshold <= MAX_SCORE):
+            raise ValueError(AIModerationMessage.INVALID_THRESHOLDS.value)
         if batch_size <= 0:
-            raise ValueError("batch_size phải lớn hơn 0")
+            raise ValueError(AIModerationMessage.INVALID_BATCH_SIZE.value)
         if merge_gap_ms <= 0:
-            raise ValueError("merge_gap_ms phải lớn hơn 0")
+            raise ValueError(AIModerationMessage.INVALID_MERGE_GAP.value)
         if not model_version:
-            raise ValueError("model_version không được để trống")
+            raise ValueError(AIModerationMessage.MODEL_VERSION_REQUIRED.value)
 
-        self.device = torch.device(
-            device or ("cuda" if torch.cuda.is_available() else "cpu")
+        selected_device = device or (
+            CUDA_DEVICE if torch.cuda.is_available() else CPU_DEVICE
         )
+        self.device = torch.device(selected_device)
         self.model_version = model_version
         self.review_threshold = review_threshold
         self.block_threshold = block_threshold
         self.batch_size = batch_size
         self.merge_gap_ms = merge_gap_ms
-        self.model, self.adult_idx, self.target_sizes = load_model_checkpoint(
-            checkpoint_path,
-            self.device,
-        )
+        (
+            self.model,
+            self.adult_idx,
+            self.target_sizes,
+        ) = load_model_checkpoint(checkpoint_path, self.device)
 
     def _resolve_status(self, max_score: float) -> AIModerationStatus:
         if max_score >= self.block_threshold:
@@ -70,34 +76,30 @@ class NSFWVideoModerator:
         video_id: UUID,
         video_path: str | Path,
     ) -> NSFWModerationResult:
-        stream = stream_filtered_tensors(
-            video_path=str(video_path),
+        frame_stream = stream_filtered_tensors(
+            video_path=video_path,
             target_sizes=self.target_sizes,
             hash_low=HASH_LOW,
             hash_high=HASH_HIGH,
             ssim_threshold=SSIM_THRESHOLD,
         )
 
-        max_adult_probability = 0.0
+        max_adult_probability = MIN_SCORE
         flagged_points: list[tuple[int, float]] = []
         evaluated_frames = 0
 
         with torch.inference_mode():
-            while batch := list(islice(stream, self.batch_size)):
+            while batch := list(islice(frame_stream, self.batch_size)):
                 tensors = torch.stack(
-                    [item["tensor"] for item in batch]
+                    [item["tensor"] for item in batch],
                 ).to(
                     self.device,
-                    non_blocking=self.device.type == "cuda",
+                    non_blocking=self.device.type == CUDA_DEVICE,
                 )
                 probabilities = F.softmax(self.model(tensors), dim=1)
                 adult_probabilities = probabilities[:, self.adult_idx].cpu().tolist()
 
-                for item, probability in zip(
-                    batch,
-                    adult_probabilities,
-                    strict=True,
-                ):
+                for item, probability in zip(batch, adult_probabilities, strict=True):
                     evaluated_frames += 1
                     max_adult_probability = max(
                         max_adult_probability,
@@ -107,7 +109,7 @@ class NSFWVideoModerator:
                         flagged_points.append((item["timestamp_ms"], probability))
 
         if evaluated_frames == 0:
-            raise ValueError("Video không có frame hợp lệ để NSFW inference")
+            raise VideoProcessingError(AIModerationMessage.NO_VALID_FRAMES.value)
 
         return NSFWModerationResult(
             video_id=video_id,

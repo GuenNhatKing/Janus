@@ -16,6 +16,7 @@ from app.core.messages import VideoMessage
 from app.repositories.outbox_event import OutboxEventRepository
 from app.repositories.video import VideoRepository
 from app.repositories.video_job import VideoJobRepository
+from app.services.ai_moderation_services import AIModerationService
 from app.services.storage_services import StorageService
 from app.services.video_processing_services import VideoProcessingService
 
@@ -140,7 +141,11 @@ async def process_video(
             event.status = OutboxEventStatus.COMPLETED
         job.completed_at = datetime.now(timezone.utc)
         event.payload = None
-        await db.commit()
+
+        if video.deleted_at is not None:
+            await db.commit()
+        else:
+            await AIModerationService(db).schedule_nsfw_moderation(video_uuid)
 
 
 _redis_settings = RedisSettings.from_dsn(settings.redis_url)

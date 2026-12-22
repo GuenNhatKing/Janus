@@ -59,7 +59,11 @@ class AIModeration(Base):
         ),
     )
 
-    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        primary_key=True,
+        default=uuid4,
+    )
     video_id: Mapped[UUID] = mapped_column(
         ForeignKey("videos.id", ondelete="CASCADE"),
         nullable=False,

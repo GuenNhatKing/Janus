@@ -101,6 +101,34 @@ class VideoMessage(str, Enum):
     VIDEO_DELETED_DURING_TRANSCODING = "Video đã bị xóa trong khi transcoding"
 
 
+class AIModerationMessage(str, Enum):
+    CHECKPOINT_NOT_FOUND = "Không tìm thấy NSFW model checkpoint: {path}"
+    CHECKPOINT_LOAD_FAILED = "Không thể tải NSFW model checkpoint"
+    INVALID_CHECKPOINT = "Cấu trúc NSFW model checkpoint không hợp lệ"
+    CHECKPOINT_MODEL_MISMATCH = (
+        "Trọng số NSFW checkpoint không khớp kiến trúc ResNet50FCN"
+    )
+    INVALID_TARGET_SIZES = "Metadata target_sizes trong NSFW checkpoint không hợp lệ"
+    VIDEO_OPEN_FAILED = "Không thể mở video để kiểm duyệt NSFW: {path}"
+    VIDEO_DIMENSIONS_INVALID = "Kích thước video không hợp lệ"
+    VIDEO_ASPECT_RATIO_NOT_SUPPORTED = (
+        "Tỷ lệ khung hình {width}x{height} không được hỗ trợ"
+    )
+    NO_VALID_FRAMES = "Không có frame hợp lệ để chạy NSFW inference"
+    INVALID_THRESHOLDS = (
+        "Ngưỡng NSFW yêu cầu 0.0 <= review_threshold < block_threshold <= 1.0"
+    )
+    INVALID_BATCH_SIZE = "Batch size phải lớn hơn 0"
+    INVALID_MERGE_GAP = "Khoảng cách gom Evidence phải lớn hơn 0"
+    MODEL_VERSION_REQUIRED = "Model version không được để trống"
+    VIDEO_NOT_FOUND = "Không tìm thấy video để chạy NSFW moderation"
+    MODERATION_NOT_FOUND = "Không tìm thấy bản ghi NSFW moderation"
+    MODERATION_JOB_INVALID = "NSFW moderation job không còn hợp lệ"
+    MODERATION_COMPLETION_DATA_NOT_FOUND = (
+        "Không tìm thấy dữ liệu để hoàn tất NSFW moderation"
+    )
+
+
 class LabelMessage(str, Enum):
     ALREADY_EXISTS = "Tên hoặc slug nhãn đã được sử dụng"
 
