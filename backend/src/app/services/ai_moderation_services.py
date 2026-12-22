@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.nsfw.constants import (
@@ -195,7 +196,7 @@ class AIModerationService:
                     AIModerationMessage.MODERATION_JOB_INVALID.value
                 )
 
-            self._save_result(moderation, result)
+            await self._save_result(moderation, result)
             self._complete_video_from_result(video, result.status)
             self._complete_job(job, event)
             await self.db.commit()
@@ -250,23 +251,33 @@ class AIModerationService:
             await self.db.rollback()
             raise
 
-    @staticmethod
-    def _save_result(
+    async def _save_result(
+        self,
         moderation: AIModeration,
         result: NSFWModerationResult,
     ) -> None:
+        await self.db.execute(
+            delete(AIModerationEvidence).where(
+                AIModerationEvidence.ai_moderation_id == moderation.id,
+            )
+        )
+
         moderation.status = result.status
         moderation.max_score = result.max_score
         moderation.review_threshold = result.review_threshold
         moderation.block_threshold = result.block_threshold
-        moderation.evidences = [
-            AIModerationEvidence(
-                start_time_ms=evidence.start_time_ms,
-                end_time_ms=evidence.end_time_ms,
-                max_score=evidence.max_score,
-            )
-            for evidence in result.evidences
-        ]
+
+        self.db.add_all(
+            [
+                AIModerationEvidence(
+                    ai_moderation_id=moderation.id,
+                    start_time_ms=evidence.start_time_ms,
+                    end_time_ms=evidence.end_time_ms,
+                    max_score=evidence.max_score,
+                )
+                for evidence in result.evidences
+            ]
+        )
 
     @staticmethod
     def _complete_video_from_result(
