@@ -35,6 +35,11 @@ class AIModeration(Base):
             "max_score >= 0 AND max_score <= 1",
             name="score_range",
         ),
+        CheckConstraint(
+            "review_threshold >= 0 AND review_threshold < block_threshold "
+            "AND block_threshold <= 1",
+            name="threshold_range",
+        ),
         UniqueConstraint(
             "video_id",
             "category",
@@ -71,6 +76,8 @@ class AIModeration(Base):
         nullable=False,
     )
     max_score: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
+    review_threshold: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
+    block_threshold: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
     model_version: Mapped[str] = mapped_column(
         String(AI_MODEL_VERSION_MAX_LENGTH),
         nullable=False,
