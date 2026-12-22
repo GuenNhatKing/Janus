@@ -8,19 +8,15 @@ from uuid import UUID
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.nsfw.constants import (
-    BLOCK_THRESHOLD as NSFW_BLOCK_THRESHOLD,
-    MODEL_VERSION as NSFW_MODEL_VERSION,
-    NSFW_MODERATION_TASK,
-    REVIEW_THRESHOLD as NSFW_REVIEW_THRESHOLD,
-)
+from app.ai.nsfw.constants import BLOCK_THRESHOLD as NSFW_BLOCK_THRESHOLD
+from app.ai.nsfw.constants import MODEL_VERSION as NSFW_MODEL_VERSION
+from app.ai.nsfw.constants import NSFW_MODERATION_TASK
+from app.ai.nsfw.constants import REVIEW_THRESHOLD as NSFW_REVIEW_THRESHOLD
 from app.ai.nsfw.utils.evidence import to_score_decimal
-from app.ai.violence.constants import (
-    BLOCK_THRESHOLD as VIOLENCE_BLOCK_THRESHOLD,
-    MODEL_VERSION as VIOLENCE_MODEL_VERSION,
-    REVIEW_THRESHOLD as VIOLENCE_REVIEW_THRESHOLD,
-    VIOLENCE_MODERATION_TASK,
-)
+from app.ai.violence.constants import BLOCK_THRESHOLD as VIOLENCE_BLOCK_THRESHOLD
+from app.ai.violence.constants import MODEL_VERSION as VIOLENCE_MODEL_VERSION
+from app.ai.violence.constants import REVIEW_THRESHOLD as VIOLENCE_REVIEW_THRESHOLD
+from app.ai.violence.constants import VIOLENCE_MODERATION_TASK
 from app.core.constants import VIDEO_JOB_ERROR_MESSAGE_MAX_LENGTH
 from app.core.enums import (
     AIModerationCategory,
