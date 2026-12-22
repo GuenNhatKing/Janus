@@ -13,6 +13,7 @@ from app.core.db_session import AsyncSessionLocal
 from app.core.enums import JobName, JobStatus, OutboxEventStatus, VideoStatus
 from app.core.exceptions import VideoDurationExceededError, VideoProcessingError
 from app.core.messages import VideoMessage
+from app.repositories.ai_moderation import AIModerationRepository
 from app.repositories.outbox_event import OutboxEventRepository
 from app.repositories.video import VideoRepository
 from app.repositories.video_job import VideoJobRepository
@@ -118,9 +119,16 @@ async def process_video(
 
     async with AsyncSessionLocal() as db:
         video = await VideoRepository(db).get_by_id_for_update(video_uuid)
+        if video is None:
+            raise VideoProcessingError(
+                VideoMessage.VIDEO_JOB_COMPLETION_DATA_NOT_FOUND.value
+            )
+        moderations = await AIModerationRepository(db).get_by_video_for_update(
+            video_uuid
+        )
         job = await VideoJobRepository(db).get_by_id_for_update(job_uuid)
         event = await OutboxEventRepository(db).get_by_id_for_update(event_uuid)
-        if video is None or job is None or event is None:
+        if job is None or event is None:
             raise VideoProcessingError(
                 VideoMessage.VIDEO_JOB_COMPLETION_DATA_NOT_FOUND.value
             )
@@ -139,13 +147,13 @@ async def process_video(
             job.status = JobStatus.SUCCEEDED
             job.error_message = None
             event.status = OutboxEventStatus.COMPLETED
+            await AIModerationService(db).schedule_ai_moderations(
+                video,
+                moderations,
+            )
         job.completed_at = datetime.now(timezone.utc)
         event.payload = None
-
-        if video.deleted_at is not None:
-            await db.commit()
-        else:
-            await AIModerationService(db).schedule_nsfw_moderation(video_uuid)
+        await db.commit()
 
 
 _redis_settings = RedisSettings.from_dsn(settings.redis_url)

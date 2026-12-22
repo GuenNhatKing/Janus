@@ -120,16 +120,43 @@ class AIModerationMessage(str, Enum):
     )
     NO_VALID_FRAMES = "Không có frame hợp lệ để chạy NSFW inference"
     INVALID_THRESHOLDS = (
-        "Ngưỡng NSFW yêu cầu 0.0 <= review_threshold < block_threshold <= 1.0"
+        "Ngưỡng yêu cầu 0.0 <= review_threshold < block_threshold <= 1.0"
     )
     INVALID_BATCH_SIZE = "Batch size phải lớn hơn 0"
     INVALID_MERGE_GAP = "Khoảng cách gom Evidence phải lớn hơn 0"
     MODEL_VERSION_REQUIRED = "Model version không được để trống"
-    VIDEO_NOT_FOUND = "Không tìm thấy video để chạy NSFW moderation"
-    MODERATION_NOT_FOUND = "Không tìm thấy bản ghi NSFW moderation"
-    MODERATION_JOB_INVALID = "NSFW moderation job không còn hợp lệ"
+    VIDEO_NOT_FOUND = "Không tìm thấy video để chạy AI moderation"
+    MODERATION_NOT_FOUND = "Không tìm thấy bản ghi AI moderation"
+    MODERATION_JOB_INVALID = "AI moderation job không còn hợp lệ"
     MODERATION_COMPLETION_DATA_NOT_FOUND = (
-        "Không tìm thấy dữ liệu để hoàn tất NSFW moderation"
+        "Không tìm thấy dữ liệu để hoàn tất AI moderation"
+    )
+    VIDEO_ALREADY_FAILED = "Video đã thất bại do một AI moderation khác"
+
+    VIOLENCE_CHECKPOINT_NOT_FOUND = (
+        "Không tìm thấy Violence model checkpoint: {path}"
+    )
+    VIOLENCE_CHECKPOINT_LOAD_FAILED = "Không thể tải Violence model checkpoint"
+    INVALID_VIOLENCE_CHECKPOINT = (
+        "Cấu trúc Violence model checkpoint không hợp lệ"
+    )
+    VIOLENCE_CHECKPOINT_MODEL_MISMATCH = (
+        "Trọng số checkpoint không khớp kiến trúc SlowFast R50 Violence"
+    )
+    VIOLENCE_VIDEO_OPEN_FAILED = (
+        "Không thể mở video để kiểm duyệt Violence: {path}"
+    )
+    VIOLENCE_VIDEO_FPS_INVALID = (
+        "Không đọc được FPS hợp lệ của video để lấy mẫu Violence"
+    )
+    VIOLENCE_VIDEO_DIMENSIONS_INVALID = "Kích thước frame Violence không hợp lệ"
+    VIOLENCE_NO_VALID_CLIPS = "Không có clip hợp lệ để chạy Violence inference"
+    INVALID_VIOLENCE_THRESHOLDS = (
+        "Ngưỡng Violence yêu cầu "
+        "0.0 <= review_threshold < block_threshold <= 1.0"
+    )
+    INVALID_VIOLENCE_CLIP_CONFIGURATION = (
+        "Cấu hình lấy mẫu clip SlowFast không hợp lệ"
     )
 
 

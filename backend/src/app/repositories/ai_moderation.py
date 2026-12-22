@@ -12,6 +12,23 @@ class AIModerationRepository(BaseRepository[AIModeration]):
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(db, AIModeration)
 
+    async def get_by_video_for_update(
+        self,
+        video_id: UUID,
+    ) -> list[AIModeration]:
+        stmt = (
+            select(AIModeration)
+            .where(AIModeration.video_id == video_id)
+            .order_by(
+                AIModeration.category,
+                AIModeration.model_version,
+                AIModeration.id,
+            )
+            .with_for_update()
+        )
+        result = await self.db.execute(stmt)
+        return list(result.scalars().all())
+
     async def get_by_video_category_version(
         self,
         video_id: UUID,

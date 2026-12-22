@@ -13,6 +13,7 @@ from app.ai.nsfw.constants import (
     MODEL_VERSION,
     NSFW_JOB_TIMEOUT,
     NSFW_MAX_JOB_TRIES,
+    NSFW_MODERATION_TASK,
     NSFW_MODERATOR_CONTEXT_KEY,
     NSFW_QUEUE_NAME,
     NSFW_SOURCE_FILENAME,
@@ -21,8 +22,13 @@ from app.ai.nsfw.constants import (
 from app.ai.nsfw.main import NSFWVideoModerator
 from app.core.config import settings
 from app.core.db_session import AsyncSessionLocal
-from app.core.enums import JobName, JobStatus, OutboxEventStatus, VideoStatus
-from app.core.exceptions import VideoProcessingError
+from app.core.enums import (
+    AIModerationCategory,
+    JobName,
+    JobStatus,
+    OutboxEventStatus,
+    VideoStatus,
+)
 from app.core.messages import AIModerationMessage
 from app.repositories.outbox_event import OutboxEventRepository
 from app.repositories.video import VideoRepository
@@ -71,14 +77,27 @@ async def process_nsfw_moderation(
                 or job is None
                 or event is None
                 or video.deleted_at is not None
-                or video.status != VideoStatus.AI_MODERATING
                 or job.video_id != video_uuid
                 or job.job_name != JobName.NSFW_MODERATING
                 or job.status == JobStatus.SUCCEEDED
+                or event.task_name != NSFW_MODERATION_TASK
             ):
-                raise VideoProcessingError(
-                    AIModerationMessage.MODERATION_JOB_INVALID.value
+                raise ValueError(AIModerationMessage.MODERATION_JOB_INVALID.value)
+
+            if video.status == VideoStatus.FAILED:
+                await AIModerationService(db).mark_moderation_failed(
+                    video_uuid,
+                    video_job_uuid,
+                    outbox_event_uuid,
+                    AIModerationCategory.NSFW,
+                    MODEL_VERSION,
+                    JobName.NSFW_MODERATING,
+                    NSFW_MODERATION_TASK,
+                    AIModerationMessage.VIDEO_ALREADY_FAILED.value,
                 )
+                return
+            if video.status != VideoStatus.AI_MODERATING:
+                raise ValueError(AIModerationMessage.MODERATION_JOB_INVALID.value)
 
             storage_path = video.storage_path
 
@@ -86,23 +105,29 @@ async def process_nsfw_moderation(
         await StorageService().download_file(storage_path, video_path)
 
         async with AsyncSessionLocal() as db:
-            service = AIModerationService(db)
-            await service.process_nsfw_moderation(
+            await AIModerationService(db).process_moderation(
                 video_uuid,
                 video_job_uuid,
                 outbox_event_uuid,
                 str(video_path),
+                AIModerationCategory.NSFW,
+                MODEL_VERSION,
+                JobName.NSFW_MODERATING,
+                NSFW_MODERATION_TASK,
                 ctx[NSFW_MODERATOR_CONTEXT_KEY],
             )
     except Exception as exc:
         if job_try >= NSFW_MAX_JOB_TRIES:
             async with AsyncSessionLocal() as db:
-                await AIModerationService(db).mark_nsfw_moderation_failed(
+                await AIModerationService(db).mark_moderation_failed(
                     video_uuid,
                     video_job_uuid,
                     outbox_event_uuid,
-                    str(exc),
+                    AIModerationCategory.NSFW,
                     MODEL_VERSION,
+                    JobName.NSFW_MODERATING,
+                    NSFW_MODERATION_TASK,
+                    str(exc),
                 )
             logger.exception("NSFW moderation failed for video %s", video_uuid)
             raise

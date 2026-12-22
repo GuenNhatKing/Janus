@@ -9,13 +9,19 @@ from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.nsfw.constants import (
-    BLOCK_THRESHOLD,
-    MODEL_VERSION,
-    NSFW_JOB_ERROR_MESSAGE_MAX_LENGTH,
+    BLOCK_THRESHOLD as NSFW_BLOCK_THRESHOLD,
+    MODEL_VERSION as NSFW_MODEL_VERSION,
     NSFW_MODERATION_TASK,
-    REVIEW_THRESHOLD,
+    REVIEW_THRESHOLD as NSFW_REVIEW_THRESHOLD,
 )
 from app.ai.nsfw.utils.evidence import to_score_decimal
+from app.ai.violence.constants import (
+    BLOCK_THRESHOLD as VIOLENCE_BLOCK_THRESHOLD,
+    MODEL_VERSION as VIOLENCE_MODEL_VERSION,
+    REVIEW_THRESHOLD as VIOLENCE_REVIEW_THRESHOLD,
+    VIOLENCE_MODERATION_TASK,
+)
+from app.core.constants import VIDEO_JOB_ERROR_MESSAGE_MAX_LENGTH
 from app.core.enums import (
     AIModerationCategory,
     AIModerationStatus,
@@ -39,6 +45,38 @@ from app.repositories.video_job import VideoJobRepository
 if TYPE_CHECKING:
     from app.ai.nsfw.main import NSFWVideoModerator
     from app.ai.nsfw.schemas import NSFWModerationResult
+    from app.ai.violence.main import ViolenceVideoModerator
+    from app.ai.violence.schemas import ViolenceModerationResult
+
+
+SUCCESSFUL_MODERATION_STATUSES = {
+    AIModerationStatus.ALLOW,
+    AIModerationStatus.REVIEW,
+    AIModerationStatus.BLOCK,
+}
+TERMINAL_OUTBOX_STATUSES = {
+    OutboxEventStatus.COMPLETED,
+    OutboxEventStatus.FAILED,
+    OutboxEventStatus.EXPIRED,
+}
+MODERATION_DEFINITIONS = (
+    (
+        AIModerationCategory.NSFW,
+        NSFW_MODEL_VERSION,
+        NSFW_REVIEW_THRESHOLD,
+        NSFW_BLOCK_THRESHOLD,
+        JobName.NSFW_MODERATING,
+        NSFW_MODERATION_TASK,
+    ),
+    (
+        AIModerationCategory.VIOLENCE,
+        VIOLENCE_MODEL_VERSION,
+        VIOLENCE_REVIEW_THRESHOLD,
+        VIOLENCE_BLOCK_THRESHOLD,
+        JobName.VIOLENCE_MODERATING,
+        VIOLENCE_MODERATION_TASK,
+    ),
+)
 
 
 class AIModerationService:
@@ -49,112 +87,194 @@ class AIModerationService:
         self.video_repo = VideoRepository(db)
         self.video_job_repo = VideoJobRepository(db)
 
-    async def schedule_nsfw_moderation(self, video_id: UUID) -> AIModeration:
-        try:
-            video = await self.video_repo.get_by_id_for_update(video_id)
-            if video is None or video.deleted_at is not None:
-                raise VideoProcessingError(AIModerationMessage.VIDEO_NOT_FOUND.value)
-            if video.status != VideoStatus.AI_MODERATING:
-                raise VideoProcessingError(
-                    AIModerationMessage.MODERATION_JOB_INVALID.value
+    async def schedule_ai_moderations(
+        self,
+        video: Video,
+        existing_moderations: list[AIModeration],
+    ) -> None:
+        if video.deleted_at is not None or video.status != VideoStatus.AI_MODERATING:
+            raise VideoProcessingError(
+                AIModerationMessage.MODERATION_JOB_INVALID.value
+            )
+
+        existing_keys = {
+            (moderation.category, moderation.model_version)
+            for moderation in existing_moderations
+        }
+        pending_definitions = [
+            definition
+            for definition in MODERATION_DEFINITIONS
+            if (definition[0], definition[1]) not in existing_keys
+        ]
+        if not pending_definitions:
+            return
+
+        moderations: list[AIModeration] = []
+        for category, model_version, review_threshold, block_threshold, _, _ in (
+            pending_definitions
+        ):
+            moderations.append(
+                AIModeration(
+                    video_id=video.id,
+                    category=category,
+                    status=AIModerationStatus.PENDING,
+                    max_score=None,
+                    review_threshold=to_score_decimal(review_threshold),
+                    block_threshold=to_score_decimal(block_threshold),
+                    model_version=model_version,
                 )
-
-            moderation = await self.moderation_repo.get_by_video_category_version(
-                video_id,
-                AIModerationCategory.NSFW,
-                MODEL_VERSION,
-                for_update=True,
             )
-            if moderation is not None:
-                if moderation.status == AIModerationStatus.FAILED:
-                    video.status = VideoStatus.FAILED
-                elif moderation.status in {
-                    AIModerationStatus.ALLOW,
-                    AIModerationStatus.REVIEW,
-                    AIModerationStatus.BLOCK,
-                }:
-                    self._complete_video_from_result(video, moderation.status)
-                await self.db.commit()
-                return moderation
+        self.db.add_all(moderations)
+        await self.db.flush()
 
-            moderation = AIModeration(
-                video_id=video_id,
-                category=AIModerationCategory.NSFW,
-                status=AIModerationStatus.PENDING,
-                max_score=None,
-                review_threshold=to_score_decimal(REVIEW_THRESHOLD),
-                block_threshold=to_score_decimal(BLOCK_THRESHOLD),
-                model_version=MODEL_VERSION,
+        jobs = [
+            VideoJob(
+                video_id=video.id,
+                job_name=definition[4],
+                status=JobStatus.PENDING,
             )
-            self.db.add(moderation)
-            await self.db.flush()
+            for definition in pending_definitions
+        ]
+        self.db.add_all(jobs)
+        await self.db.flush()
 
-            video_job = await self.video_job_repo.create(
-                {
-                    "video_id": video_id,
-                    "job_name": JobName.NSFW_MODERATING,
-                    "status": JobStatus.PENDING,
-                }
+        events = [
+            OutboxEvent(
+                task_name=definition[5],
+                payload={
+                    "video_id": str(video.id),
+                    "video_job_id": str(job.id),
+                },
+                status=OutboxEventStatus.PENDING,
             )
-            await self.outbox_repo.create(
-                {
-                    "task_name": NSFW_MODERATION_TASK,
-                    "payload": {
-                        "video_id": str(video_id),
-                        "video_job_id": str(video_job.id),
-                    },
-                    "status": OutboxEventStatus.PENDING,
-                }
+            for definition, job in zip(
+                pending_definitions,
+                jobs,
+                strict=True,
             )
-            await self.db.commit()
-            return moderation
-        except Exception:
-            await self.db.rollback()
-            raise
+        ]
+        self.db.add_all(events)
+        await self.db.flush()
 
-    async def process_nsfw_moderation(
+    async def check_ai_moderations(self, video_id: UUID) -> None:
+        video = await self.video_repo.get_by_id_for_update(video_id)
+        if video is None or video.deleted_at is not None:
+            return
+        if video.status != VideoStatus.AI_MODERATING:
+            return
+
+        moderations = await self.moderation_repo.get_by_video_for_update(video_id)
+        expected_moderations = [
+            self._find_moderation(moderations, category, model_version)
+            for category, model_version, *_ in MODERATION_DEFINITIONS
+        ]
+
+        if any(
+            moderation is not None
+            and moderation.status == AIModerationStatus.FAILED
+            for moderation in expected_moderations
+        ):
+            video.status = VideoStatus.FAILED
+            return
+
+        if any(
+            moderation is None
+            or moderation.status not in SUCCESSFUL_MODERATION_STATUSES
+            for moderation in expected_moderations
+        ):
+            return
+
+        statuses = {
+            moderation.status
+            for moderation in expected_moderations
+            if moderation is not None
+        }
+        if AIModerationStatus.BLOCK in statuses:
+            video.status = VideoStatus.REJECTED
+        elif AIModerationStatus.REVIEW in statuses:
+            video.status = VideoStatus.PENDING_REVIEW
+        else:
+            video.status = VideoStatus.PUBLISHED
+            if video.published_at is None:
+                video.published_at = datetime.now(timezone.utc)
+
+    async def process_moderation(
         self,
         video_id: UUID,
         video_job_id: UUID,
         outbox_event_id: UUID,
         video_path: str,
-        moderator: NSFWVideoModerator,
+        category: AIModerationCategory,
+        model_version: str,
+        job_name: JobName,
+        task_name: str,
+        moderator: NSFWVideoModerator | ViolenceVideoModerator,
     ) -> None:
         try:
-            moderation = await self.moderation_repo.get_by_video_category_version(
-                video_id,
-                AIModerationCategory.NSFW,
-                moderator.model_version,
-                for_update=True,
-            )
             video = await self.video_repo.get_by_id_for_update(video_id)
+            moderations = await self.moderation_repo.get_by_video_for_update(video_id)
+            moderation = self._find_moderation(
+                moderations,
+                category,
+                model_version,
+            )
             job = await self.video_job_repo.get_by_id_for_update(video_job_id)
             event = await self.outbox_repo.get_by_id_for_update(outbox_event_id)
 
-            if moderation is None or video is None or job is None or event is None:
+            if video is None or moderation is None or job is None or event is None:
                 raise VideoProcessingError(
                     AIModerationMessage.MODERATION_COMPLETION_DATA_NOT_FOUND.value
                 )
             if (
-                video.deleted_at is not None
-                or video.status != VideoStatus.AI_MODERATING
-                or job.video_id != video_id
-                or job.job_name != JobName.NSFW_MODERATING
-                or event.task_name != NSFW_MODERATION_TASK
+                job.video_id != video_id
+                or job.job_name != job_name
+                or event.task_name != task_name
             ):
                 raise VideoProcessingError(
                     AIModerationMessage.MODERATION_JOB_INVALID.value
                 )
+            if event.status in TERMINAL_OUTBOX_STATUSES:
+                return
 
-            if moderation.status in {
-                AIModerationStatus.ALLOW,
-                AIModerationStatus.REVIEW,
-                AIModerationStatus.BLOCK,
-            }:
-                self._complete_video_from_result(video, moderation.status)
+            if moderation.status in SUCCESSFUL_MODERATION_STATUSES:
                 self._complete_job(job, event)
+                await self.check_ai_moderations(video_id)
                 await self.db.commit()
                 return
+
+            if moderation.status == AIModerationStatus.FAILED:
+                self._fail_job(
+                    job,
+                    event,
+                    AIModerationMessage.MODERATION_JOB_INVALID.value,
+                )
+                await self.db.commit()
+                return
+
+            if video.deleted_at is not None:
+                moderation.status = AIModerationStatus.FAILED
+                self._fail_job(
+                    job,
+                    event,
+                    AIModerationMessage.MODERATION_JOB_INVALID.value,
+                )
+                await self.db.commit()
+                return
+
+            if video.status == VideoStatus.FAILED:
+                moderation.status = AIModerationStatus.FAILED
+                self._fail_job(
+                    job,
+                    event,
+                    AIModerationMessage.VIDEO_ALREADY_FAILED.value,
+                )
+                await self.db.commit()
+                return
+
+            if video.status != VideoStatus.AI_MODERATING:
+                raise VideoProcessingError(
+                    AIModerationMessage.MODERATION_JOB_INVALID.value
+                )
 
             moderation.status = AIModerationStatus.RUNNING
             job.status = JobStatus.RUNNING
@@ -172,79 +292,107 @@ class AIModerationService:
             video_id,
             video_path,
         )
+        if (
+            result.video_id != video_id
+            or result.category != category
+            or result.model_version != model_version
+        ):
+            raise VideoProcessingError(
+                AIModerationMessage.MODERATION_JOB_INVALID.value
+            )
 
         try:
-            moderation = await self.moderation_repo.get_by_video_category_version(
-                video_id,
-                AIModerationCategory.NSFW,
-                moderator.model_version,
-                for_update=True,
-            )
             video = await self.video_repo.get_by_id_for_update(video_id)
-            job = await self.video_job_repo.get_by_id_for_update(video_job_id)
-            event = await self.outbox_repo.get_by_id_for_update(outbox_event_id)
-
-            if moderation is None or video is None or job is None or event is None:
+            moderations = await self.moderation_repo.get_by_video_for_update(video_id)
+            moderation = self._find_moderation(
+                moderations,
+                category,
+                model_version,
+            )
+            if video is None or moderation is None:
                 raise VideoProcessingError(
                     AIModerationMessage.MODERATION_COMPLETION_DATA_NOT_FOUND.value
                 )
-            if (
-                video.deleted_at is not None
-                or video.status != VideoStatus.AI_MODERATING
+
+            if video.deleted_at is not None:
+                moderation.status = AIModerationStatus.FAILED
+            elif moderation.status not in (
+                SUCCESSFUL_MODERATION_STATUSES
+                | {AIModerationStatus.FAILED}
             ):
+                await self._save_result(moderation, result)
+
+            if video.deleted_at is None:
+                await self.check_ai_moderations(video_id)
+
+            job = await self.video_job_repo.get_by_id_for_update(video_job_id)
+            event = await self.outbox_repo.get_by_id_for_update(outbox_event_id)
+            if job is None or event is None:
                 raise VideoProcessingError(
-                    AIModerationMessage.MODERATION_JOB_INVALID.value
+                    AIModerationMessage.MODERATION_COMPLETION_DATA_NOT_FOUND.value
                 )
 
-            await self._save_result(moderation, result)
-            self._complete_video_from_result(video, result.status)
-            self._complete_job(job, event)
+            if moderation.status in SUCCESSFUL_MODERATION_STATUSES:
+                self._complete_job(job, event)
+            else:
+                self._fail_job(
+                    job,
+                    event,
+                    AIModerationMessage.VIDEO_ALREADY_FAILED.value,
+                )
             await self.db.commit()
         except Exception:
             await self.db.rollback()
             raise
 
-    async def mark_nsfw_moderation_failed(
+    async def mark_moderation_failed(
         self,
         video_id: UUID,
         video_job_id: UUID,
         outbox_event_id: UUID,
+        category: AIModerationCategory,
+        model_version: str,
+        job_name: JobName,
+        task_name: str,
         error_message: str,
-        model_version: str = MODEL_VERSION,
     ) -> None:
         try:
-            moderation = await self.moderation_repo.get_by_video_category_version(
-                video_id,
-                AIModerationCategory.NSFW,
-                model_version,
-                for_update=True,
-            )
             video = await self.video_repo.get_by_id_for_update(video_id)
+            moderations = await self.moderation_repo.get_by_video_for_update(video_id)
+            moderation = self._find_moderation(
+                moderations,
+                category,
+                model_version,
+            )
+
+            if moderation is None:
+                if video is not None and video.status == VideoStatus.AI_MODERATING:
+                    video.status = VideoStatus.FAILED
+            elif moderation.status not in SUCCESSFUL_MODERATION_STATUSES:
+                moderation.status = AIModerationStatus.FAILED
+
+            if video is not None and video.deleted_at is None and moderation is not None:
+                await self.check_ai_moderations(video_id)
+
             job = await self.video_job_repo.get_by_id_for_update(video_job_id)
             event = await self.outbox_repo.get_by_id_for_update(outbox_event_id)
 
-            if moderation is not None and moderation.status in {
-                AIModerationStatus.ALLOW,
-                AIModerationStatus.REVIEW,
-                AIModerationStatus.BLOCK,
-            }:
-                if video is not None and video.status == VideoStatus.AI_MODERATING:
-                    self._complete_video_from_result(video, moderation.status)
+            if moderation is not None and moderation.status in (
+                SUCCESSFUL_MODERATION_STATUSES
+            ):
                 self._complete_job(job, event)
             else:
-                if moderation is not None:
-                    moderation.status = AIModerationStatus.FAILED
-                if video is not None and video.status == VideoStatus.AI_MODERATING:
-                    video.status = VideoStatus.FAILED
-                if job is not None:
-                    job.status = JobStatus.FAILED
-                    job.error_message = error_message[
-                        :NSFW_JOB_ERROR_MESSAGE_MAX_LENGTH
-                    ]
-                    job.completed_at = datetime.now(timezone.utc)
-                if event is not None:
-                    event.status = OutboxEventStatus.FAILED
-                    event.payload = None
+                self._fail_job(job, event, error_message)
+
+            if event is not None and event.task_name != task_name:
+                event.status = OutboxEventStatus.FAILED
+                event.payload = None
+            if job is not None and job.job_name != job_name:
+                job.status = JobStatus.FAILED
+                job.error_message = error_message[
+                    :VIDEO_JOB_ERROR_MESSAGE_MAX_LENGTH
+                ]
+                job.completed_at = datetime.now(timezone.utc)
 
             await self.db.commit()
         except Exception:
@@ -254,7 +402,7 @@ class AIModerationService:
     async def _save_result(
         self,
         moderation: AIModeration,
-        result: NSFWModerationResult,
+        result: NSFWModerationResult | ViolenceModerationResult,
     ) -> None:
         await self.db.execute(
             delete(AIModerationEvidence).where(
@@ -280,28 +428,45 @@ class AIModerationService:
         )
 
     @staticmethod
-    def _complete_video_from_result(
-        video: Video,
-        moderation_status: AIModerationStatus,
-    ) -> None:
-        if moderation_status == AIModerationStatus.BLOCK:
-            video.status = VideoStatus.REJECTED
-        elif moderation_status == AIModerationStatus.REVIEW:
-            video.status = VideoStatus.PENDING_REVIEW
-        elif moderation_status == AIModerationStatus.ALLOW:
-            video.status = VideoStatus.PUBLISHED
-            if video.published_at is None:
-                video.published_at = datetime.now(timezone.utc)
+    def _find_moderation(
+        moderations: list[AIModeration],
+        category: AIModerationCategory,
+        model_version: str,
+    ) -> AIModeration | None:
+        return next(
+            (
+                moderation
+                for moderation in moderations
+                if moderation.category == category
+                and moderation.model_version == model_version
+            ),
+            None,
+        )
 
     @staticmethod
     def _complete_job(
         job: VideoJob | None,
         event: OutboxEvent | None,
     ) -> None:
+        now = datetime.now(timezone.utc)
         if job is not None:
             job.status = JobStatus.SUCCEEDED
             job.error_message = None
-            job.completed_at = datetime.now(timezone.utc)
+            job.completed_at = now
         if event is not None:
             event.status = OutboxEventStatus.COMPLETED
+            event.payload = None
+
+    @staticmethod
+    def _fail_job(
+        job: VideoJob | None,
+        event: OutboxEvent | None,
+        error_message: str,
+    ) -> None:
+        if job is not None:
+            job.status = JobStatus.FAILED
+            job.error_message = error_message[:VIDEO_JOB_ERROR_MESSAGE_MAX_LENGTH]
+            job.completed_at = datetime.now(timezone.utc)
+        if event is not None:
+            event.status = OutboxEventStatus.FAILED
             event.payload = None
