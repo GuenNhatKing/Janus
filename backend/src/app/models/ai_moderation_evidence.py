@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from decimal import Decimal
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
@@ -40,7 +42,9 @@ class AIModerationEvidence(Base):
         ),
     )
 
-    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid4
+    )
     ai_moderation_id: Mapped[UUID] = mapped_column(
         ForeignKey("ai_moderations.id", ondelete="CASCADE"),
         nullable=False,
