@@ -2,6 +2,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import torch
+from pytorchvideo.models.hub import slowfast_r50
 from torch import nn
 
 from app.core.exceptions import VideoProcessingError
@@ -9,11 +10,7 @@ from app.core.messages import AIModerationMessage
 
 
 def build_slowfast_r50_violence(num_classes: int = 2) -> nn.Module:
-    model = torch.hub.load(
-        "facebookresearch/pytorchvideo",
-        "slowfast_r50",
-        pretrained=False,
-    )
+    model = slowfast_r50(pretrained=False)
     in_features = model.blocks[6].proj.in_features
     model.blocks[6].proj = nn.Sequential(
         nn.Dropout(p=0.5),
