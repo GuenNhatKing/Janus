@@ -29,6 +29,7 @@ from app.core.enums import (
     OutboxEventStatus,
     VideoStatus,
 )
+from app.core.exceptions import VideoProcessingError
 from app.core.messages import AIModerationMessage
 from app.repositories.outbox_event import OutboxEventRepository
 from app.repositories.video import VideoRepository
@@ -79,10 +80,9 @@ async def process_violence_moderation(
                 or video.deleted_at is not None
                 or job.video_id != video_uuid
                 or job.job_name != JobName.VIOLENCE_MODERATING
-                or job.status == JobStatus.SUCCEEDED
                 or event.task_name != VIOLENCE_MODERATION_TASK
             ):
-                raise ValueError(AIModerationMessage.MODERATION_JOB_INVALID.value)
+                raise VideoProcessingError(AIModerationMessage.MODERATION_JOB_INVALID.value)
 
             if video.status == VideoStatus.FAILED:
                 await AIModerationService(db).mark_moderation_failed(
