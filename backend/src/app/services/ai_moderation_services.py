@@ -243,6 +243,7 @@ class AIModerationService:
                 return
 
             if moderation.status == AIModerationStatus.FAILED:
+                await self.check_ai_moderations(video_id)
                 self._fail_job(
                     job,
                     event,
