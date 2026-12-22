@@ -3,6 +3,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from app.ai.nsfw.constants import (
     MAX_SCORE,
     MERGE_GAP_MS,
+    MILLISECONDS_PER_SECOND,
     MIN_SCORE,
     SCORE_PRECISION,
 )
@@ -18,19 +19,25 @@ def to_score_decimal(score: float) -> Decimal:
 
 
 def merge_evidences(
-    flagged_points: list[tuple[int, float]],
+    flagged_points: list[tuple[int, int, float]],
+    fps: float,
     merge_gap_ms: int = MERGE_GAP_MS,
 ) -> tuple[NSFWModerationEvidenceResult, ...]:
     if not flagged_points:
         return ()
 
+    max_intermediate_frames = round(
+        fps * merge_gap_ms / MILLISECONDS_PER_SECOND
+    )
     evidences: list[NSFWModerationEvidenceResult] = []
-    segment_start_ms, segment_max_score = flagged_points[0]
-    segment_end_ms = segment_start_ms
+    segment_start_ms = flagged_points[0][1]
+    segment_end_frame_idx, segment_end_ms, segment_max_score = flagged_points[0]
 
-    for timestamp_ms, score in flagged_points[1:]:
-        if timestamp_ms - segment_end_ms < merge_gap_ms:
-            segment_end_ms = max(segment_end_ms, timestamp_ms)
+    for frame_idx, timestamp_ms, score in flagged_points[1:]:
+        frames_between = frame_idx - segment_end_frame_idx - 1
+        if frames_between <= max_intermediate_frames:
+            segment_end_frame_idx = frame_idx
+            segment_end_ms = timestamp_ms
             segment_max_score = max(segment_max_score, score)
             continue
 
@@ -42,6 +49,7 @@ def merge_evidences(
             )
         )
         segment_start_ms = timestamp_ms
+        segment_end_frame_idx = frame_idx
         segment_end_ms = timestamp_ms
         segment_max_score = score
 

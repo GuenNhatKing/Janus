@@ -85,11 +85,15 @@ class NSFWVideoModerator:
         )
 
         max_adult_probability = MIN_SCORE
-        flagged_points: list[tuple[int, float]] = []
+        flagged_points: list[tuple[int, int, float]] = []
+        video_fps: float | None = None
         evaluated_frames = 0
 
         with torch.inference_mode():
             while batch := list(islice(frame_stream, self.batch_size)):
+                if video_fps is None:
+                    video_fps = batch[0]["fps"]
+
                 tensors = torch.stack(
                     [item["tensor"] for item in batch],
                 ).to(
@@ -100,15 +104,18 @@ class NSFWVideoModerator:
                 adult_probabilities = probabilities[:, self.adult_idx].cpu().tolist()
 
                 for item, probability in zip(batch, adult_probabilities, strict=True):
+                    kept_frame_idx = evaluated_frames
                     evaluated_frames += 1
                     max_adult_probability = max(
                         max_adult_probability,
                         probability,
                     )
                     if probability >= self.review_threshold:
-                        flagged_points.append((item["timestamp_ms"], probability))
+                        flagged_points.append(
+                            (kept_frame_idx, item["timestamp_ms"], probability)
+                        )
 
-        if evaluated_frames == 0:
+        if evaluated_frames == 0 or video_fps is None:
             raise VideoProcessingError(AIModerationMessage.NO_VALID_FRAMES.value)
 
         return NSFWModerationResult(
@@ -121,6 +128,7 @@ class NSFWVideoModerator:
             model_version=self.model_version,
             evidences=merge_evidences(
                 flagged_points,
+                fps=video_fps,
                 merge_gap_ms=self.merge_gap_ms,
             ),
         )

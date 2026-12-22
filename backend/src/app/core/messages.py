@@ -110,6 +110,9 @@ class AIModerationMessage(str, Enum):
     )
     INVALID_TARGET_SIZES = "Metadata target_sizes trong NSFW checkpoint không hợp lệ"
     VIDEO_OPEN_FAILED = "Không thể mở video để kiểm duyệt NSFW: {path}"
+    VIDEO_FPS_INVALID = (
+        "Không đọc được FPS hợp lệ của video để gộp Evidence NSFW"
+    )
     VIDEO_DIMENSIONS_INVALID = "Kích thước video không hợp lệ"
     VIDEO_ASPECT_RATIO_NOT_SUPPORTED = (
         "Tỷ lệ khung hình {width}x{height} không được hỗ trợ"

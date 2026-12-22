@@ -38,6 +38,7 @@ _STD = torch.tensor(IMAGENET_STD, dtype=torch.float32).view(3, 1, 1)
 class FilteredFrame(TypedDict):
     frame_idx: int
     timestamp_ms: int
+    fps: float
     reason: NSFWFrameFilterReason
     tensor: torch.Tensor
 
@@ -160,6 +161,9 @@ def stream_filtered_tensors(
 
     try:
         fps = capture.get(cv2.CAP_PROP_FPS)
+        if not np.isfinite(fps) or fps <= 0:
+            raise VideoProcessingError(AIModerationMessage.VIDEO_FPS_INVALID.value)
+
         width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))
         height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))
         ratio_key = validate_aspect_ratio_key(width, height, ratio_tolerance)
@@ -198,14 +202,11 @@ def stream_filtered_tensors(
             if reason is not None:
                 last_kept_gray = gray
                 last_kept_hash = current_hash
-                timestamp_ms = (
-                    max(0, round(frame_idx / fps * 1000))
-                    if fps > 0
-                    else max(0, round(capture.get(cv2.CAP_PROP_POS_MSEC)))
-                )
+                timestamp_ms = max(0, round(frame_idx / fps * 1000))
                 yield {
                     "frame_idx": frame_idx,
                     "timestamp_ms": timestamp_ms,
+                    "fps": fps,
                     "reason": reason,
                     "tensor": frame_bgr_to_tensor(resized_bgr),
                 }
