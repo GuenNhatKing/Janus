@@ -25,7 +25,6 @@ from app.core.db_session import AsyncSessionLocal
 from app.core.enums import (
     AIModerationCategory,
     JobName,
-    JobStatus,
     OutboxEventStatus,
     VideoStatus,
 )
