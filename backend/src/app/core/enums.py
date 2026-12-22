@@ -19,6 +19,17 @@ class VideoStatus(str, Enum):
     FAILED = "FAILED"
 
 
+class AIModerationCategory(str, Enum):
+    NSFW = "NSFW"
+    VIOLENCE = "VIOLENCE"
+
+
+class AIModerationStatus(str, Enum):
+    ALLOW = "ALLOW"
+    REVIEW = "REVIEW"
+    BLOCK = "BLOCK"
+
+
 class VideoVisibility(str, Enum):
     PUBLIC = "PUBLIC"
     PRIVATE = "PRIVATE"

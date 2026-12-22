@@ -1,4 +1,6 @@
 from .access_token_blacklist import AccessTokenBlacklistRepository
+from .ai_moderation import AIModerationRepository
+from .ai_moderation_evidence import AIModerationEvidenceRepository
 from .base import BaseRepository, Page
 from .label import LabelRepository
 from .moderation_review import ModerationReviewRepository
@@ -18,6 +20,8 @@ from .video_report import VideoReportRepository
 
 __all__ = [
     "AccessTokenBlacklistRepository",
+    "AIModerationRepository",
+    "AIModerationEvidenceRepository",
     "BaseRepository",
     "Page",
     "LabelRepository",

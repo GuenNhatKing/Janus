@@ -26,6 +26,7 @@ from app.core.enums import VideoStatus, VideoVisibility
 from app.models.base import Base, SoftDeleteMixin, TimestampMixin
 
 if TYPE_CHECKING:
+    from app.models.ai_moderation import AIModeration
     from app.models.moderation_review import ModerationReview
     from app.models.user import User
     from app.models.video_appeal import VideoAppeal
@@ -126,6 +127,9 @@ class Video(Base, TimestampMixin, SoftDeleteMixin):
     appeals: Mapped[list[VideoAppeal]] = relationship(back_populates="video")
 
     moderation_reviews: Mapped[list[ModerationReview]] = relationship(
+        back_populates="video",
+    )
+    ai_moderations: Mapped[list[AIModeration]] = relationship(
         back_populates="video",
     )
 
