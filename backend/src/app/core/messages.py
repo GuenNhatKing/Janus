@@ -66,6 +66,9 @@ class VideoMessage(str, Enum):
     UPLOAD_NOT_COMPLETED = "Không tìm thấy file video đã tải lên"
     UPLOAD_ALREADY_CONFIRMED = "Upload đã được xác nhận trước đó"
     UPLOAD_COMPLETED = "Upload hoàn tất, video đang chờ chuyển mã"
+    UPLOAD_URL_RENEWAL_NOT_ALLOWED = (
+        "Chỉ có thể yêu cầu lại URL upload khi video đang ở trạng thái UPLOADING"
+    )
     UPLOADING_JOB_NOT_FOUND = "Không tìm thấy upload job của video"
     INVALID_THUMBNAIL_PATH = "Đường dẫn thumbnail không hợp lệ"
     THUMBNAIL_NOT_FOUND = "Không tìm thấy thumbnail đã tải lên"

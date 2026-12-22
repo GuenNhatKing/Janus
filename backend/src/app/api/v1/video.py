@@ -91,6 +91,23 @@ async def create_video(
 
 
 @router.post(
+    "/{video_id}/upload-url",
+    response_model=VideoUploadResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Yêu cầu lại presigned URL để upload video",
+)
+async def renew_video_upload_url(
+    video_id: UUID,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    video_service: Annotated[VideoService, Depends(get_video_service)],
+) -> VideoUploadResponse:
+    return await video_service.renew_upload_url(
+        video_id=video_id,
+        owner_id=current_user.id,
+    )
+
+
+@router.post(
     "/{video_id}/complete-upload",
     response_model=VideoUploadCompleteResponse,
     status_code=status.HTTP_200_OK,

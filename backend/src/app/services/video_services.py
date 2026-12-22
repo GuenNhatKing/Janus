@@ -43,6 +43,7 @@ from app.core.exceptions import (
     VideoPlaybackNotReadyException,
     VideoReportAlreadyExistsException,
     VideoUploadNotCompletedException,
+    VideoUploadURLNotAllowedException,
 )
 from app.core.messages import VideoMessage
 from app.core.security import create_playback_token, decode_token
@@ -204,6 +205,27 @@ class VideoService:
             video_id=video_id,
             upload_url=upload_url,
             storage_path=storage_path,
+            expires_in=PRESIGNED_URL_EXPIRES_IN,
+        )
+
+    async def renew_upload_url(
+        self,
+        video_id: UUID,
+        owner_id: UUID,
+    ) -> VideoUploadResponse:
+        video = await self._get_owned_video_for_update(video_id, owner_id)
+        if video.status != VideoStatus.UPLOADING:
+            raise VideoUploadURLNotAllowedException()
+
+        upload_url = await self.storage_service.generate_presigned_upload_url(
+            key=video.storage_path,
+            content_type=video.mime_type,
+            expires_in=PRESIGNED_URL_EXPIRES_IN,
+        )
+        return VideoUploadResponse(
+            video_id=video.id,
+            upload_url=upload_url,
+            storage_path=video.storage_path,
             expires_in=PRESIGNED_URL_EXPIRES_IN,
         )
 

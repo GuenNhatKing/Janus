@@ -196,6 +196,11 @@ class VideoUploadNotCompletedException(AppException):
         super().__init__(VideoMessage.UPLOAD_NOT_COMPLETED.value, 409)
 
 
+class VideoUploadURLNotAllowedException(AppException):
+    def __init__(self) -> None:
+        super().__init__(VideoMessage.UPLOAD_URL_RENEWAL_NOT_ALLOWED.value, 409)
+
+
 class UploadingJobNotFoundException(AppException):
     def __init__(self) -> None:
         super().__init__(VideoMessage.UPLOADING_JOB_NOT_FOUND.value, 409)
