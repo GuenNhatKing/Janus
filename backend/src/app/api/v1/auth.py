@@ -3,13 +3,12 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, status
 from fastapi.security import OAuth2PasswordRequestForm
 
-from app.core.messages import AuthMessage
-
 from app.core.dependencies import (
     get_auth_service,
     get_current_active_user,
     get_current_token,
 )
+from app.core.messages import AuthMessage
 from app.models.user import User
 from app.schemas.auth import (
     ChangePasswordRequest,

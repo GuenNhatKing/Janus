@@ -5,7 +5,6 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from app.core.constants import LABEL_NAME_MAX_LENGTH, LABEL_SLUG_MAX_LENGTH
 from app.schemas.video import LabelResponse
 
-
 LabelName = Annotated[
     str,
     StringConstraints(

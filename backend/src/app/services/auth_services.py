@@ -14,10 +14,10 @@ from app.core.constants import (
 )
 from app.core.enums import OutboxEventStatus, RefreshTokenFamilyStatus, UserRole
 from app.core.exceptions import (
+    EmailAlreadyExistsException,
     EmailNotVerifiedException,
     EmailVerificationOTPAttemptsExceededException,
     EmailVerificationOTPCooldownException,
-    EmailAlreadyExistsException,
     InvalidCredentialsException,
     InvalidEmailVerificationOTPException,
     InvalidTokenException,
@@ -33,7 +33,6 @@ from app.core.security import (
     hash_token,
     verify_password,
 )
-from app.models.email_verification_otp import EmailVerificationOTP
 from app.models.user import User
 from app.repositories.access_token_blacklist import AccessTokenBlacklistRepository
 from app.repositories.email_verification_otp import EmailVerificationOTPRepository

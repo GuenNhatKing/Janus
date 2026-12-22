@@ -3,13 +3,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, status
 
-from app.core.messages import CommentMessage
-
 from app.core.dependencies import (
     get_current_active_user,
     get_optional_current_active_user,
     get_video_service,
 )
+from app.core.messages import CommentMessage
 from app.models.user import User
 from app.schemas.video import (
     VideoCommentListResponse,

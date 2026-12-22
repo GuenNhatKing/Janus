@@ -7,8 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.enums import VideoStatus, VideoVisibility
 from app.core.exceptions import (
     UserCannotFollowSelfException,
-    UserNotFoundException,
     UsernameAlreadyExistsException,
+    UserNotFoundException,
 )
 from app.models.user import User
 from app.models.user_follow import UserFollow

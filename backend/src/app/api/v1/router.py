@@ -8,8 +8,8 @@ from app.api.v1.moderation import (
     appeal_moderation_router,
     comment_moderation_router,
     report_moderation_router,
-    router as moderation_router,
 )
+from app.api.v1.moderation import router as moderation_router
 from app.api.v1.user import router as user_router
 from app.api.v1.video import router as video_router
 

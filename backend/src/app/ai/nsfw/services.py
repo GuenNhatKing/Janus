@@ -1,7 +1,6 @@
 from datetime import datetime, timezone
 from uuid import UUID
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.nsfw.constants import BLOCK_THRESHOLD, MODEL_VERSION, REVIEW_THRESHOLD

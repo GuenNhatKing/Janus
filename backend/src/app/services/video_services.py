@@ -4,7 +4,6 @@ from urllib.parse import urlencode
 from uuid import UUID, uuid4
 
 import jwt
-
 from sqlalchemy import and_, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,20 +17,18 @@ from app.core.enums import (
     ReportStatus,
     UserRole,
     VideoStatus,
-    VideoViolationType,
     VideoVisibility,
 )
 from app.core.exceptions import (
     InvalidCommentParentException,
     InvalidHLSPlaylistException,
     InvalidPlaybackTokenException,
-    InvalidVideoPlaylistPathException,
     InvalidThumbnailPathException,
+    InvalidVideoPlaylistPathException,
     InvalidVideoUpdateException,
     LabelNotFoundException,
     StorageError,
     ThumbnailNotFoundException,
-    VideoThumbnailUpdateNotAllowedException,
     UploadingJobNotFoundException,
     VideoAppealAlreadyOpenException,
     VideoAppealNotAllowedException,
@@ -42,6 +39,7 @@ from app.core.exceptions import (
     VideoNotFoundException,
     VideoPlaybackNotReadyException,
     VideoReportAlreadyExistsException,
+    VideoThumbnailUpdateNotAllowedException,
     VideoUploadEmptyException,
     VideoUploadNotCompletedException,
     VideoUploadURLNotAllowedException,
@@ -54,10 +52,10 @@ from app.models.video import Video
 from app.models.video_appeal import VideoAppeal
 from app.models.video_comment import VideoComment
 from app.models.video_comment_report import VideoCommentReport
-from app.models.video_job import VideoJob
 from app.models.video_report import VideoReport
 from app.repositories.base import Page
 from app.repositories.label import LabelRepository
+from app.repositories.outbox_event import OutboxEventRepository
 from app.repositories.video import VideoRepository
 from app.repositories.video_appeal import VideoAppealRepository
 from app.repositories.video_bookmark import VideoBookmarkRepository
@@ -65,7 +63,6 @@ from app.repositories.video_comment import VideoCommentRepository
 from app.repositories.video_comment_like import VideoCommentLikeRepository
 from app.repositories.video_comment_report import VideoCommentReportRepository
 from app.repositories.video_job import VideoJobRepository
-from app.repositories.outbox_event import OutboxEventRepository
 from app.repositories.video_label import VideoLabelRepository
 from app.repositories.video_like import VideoLikeRepository
 from app.repositories.video_report import VideoReportRepository
@@ -76,9 +73,9 @@ from app.schemas.video import (
     VideoCommentReportCreateRequest,
     VideoCommentUpdateRequest,
     VideoCreateRequest,
+    VideoPlaybackResponse,
     VideoReportCreateRequest,
     VideoUpdateRequest,
-    VideoPlaybackResponse,
     VideoUploadCompleteResponse,
     VideoUploadResponse,
 )
