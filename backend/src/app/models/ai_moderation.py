@@ -32,13 +32,18 @@ class AIModeration(Base):
     __tablename__ = "ai_moderations"
     __table_args__ = (
         CheckConstraint(
-            "max_score >= 0 AND max_score <= 1",
+            "max_score IS NULL OR (max_score >= 0 AND max_score <= 1)",
             name="score_range",
         ),
         CheckConstraint(
             "review_threshold >= 0 AND review_threshold < block_threshold "
             "AND block_threshold <= 1",
             name="threshold_range",
+        ),
+        CheckConstraint(
+            "(status IN ('PENDING', 'RUNNING', 'FAILED') AND max_score IS NULL) "
+            "OR (status IN ('ALLOW', 'REVIEW', 'BLOCK') AND max_score IS NOT NULL)",
+            name="status_score_consistency",
         ),
         UniqueConstraint(
             "video_id",
@@ -73,9 +78,10 @@ class AIModeration(Base):
             name="ai_moderation_status",
             native_enum=False,
         ),
+        default=AIModerationStatus.PENDING,
         nullable=False,
     )
-    max_score: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
+    max_score: Mapped[Decimal | None] = mapped_column(Numeric(5, 4), nullable=True)
     review_threshold: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
     block_threshold: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
     model_version: Mapped[str] = mapped_column(
@@ -91,4 +97,5 @@ class AIModeration(Base):
     video: Mapped[Video] = relationship(back_populates="ai_moderations")
     evidences: Mapped[list[AIModerationEvidence]] = relationship(
         back_populates="ai_moderation",
+        cascade="all, delete-orphan",
     )

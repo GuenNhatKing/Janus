@@ -1,4 +1,4 @@
-"""create AI moderation tables
+"""create AI moderation tables with thresholds and processing statuses
 
 Revision ID: 6f2a8c9d1e43
 Revises: 71764b2438c5
@@ -21,11 +21,7 @@ def upgrade() -> None:
     op.create_table(
         "ai_moderations",
         sa.Column("id", sa.Uuid(), nullable=False),
-        sa.Column(
-            "video_id",
-            sa.Uuid(),
-            nullable=False,
-        ),
+        sa.Column("video_id", sa.Uuid(), nullable=False),
         sa.Column(
             "category",
             sa.Enum(
@@ -39,15 +35,20 @@ def upgrade() -> None:
         sa.Column(
             "status",
             sa.Enum(
+                "PENDING",
+                "RUNNING",
                 "ALLOW",
                 "REVIEW",
                 "BLOCK",
+                "FAILED",
                 name="ai_moderation_status",
                 native_enum=False,
             ),
             nullable=False,
         ),
-        sa.Column("max_score", sa.Numeric(precision=5, scale=4), nullable=False),
+        sa.Column("max_score", sa.Numeric(precision=5, scale=4), nullable=True),
+        sa.Column("review_threshold", sa.Numeric(precision=5, scale=4), nullable=False),
+        sa.Column("block_threshold", sa.Numeric(precision=5, scale=4), nullable=False),
         sa.Column("model_version", sa.String(length=100), nullable=False),
         sa.Column(
             "created_at",
@@ -56,8 +57,18 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.CheckConstraint(
-            "max_score >= 0 AND max_score <= 1",
+            "max_score IS NULL OR (max_score >= 0 AND max_score <= 1)",
             name=op.f("ck_ai_moderations_score_range"),
+        ),
+        sa.CheckConstraint(
+            "review_threshold >= 0 AND review_threshold < block_threshold "
+            "AND block_threshold <= 1",
+            name=op.f("ck_ai_moderations_threshold_range"),
+        ),
+        sa.CheckConstraint(
+            "(status IN ('PENDING', 'RUNNING', 'FAILED') AND max_score IS NULL) "
+            "OR (status IN ('ALLOW', 'REVIEW', 'BLOCK') AND max_score IS NOT NULL)",
+            name=op.f("ck_ai_moderations_status_score_consistency"),
         ),
         sa.ForeignKeyConstraint(
             ["video_id"],

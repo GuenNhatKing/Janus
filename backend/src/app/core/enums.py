@@ -25,9 +25,12 @@ class AIModerationCategory(str, Enum):
 
 
 class AIModerationStatus(str, Enum):
+    PENDING = "PENDING"
+    RUNNING = "RUNNING"
     ALLOW = "ALLOW"
     REVIEW = "REVIEW"
     BLOCK = "BLOCK"
+    FAILED = "FAILED"
 
 
 class VideoVisibility(str, Enum):
