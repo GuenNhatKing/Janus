@@ -198,6 +198,7 @@ class AIModerationService:
             if video.published_at is None:
                 video.published_at = datetime.now(timezone.utc)
 
+    # Lock order: Video -> AIModeration rows -> VideoJob -> OutboxEvent.
     async def process_moderation(
         self,
         video_id: UUID,
@@ -264,6 +265,7 @@ class AIModerationService:
 
             if video.status == VideoStatus.FAILED:
                 moderation.status = AIModerationStatus.FAILED
+                await self.check_ai_moderations(video_id)
                 self._fail_job(
                     job,
                     event,
