@@ -16,8 +16,9 @@ from app.core.validator import NonEmptyStr
 
 
 class VideoCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     mime_type: Literal["video/mp4"] = "video/mp4"
-    size_bytes: int = Field(gt=0)
     caption: str | None = Field(default=None, max_length=VIDEO_CAPTION_MAX_LENGTH)
     description: str | None = None
     visibility: VideoVisibility = VideoVisibility.PUBLIC
@@ -112,7 +113,7 @@ class VideoResponse(BaseModel):
     thumbnail_path: str | None
     hls_master_path: str | None
     mime_type: str
-    size_bytes: int
+    size_bytes: int | None
     video_duration_ms: int | None
     width: int | None
     height: int | None

@@ -42,6 +42,7 @@ from app.core.exceptions import (
     VideoNotFoundException,
     VideoPlaybackNotReadyException,
     VideoReportAlreadyExistsException,
+    VideoUploadEmptyException,
     VideoUploadNotCompletedException,
     VideoUploadURLNotAllowedException,
 )
@@ -176,7 +177,6 @@ class VideoService:
                     "owner_id": owner.id,
                     "storage_path": storage_path,
                     "mime_type": payload.mime_type,
-                    "size_bytes": payload.size_bytes,
                     "caption": payload.caption,
                     "description": payload.description,
                     "visibility": payload.visibility,
@@ -247,10 +247,14 @@ class VideoService:
         )
         if upload_job is None:
             raise UploadingJobNotFoundException()
-        if not await self.storage_service.file_exists(video.storage_path):
+        size_bytes = await self.storage_service.get_file_size(video.storage_path)
+        if size_bytes is None:
             raise VideoUploadNotCompletedException()
+        if size_bytes == 0:
+            raise VideoUploadEmptyException()
 
         try:
+            video.size_bytes = size_bytes
             upload_job.status = JobStatus.SUCCEEDED
             upload_job.completed_at = datetime.now(timezone.utc)
             upload_job.error_message = None

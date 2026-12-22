@@ -236,20 +236,23 @@ class StorageService:
             logger.exception("Không thể liệt kê objects với prefix: %s", prefix)
             raise StorageError(StorageMessage.LIST_FAILED.value) from exc
 
-    async def file_exists(self, key: str) -> bool:
+    async def get_file_size(self, key: str) -> int | None:
         try:
             async with self._get_s3_client() as s3:
-                await s3.head_object(
+                response = await s3.head_object(
                     Bucket=settings.s3_bucket_name,
                     Key=key,
                 )
-            return True
+            return response["ContentLength"]
         except ClientError as exc:
             if self._is_not_found_error(exc):
-                return False
+                return None
 
-            logger.exception("Không thể kiểm tra object: %s", key)
+            logger.exception("Không thể lấy dung lượng object: %s", key)
             raise StorageError(StorageMessage.FILE_EXISTS_CHECK_FAILED.value) from exc
         except BotoCoreError as exc:
-            logger.exception("Không thể kiểm tra object: %s", key)
+            logger.exception("Không thể lấy dung lượng object: %s", key)
             raise StorageError(StorageMessage.FILE_EXISTS_CHECK_FAILED.value) from exc
+
+    async def file_exists(self, key: str) -> bool:
+        return await self.get_file_size(key) is not None

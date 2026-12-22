@@ -64,6 +64,7 @@ class VideoMessage(str, Enum):
     NOT_FOUND = "Không tìm thấy video"
     FORBIDDEN = "Bạn không có quyền thực hiện thao tác này"
     UPLOAD_NOT_COMPLETED = "Không tìm thấy file video đã tải lên"
+    UPLOAD_EMPTY = "File video tải lên không được để trống"
     UPLOAD_ALREADY_CONFIRMED = "Upload đã được xác nhận trước đó"
     UPLOAD_COMPLETED = "Upload hoàn tất, video đang chờ chuyển mã"
     UPLOAD_URL_RENEWAL_NOT_ALLOWED = (
