@@ -1,11 +1,11 @@
 from datetime import datetime
 from decimal import Decimal
-from enum import Enum
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.enums import (
+    AdminAssignableRole,
     AIModerationCategory,
     AIModerationStatus,
     JobName,
@@ -13,12 +13,6 @@ from app.core.enums import (
     UserRole,
     VideoStatus,
 )
-
-
-class AdminAssignableRole(str, Enum):
-    USER = "USER"
-    MODERATOR = "MODERATOR"
-    ADMIN = "ADMIN"
 
 
 class AdminUserUpdateRequest(BaseModel):

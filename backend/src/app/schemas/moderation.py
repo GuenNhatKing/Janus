@@ -1,15 +1,17 @@
 from datetime import datetime
-from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
 from app.core.enums import (
-    UserModerationActionType,
-    UserRole,
+    AppealDecisionStatus,
     AppealStatus,
     ModerationStatus,
+    ReportResolutionStatus,
     ReportStatus,
+    UserModerationActionType,
+    UserRole,
+    UserSuspensionDuration,
     VideoStatus,
     VideoViolationType,
     VideoVisibility,
@@ -70,7 +72,7 @@ class ModerationReportListResponse(BaseModel):
 class ModerationReportUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    status: Literal["RESOLVED", "DISMISSED"]
+    status: ReportResolutionStatus
 
 
 class ModerationAppealResponse(BaseModel):
@@ -101,7 +103,7 @@ class ModerationAppealListResponse(BaseModel):
 class ModerationAppealUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    status: Literal["APPROVED", "REJECTED"]
+    status: AppealDecisionStatus
     decision_reason: NonEmptyStr | None = None
 
 
@@ -196,12 +198,16 @@ class UserModerationActionCreateRequest(BaseModel):
     comment_id: UUID | None = None
 
 
-class UserModerationWarningCreateRequest(UserModerationActionCreateRequest):
-    pass
+class UserModerationWarningCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: NonEmptyStr
+    video_id: UUID | None = None
+    comment_id: UUID | None = None
 
 
 class UserModerationSuspensionCreateRequest(UserModerationActionCreateRequest):
-    duration_days: Literal[3, 7, 14, 30]
+    duration_days: UserSuspensionDuration
 
 
 class ModerationTargetUserResponse(BaseModel):

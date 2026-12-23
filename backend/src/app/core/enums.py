@@ -1,4 +1,4 @@
-from enum import Enum
+from enum import Enum, IntEnum
 
 
 class UserRole(str, Enum):
@@ -6,6 +6,12 @@ class UserRole(str, Enum):
     MODERATOR = "MODERATOR"
     ADMIN = "ADMIN"
     SUPER_ADMIN = "SUPER_ADMIN"
+
+
+class AdminAssignableRole(str, Enum):
+    USER = "USER"
+    MODERATOR = "MODERATOR"
+    ADMIN = "ADMIN"
 
 
 class VideoStatus(str, Enum):
@@ -38,6 +44,10 @@ class VideoVisibility(str, Enum):
     PRIVATE = "PRIVATE"
 
 
+class VideoMimeType(str, Enum):
+    MP4 = "video/mp4"
+
+
 class JobName(str, Enum):
     UPLOADING = "UPLOADING"
     TRANSCODING = "TRANSCODING"
@@ -58,6 +68,11 @@ class ReportStatus(str, Enum):
     DISMISSED = "DISMISSED"
 
 
+class ReportResolutionStatus(str, Enum):
+    RESOLVED = "RESOLVED"
+    DISMISSED = "DISMISSED"
+
+
 class ModerationStatus(str, Enum):
     APPROVE = "APPROVE"
     REJECT = "REJECT"
@@ -70,8 +85,20 @@ class UserModerationActionType(str, Enum):
     SUSPENSION = "SUSPENSION"
 
 
+class UserSuspensionDuration(IntEnum):
+    THREE_DAYS = 3
+    SEVEN_DAYS = 7
+    FOURTEEN_DAYS = 14
+    THIRTY_DAYS = 30
+
+
 class AppealStatus(str, Enum):
     OPEN = "OPEN"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+
+
+class AppealDecisionStatus(str, Enum):
     APPROVED = "APPROVED"
     REJECTED = "REJECTED"
 

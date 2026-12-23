@@ -1,5 +1,4 @@
 from datetime import datetime
-from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -8,6 +7,7 @@ from app.core.constants import VIDEO_CAPTION_MAX_LENGTH
 from app.core.enums import (
     AppealStatus,
     ReportStatus,
+    VideoMimeType,
     VideoStatus,
     VideoViolationType,
     VideoVisibility,
@@ -18,7 +18,7 @@ from app.core.validator import NonEmptyStr
 class VideoCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    mime_type: Literal["video/mp4"] = "video/mp4"
+    mime_type: VideoMimeType = VideoMimeType.MP4
     caption: str | None = Field(default=None, max_length=VIDEO_CAPTION_MAX_LENGTH)
     description: str | None = None
     visibility: VideoVisibility = VideoVisibility.PUBLIC

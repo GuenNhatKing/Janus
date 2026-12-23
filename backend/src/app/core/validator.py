@@ -4,6 +4,7 @@ from pydantic import AfterValidator, BeforeValidator, EmailStr, StringConstraint
 
 from app.core.constants import (
     DISPLAY_NAME_MAX_LENGTH,
+    EMAIL_OTP_LENGTH,
     PASSWORD_MIN_LENGTH,
     USERNAME_MAX_LENGTH,
 )
@@ -105,3 +106,8 @@ ValidEmail = Annotated[
 ]
 
 NonEmptyStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+ValidEmailOTP = Annotated[
+    str,
+    StringConstraints(pattern=rf"^\d{{{EMAIL_OTP_LENGTH}}}$"),
+]

@@ -1,14 +1,15 @@
 from datetime import datetime
-from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, StringConstraints
+from pydantic import BaseModel, ConfigDict, EmailStr
 
+from app.core.constants import TOKEN_TYPE_BEARER
 from app.core.enums import UserRole
 from app.core.validator import (
     NonEmptyStr,
     ValidDisplayName,
     ValidEmail,
+    ValidEmailOTP,
     ValidPassword,
     ValidUsername,
 )
@@ -31,7 +32,7 @@ class EmailVerificationConfirmRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     email: ValidEmail
-    otp: Annotated[str, StringConstraints(pattern=r"^\d{6}$")]
+    otp: ValidEmailOTP
 
 
 class RefreshTokenRequest(BaseModel):
@@ -62,7 +63,7 @@ class UserResponse(BaseModel):
 class TokenResponse(BaseModel):
     access_token: str
     refresh_token: str
-    token_type: str = "bearer"
+    token_type: str = TOKEN_TYPE_BEARER
 
 
 class MessageResponse(BaseModel):
