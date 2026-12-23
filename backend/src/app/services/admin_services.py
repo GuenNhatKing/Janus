@@ -218,7 +218,6 @@ class AdminService:
             await self.db.rollback()
             raise
 
-
     async def list_jobs(
         self,
         page: int,
@@ -245,10 +244,11 @@ class AdminService:
 
         moderation = None
         if job.job_name in AI_JOB_CONFIG:
-            category = AI_JOB_CONFIG[job.job_name][0]
-            moderation = await self.ai_moderation_repo.get_latest_by_video_and_category(
+            category, model_version, _ = AI_JOB_CONFIG[job.job_name]
+            moderation = await self.ai_moderation_repo.get_by_video_category_version(
                 video_id=job.video_id,
                 category=category,
+                model_version=model_version,
             )
 
         return job, moderation
@@ -331,6 +331,8 @@ class AdminService:
                 }
             )
             await self.db.commit()
+            await self.db.refresh(job)
+            await self.db.refresh(event)
             return job, event
         except Exception:
             await self.db.rollback()

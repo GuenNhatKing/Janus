@@ -53,7 +53,6 @@ class AdminUserListResponse(BaseModel):
     total_pages: int
 
 
-
 class AdminJobResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

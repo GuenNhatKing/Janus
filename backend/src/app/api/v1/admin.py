@@ -128,7 +128,6 @@ async def delete_admin_video(
     return VideoMessageResponse(message=VideoMessage.VIDEO_DELETED.value)
 
 
-
 @router.get(
     "/jobs",
     response_model=AdminJobListResponse,
@@ -201,6 +200,7 @@ async def retry_admin_job(
         status=job.status,
         outbox_event_id=event.id,
     )
+
 
 @router.post(
     "/labels",

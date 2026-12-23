@@ -36,7 +36,6 @@ class VideoJobRepository(BaseRepository[VideoJob]):
         result = await self.db.execute(stmt)
         return result.scalar_one_or_none()
 
-
     async def get_with_filters(
         self,
         page: int,
