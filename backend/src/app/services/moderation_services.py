@@ -437,7 +437,12 @@ class ModerationService:
                 }
             )
             review_id = review.id
-            if payload.status == ModerationStatus.REJECT:
+            if payload.status == ModerationStatus.APPROVE:
+                video.status = VideoStatus.PUBLISHED
+                if video.published_at is None:
+                    video.published_at = datetime.now(timezone.utc)
+            else:
+                video.status = VideoStatus.REJECTED
                 await self.user_action_repo.create(
                     {
                         "user_id": video.owner_id,
