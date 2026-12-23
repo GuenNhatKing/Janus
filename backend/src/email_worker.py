@@ -10,7 +10,7 @@ from arq.worker import Retry
 from app.core.config import settings
 from app.core.constants import EMAIL_QUEUE_NAME
 from app.core.db_session import AsyncSessionLocal
-from app.core.enums import OutboxEventStatus, UserModerationActionType
+from app.core.enums import OutboxEventStatus
 from app.core.job_payloads import (
     UserModerationActionEmailJobPayload,
     VerificationOTPJobPayload,

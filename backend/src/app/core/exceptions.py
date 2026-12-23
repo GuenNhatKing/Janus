@@ -126,9 +126,13 @@ class UserSuspendedException(AppException):
     def __init__(self, expires_at: datetime) -> None:
         if expires_at.tzinfo is None:
             expires_at = expires_at.replace(tzinfo=timezone.utc)
-        expiration = expires_at.astimezone(timezone.utc).strftime("%d/%m/%Y %H:%M UTC")
+        expiration = expires_at.astimezone(timezone.utc).strftime(
+            "%d/%m/%Y %H:%M UTC"
+        )
         super().__init__(
-            UserEnforcementMessage.USER_SUSPENDED.value.format(expires_at=expiration),
+            UserEnforcementMessage.USER_SUSPENDED.value.format(
+                expires_at=expiration
+            ),
             403,
         )
 

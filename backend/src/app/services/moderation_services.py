@@ -7,9 +7,9 @@ from app.core.enums import (
     AppealStatus,
     ModerationStatus,
     OutboxEventStatus,
+    ReportStatus,
     UserModerationActionType,
     UserRole,
-    ReportStatus,
     VideoStatus,
     VideoViolationType,
     VideoVisibility,
@@ -28,15 +28,15 @@ from app.core.exceptions import (
     VideoNotFoundException,
     VideoNotPendingReviewException,
     VideoReportAlreadyProcessedException,
-    VideoReportNotFoundException,
-    UserNotFoundException,
     PermissionDeniedException,
+    UserNotFoundException,
+    VideoReportNotFoundException,
 )
 from app.core.constants import EMAIL_MODERATION_ACTION_TASK
 from app.core.messages import ModerationMessage, UserEnforcementMessage
 from app.models.moderation_review import ModerationReview
-from app.models.user_moderation_action import UserModerationAction
 from app.models.user import User
+from app.models.user_moderation_action import UserModerationAction
 from app.models.video import Video
 from app.models.video_appeal import VideoAppeal
 from app.models.video_comment import VideoComment
@@ -47,10 +47,10 @@ from app.repositories.video import VideoRepository
 from app.repositories.video_appeal import VideoAppealRepository
 from app.repositories.video_comment import VideoCommentRepository
 from app.repositories.video_comment_report import VideoCommentReportRepository
-from app.repositories.video_report import VideoReportRepository
+from app.repositories.outbox_event import OutboxEventRepository
 from app.repositories.user import UserRepository
 from app.repositories.user_moderation_action import UserModerationActionRepository
-from app.repositories.outbox_event import OutboxEventRepository
+from app.repositories.video_report import VideoReportRepository
 from app.schemas.moderation import (
     ModerationAppealUpdateRequest,
     ModerationReportUpdateRequest,
