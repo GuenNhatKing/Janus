@@ -283,11 +283,24 @@ class ModerationService:
         if has_rejected_video:
             raise ModeratorCannotReviewOwnRejectionException()
 
+        video = None
+        is_approved = payload.status.value == AppealStatus.APPROVED.value
+        if is_approved:
+            video = await self.video_repo.get_by_id_for_update(appeal.video_id)
+            if video is None or video.deleted_at is not None:
+                raise VideoNotFoundException()
+
         try:
+            now = datetime.now(timezone.utc)
             appeal.status = AppealStatus(payload.status)
             appeal.moderator_id = moderator.id
             appeal.decision_reason = payload.decision_reason
-            appeal.decided_at = datetime.now(timezone.utc)
+            appeal.decided_at = now
+            if video is not None:
+                video.status = VideoStatus.PUBLISHED
+                if video.published_at is None:
+                    video.published_at = now
+
             await self.audit_repo.create(
                 {
                     "actor_id": moderator.id,
@@ -295,7 +308,7 @@ class ModerationService:
                     "actor_username": moderator.username,
                     "action": (
                         AuditAction.APPEAL_APPROVED
-                        if payload.status.value == AppealStatus.APPROVED.value
+                        if is_approved
                         else AuditAction.APPEAL_REJECTED
                     ),
                     "target_type": AuditTargetType.VIDEO_APPEAL,
