@@ -10,8 +10,11 @@ from arq.worker import Retry
 from app.core.config import settings
 from app.core.constants import EMAIL_QUEUE_NAME
 from app.core.db_session import AsyncSessionLocal
-from app.core.enums import OutboxEventStatus
-from app.core.job_payloads import VerificationOTPJobPayload
+from app.core.enums import OutboxEventStatus, UserModerationActionType
+from app.core.job_payloads import (
+    UserModerationActionEmailJobPayload,
+    VerificationOTPJobPayload,
+)
 from app.core.security import hash_email_otp
 from app.repositories.email_verification_otp import EmailVerificationOTPRepository
 from app.repositories.outbox_event import OutboxEventRepository
@@ -80,6 +83,41 @@ async def send_verification_otp(
         await db.commit()
 
 
+async def send_user_moderation_action_email(
+    ctx: dict[str, Any],
+    payload: UserModerationActionEmailJobPayload,
+) -> None:
+    job_try = int(ctx["job_try"])
+    async with AsyncSessionLocal() as db:
+        outbox_repo = OutboxEventRepository(db)
+        event = await outbox_repo.get_by_id_for_update(payload.event_id)
+        if event is None or event.status in {
+            OutboxEventStatus.COMPLETED,
+            OutboxEventStatus.FAILED,
+            OutboxEventStatus.EXPIRED,
+        }:
+            return
+        event.status = OutboxEventStatus.ENQUEUED
+        event.payload = None
+        try:
+            await EmailService().send_user_moderation_action(
+                recipient=payload.recipient,
+                display_name=payload.display_name,
+                action_type=payload.action_type,
+                reason=payload.reason,
+                expires_at=payload.expires_at,
+            )
+        except Exception:
+            if job_try >= MAX_EMAIL_JOB_TRIES:
+                event.status = OutboxEventStatus.FAILED
+                await db.commit()
+                raise
+            await db.rollback()
+            raise Retry()
+        event.status = OutboxEventStatus.COMPLETED
+        await db.commit()
+
+
 _redis_settings = RedisSettings.from_dsn(settings.redis_url)
 _redis_settings = replace(
     _redis_settings,
@@ -91,6 +129,7 @@ _redis_settings = replace(
 class EmailWorkerSettings:
     functions = [
         func(send_verification_otp, keep_result=0),
+        func(send_user_moderation_action_email, keep_result=0),
     ]
     redis_settings = _redis_settings
     queue_name = EMAIL_QUEUE_NAME

@@ -8,6 +8,7 @@ from .outbox_event import OutboxEvent
 from .refresh_token import RefreshToken
 from .refresh_token_family import RefreshTokenFamily
 from .user import User
+from .user_moderation_action import UserModerationAction
 from .user_follow import UserFollow
 from .video import Video
 from .video_appeal import VideoAppeal
@@ -31,6 +32,7 @@ __all__ = [
     "RefreshToken",
     "RefreshTokenFamily",
     "User",
+    "UserModerationAction",
     "UserFollow",
     "Video",
     "VideoAppeal",

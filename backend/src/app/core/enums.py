@@ -63,6 +63,13 @@ class ModerationStatus(str, Enum):
     REJECT = "REJECT"
 
 
+class UserModerationActionType(str, Enum):
+    VIDEO_REJECTED = "VIDEO_REJECTED"
+    COMMENT_REMOVED = "COMMENT_REMOVED"
+    WARNING = "WARNING"
+    SUSPENSION = "SUSPENSION"
+
+
 class AppealStatus(str, Enum):
     OPEN = "OPEN"
     APPROVED = "APPROVED"

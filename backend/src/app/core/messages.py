@@ -194,6 +194,13 @@ class ModerationMessage(str, Enum):
     COMMENT_HIDDEN = "Ẩn bình luận vi phạm thành công"
 
 
+class UserEnforcementMessage(str, Enum):
+    ONLY_ONE_CONTEXT = "Chỉ được liên kết một video hoặc một bình luận"
+    INVALID_CONTEXT = "Video hoặc bình luận không thuộc người dùng này"
+    COMMENT_REMOVED_REASON = "Moderator đã xác nhận bình luận vi phạm quy định cộng đồng"
+    USER_SUSPENDED = "Bạn đang bị đình chỉ quyền đăng video và bình luận đến {expires_at}"
+
+
 class AdminMessage(str, Enum):
     JOB_NOT_FOUND = "Không tìm thấy video job"
     JOB_RETRY_NOT_ALLOWED = (

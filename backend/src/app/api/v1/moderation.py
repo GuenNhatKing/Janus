@@ -30,6 +30,11 @@ from app.schemas.moderation import (
     ModerationReviewResponse,
     ModerationVideoListResponse,
     ModerationVideoResponse,
+    ModerationTargetUserResponse,
+    UserModerationActionResponse,
+    UserModerationHistoryResponse,
+    UserModerationWarningCreateRequest,
+    UserModerationSuspensionCreateRequest,
 )
 from app.schemas.video import VideoMessageResponse
 from app.services.moderation_services import ModerationService
@@ -259,7 +264,10 @@ async def delete_moderation_comment(
         Depends(get_moderation_service),
     ],
 ) -> VideoMessageResponse:
-    await moderation_service.delete_comment(comment_id)
+    await moderation_service.delete_comment(
+        comment_id=comment_id,
+        moderator=current_moderator,
+    )
     return VideoMessageResponse(message=ModerationMessage.COMMENT_HIDDEN.value)
 
 
@@ -438,3 +446,90 @@ async def update_moderation_appeal(
         payload=payload,
     )
     return ModerationAppealResponse.model_validate(appeal)
+
+
+
+user_moderation_router = APIRouter(
+    prefix="/mod/users",
+    tags=["User Enforcement"],
+)
+
+
+@user_moderation_router.get(
+    "/{user_id}",
+    response_model=UserModerationHistoryResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Lấy lịch sử vi phạm của người dùng",
+)
+async def get_moderation_user_history(
+    user_id: UUID,
+    moderation_service: Annotated[
+        ModerationService,
+        Depends(get_moderation_service),
+    ],
+    current_user: Annotated[User, Depends(get_current_moderator_or_admin)],
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> UserModerationHistoryResponse:
+    user, result = await moderation_service.get_user_moderation_history(
+        user_id=user_id,
+        page=page,
+        page_size=page_size,
+    )
+    return UserModerationHistoryResponse(
+        user=ModerationTargetUserResponse.model_validate(user),
+        items=[
+            UserModerationActionResponse.model_validate(action)
+            for action in result.items
+        ],
+        total=result.total,
+        page=result.page,
+        page_size=result.page_size,
+        total_pages=result.total_pages,
+    )
+
+
+@user_moderation_router.post(
+    "/{user_id}/warnings",
+    response_model=UserModerationActionResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Gửi cảnh báo vi phạm cho người dùng",
+)
+async def create_user_warning(
+    user_id: UUID,
+    payload: UserModerationWarningCreateRequest,
+    current_moderator: Annotated[User, Depends(get_current_moderator)],
+    moderation_service: Annotated[
+        ModerationService,
+        Depends(get_moderation_service),
+    ],
+) -> UserModerationActionResponse:
+    action = await moderation_service.create_user_warning(
+        user_id=user_id,
+        moderator=current_moderator,
+        payload=payload,
+    )
+    return UserModerationActionResponse.model_validate(action)
+
+
+@user_moderation_router.post(
+    "/{user_id}/suspend",
+    response_model=UserModerationActionResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Tạm đình chỉ quyền đăng video và bình luận",
+)
+async def suspend_user(
+    user_id: UUID,
+    payload: UserModerationSuspensionCreateRequest,
+    current_moderator: Annotated[User, Depends(get_current_moderator)],
+    moderation_service: Annotated[
+        ModerationService,
+        Depends(get_moderation_service),
+    ],
+) -> UserModerationActionResponse:
+    action = await moderation_service.suspend_user(
+        user_id=user_id,
+        moderator=current_moderator,
+        payload=payload,
+    )
+    return UserModerationActionResponse.model_validate(action)

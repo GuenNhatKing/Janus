@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from app.core.messages import (
     AdminMessage,
     AuthMessage,
@@ -5,6 +7,7 @@ from app.core.messages import (
     LabelMessage,
     ModerationMessage,
     StorageMessage,
+    UserEnforcementMessage,
     UserMessage,
     VideoMessage,
 )
@@ -112,6 +115,22 @@ class StorageError(AppException):
 class StorageFileNotFoundException(AppException):
     def __init__(self, key: str) -> None:
         super().__init__(f"{StorageMessage.FILE_NOT_FOUND.value}: {key}", 404)
+
+
+class InvalidUserModerationActionException(AppException):
+    def __init__(self, message: str) -> None:
+        super().__init__(message, 422)
+
+
+class UserSuspendedException(AppException):
+    def __init__(self, expires_at: datetime) -> None:
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        expiration = expires_at.astimezone(timezone.utc).strftime("%d/%m/%Y %H:%M UTC")
+        super().__init__(
+            UserEnforcementMessage.USER_SUSPENDED.value.format(expires_at=expiration),
+            403,
+        )
 
 
 class UserNotFoundException(AppException):

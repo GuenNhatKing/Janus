@@ -5,6 +5,8 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 
 from app.core.enums import (
+    UserModerationActionType,
+    UserRole,
     AppealStatus,
     ModerationStatus,
     ReportStatus,
@@ -179,6 +181,58 @@ class ModerationReviewResponse(BaseModel):
 
 class ModerationReviewListResponse(BaseModel):
     items: list[ModerationReviewResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+
+
+
+class UserModerationActionCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: NonEmptyStr
+    video_id: UUID | None = None
+    comment_id: UUID | None = None
+
+
+class UserModerationWarningCreateRequest(UserModerationActionCreateRequest):
+    pass
+
+
+class UserModerationSuspensionCreateRequest(UserModerationActionCreateRequest):
+    duration_days: Literal[3, 7, 14, 30]
+
+
+class ModerationTargetUserResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    email: str
+    username: str
+    display_name: str
+    avatar_url: str | None
+    role: UserRole
+
+
+class UserModerationActionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    user_id: UUID
+    moderator_id: UUID | None
+    moderator: ModerationUserResponse | None
+    action_type: UserModerationActionType
+    reason: str
+    video_id: UUID | None
+    comment_id: UUID | None
+    expires_at: datetime | None
+    created_at: datetime
+
+
+class UserModerationHistoryResponse(BaseModel):
+    user: ModerationTargetUserResponse
+    items: list[UserModerationActionResponse]
     total: int
     page: int
     page_size: int

@@ -39,6 +39,8 @@ from app.core.exceptions import (
     VideoNotFoundException,
     VideoPlaybackNotReadyException,
     VideoReportAlreadyExistsException,
+    UserNotFoundException,
+    UserSuspendedException,
     VideoThumbnailUpdateNotAllowedException,
     VideoUploadEmptyException,
     VideoUploadNotCompletedException,
@@ -66,6 +68,8 @@ from app.repositories.video_job import VideoJobRepository
 from app.repositories.video_label import VideoLabelRepository
 from app.repositories.video_like import VideoLikeRepository
 from app.repositories.video_report import VideoReportRepository
+from app.repositories.user import UserRepository
+from app.repositories.user_moderation_action import UserModerationActionRepository
 from app.schemas.video import (
     ThumbnailUploadResponse,
     VideoAppealCreateRequest,
@@ -94,6 +98,8 @@ class VideoService:
         self.db = db
         self.storage_service = storage_service
         self.video_repo = VideoRepository(db)
+        self.user_repo = UserRepository(db)
+        self.user_action_repo = UserModerationActionRepository(db)
         self.video_job_repo = VideoJobRepository(db)
         self.outbox_repo = OutboxEventRepository(db)
         self.label_repo = LabelRepository(db)
@@ -159,6 +165,20 @@ class VideoService:
         self._ensure_video_is_visible(video, current_user)
         return video
 
+    async def _ensure_user_can_post(self, user: User) -> None:
+        locked_user = await self.user_repo.get_by_id_for_update(user.id)
+        if locked_user is None or locked_user.deleted_at is not None:
+            raise UserNotFoundException()
+        expires_at = await self.user_action_repo.get_active_suspension_expires_at(
+            user_id=user.id,
+            now=datetime.now(timezone.utc),
+        )
+        if expires_at is None:
+            return
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        raise UserSuspendedException(expires_at)
+
     async def create_video(
         self,
         owner: User,
@@ -168,6 +188,7 @@ class VideoService:
         storage_path = self._get_source_path(video_id)
 
         try:
+            await self._ensure_user_can_post(owner)
             video = await self.video_repo.create(
                 {
                     "id": video_id,
@@ -859,6 +880,7 @@ class VideoService:
         author: User,
         payload: VideoCommentCreateRequest,
     ) -> VideoComment:
+        await self._ensure_user_can_post(author)
         video = await self._get_visible_video_for_update(video_id, author)
         if not video.allow_comments:
             raise VideoCommentsDisabledException()

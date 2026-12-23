@@ -24,6 +24,21 @@ class VideoCommentReportRepository(BaseRepository[VideoCommentReport]):
         result = await self.db.execute(stmt)
         return result.scalar_one_or_none()
 
+    async def get_open_by_comment_id(
+        self,
+        comment_id: UUID,
+    ) -> list[VideoCommentReport]:
+        stmt = (
+            select(VideoCommentReport)
+            .where(
+                VideoCommentReport.comment_id == comment_id,
+                VideoCommentReport.status == ReportStatus.OPEN,
+            )
+            .order_by(VideoCommentReport.created_at, VideoCommentReport.id)
+        )
+        result = await self.db.execute(stmt)
+        return list(result.scalars().all())
+
     async def resolve_open_reports(self, comment_ids: list[UUID]) -> None:
         if not comment_ids:
             return

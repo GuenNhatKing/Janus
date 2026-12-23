@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -6,6 +6,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.enums import (
     AppealStatus,
     ModerationStatus,
+    OutboxEventStatus,
+    UserModerationActionType,
+    UserRole,
     ReportStatus,
     VideoStatus,
     VideoViolationType,
@@ -13,6 +16,7 @@ from app.core.enums import (
 )
 from app.core.exceptions import (
     InvalidModerationReviewException,
+    InvalidUserModerationActionException,
     ModerationClaimConflictException,
     ModerationClaimNotFoundException,
     ModerationClaimPermissionException,
@@ -25,9 +29,13 @@ from app.core.exceptions import (
     VideoNotPendingReviewException,
     VideoReportAlreadyProcessedException,
     VideoReportNotFoundException,
+    UserNotFoundException,
+    PermissionDeniedException,
 )
-from app.core.messages import ModerationMessage
+from app.core.constants import EMAIL_MODERATION_ACTION_TASK
+from app.core.messages import ModerationMessage, UserEnforcementMessage
 from app.models.moderation_review import ModerationReview
+from app.models.user_moderation_action import UserModerationAction
 from app.models.user import User
 from app.models.video import Video
 from app.models.video_appeal import VideoAppeal
@@ -40,10 +48,15 @@ from app.repositories.video_appeal import VideoAppealRepository
 from app.repositories.video_comment import VideoCommentRepository
 from app.repositories.video_comment_report import VideoCommentReportRepository
 from app.repositories.video_report import VideoReportRepository
+from app.repositories.user import UserRepository
+from app.repositories.user_moderation_action import UserModerationActionRepository
+from app.repositories.outbox_event import OutboxEventRepository
 from app.schemas.moderation import (
     ModerationAppealUpdateRequest,
     ModerationReportUpdateRequest,
     ModerationReviewCreateRequest,
+    UserModerationWarningCreateRequest,
+    UserModerationSuspensionCreateRequest,
 )
 
 
@@ -56,6 +69,9 @@ class ModerationService:
         self.comment_report_repo = VideoCommentReportRepository(db)
         self.report_repo = VideoReportRepository(db)
         self.appeal_repo = VideoAppealRepository(db)
+        self.user_repo = UserRepository(db)
+        self.user_action_repo = UserModerationActionRepository(db)
+        self.outbox_repo = OutboxEventRepository(db)
 
     async def list_videos(
         self,
@@ -95,7 +111,7 @@ class ModerationService:
             author_id=author_id,
         )
 
-    async def delete_comment(self, comment_id: UUID) -> None:
+    async def delete_comment(self, comment_id: UUID, moderator: User) -> None:
         comment = await self.comment_repo.get_by_id(comment_id)
         if comment is None or comment.deleted_at is not None:
             raise VideoCommentNotFoundException()
@@ -129,6 +145,15 @@ class ModerationService:
                 if parent is not None and parent.deleted_at is None:
                     parent.reply_count = max(0, parent.reply_count - 1)
 
+            await self.user_action_repo.create(
+                {
+                    "user_id": comment.author_id,
+                    "moderator_id": moderator.id,
+                    "action_type": UserModerationActionType.COMMENT_REMOVED,
+                    "reason": UserEnforcementMessage.COMMENT_REMOVED_REASON.value,
+                    "comment_id": comment.id,
+                }
+            )
             comment.deleted_at = deleted_at
             video.comment_count = max(0, video.comment_count - deleted_count)
             await self.comment_report_repo.resolve_open_reports(comment_ids)
@@ -333,6 +358,16 @@ class ModerationService:
                 }
             )
             review_id = review.id
+            if payload.status == ModerationStatus.REJECT:
+                await self.user_action_repo.create(
+                    {
+                        "user_id": video.owner_id,
+                        "moderator_id": moderator.id,
+                        "action_type": UserModerationActionType.VIDEO_REJECTED,
+                        "reason": payload.reject_reason,
+                        "video_id": video.id,
+                    }
+                )
             video.claimed_by_id = None
             video.claimed_at = None
             await self.db.commit()
@@ -357,3 +392,167 @@ class ModerationService:
             page=page,
             page_size=page_size,
         )
+
+
+    async def _get_enforcement_target(
+        self,
+        user_id: UUID,
+        for_update: bool = False,
+    ) -> User:
+        user = (
+            await self.user_repo.get_by_id_for_update(user_id)
+            if for_update
+            else await self.user_repo.get_by_id(user_id)
+        )
+        if user is None or user.deleted_at is not None:
+            raise UserNotFoundException()
+        if user.role != UserRole.USER:
+            raise PermissionDeniedException()
+        return user
+
+    async def _validate_user_action_context(
+        self,
+        user_id: UUID,
+        video_id: UUID | None,
+        comment_id: UUID | None,
+    ) -> None:
+        if video_id is not None and comment_id is not None:
+            raise InvalidUserModerationActionException(
+                UserEnforcementMessage.ONLY_ONE_CONTEXT.value
+            )
+        if video_id is not None:
+            video = await self.video_repo.get_by_id(video_id)
+            if video is None or video.owner_id != user_id:
+                raise InvalidUserModerationActionException(
+                    UserEnforcementMessage.INVALID_CONTEXT.value
+                )
+        if comment_id is not None:
+            comment = await self.comment_repo.get_by_id(comment_id)
+            if comment is None or comment.author_id != user_id:
+                raise InvalidUserModerationActionException(
+                    UserEnforcementMessage.INVALID_CONTEXT.value
+                )
+
+    async def _create_user_action_and_email(
+        self,
+        user: User,
+        moderator: User,
+        action_type: UserModerationActionType,
+        reason: str,
+        video_id: UUID | None = None,
+        comment_id: UUID | None = None,
+        expires_at: datetime | None = None,
+    ) -> UserModerationAction:
+        action = await self.user_action_repo.create(
+            {
+                "user_id": user.id,
+                "moderator_id": moderator.id,
+                "action_type": action_type,
+                "reason": reason,
+                "video_id": video_id,
+                "comment_id": comment_id,
+                "expires_at": expires_at,
+            }
+        )
+        await self.outbox_repo.create(
+            {
+                "task_name": EMAIL_MODERATION_ACTION_TASK,
+                "payload": {
+                    "user_id": str(user.id),
+                    "recipient": user.email,
+                    "display_name": user.display_name,
+                    "action_type": action_type.value,
+                    "reason": reason,
+                    "expires_at": expires_at.isoformat() if expires_at else None,
+                },
+                "status": OutboxEventStatus.PENDING,
+            }
+        )
+        return action
+
+    async def get_user_moderation_history(
+        self,
+        user_id: UUID,
+        page: int,
+        page_size: int,
+    ) -> tuple[User, Page[UserModerationAction]]:
+        user = await self._get_enforcement_target(user_id)
+        actions = await self.user_action_repo.get_user_history(
+            user_id=user_id,
+            page=page,
+            page_size=page_size,
+        )
+        return user, actions
+
+    async def create_user_warning(
+        self,
+        user_id: UUID,
+        moderator: User,
+        payload: UserModerationWarningCreateRequest,
+    ) -> UserModerationAction:
+        try:
+            user = await self._get_enforcement_target(user_id, for_update=True)
+            await self._validate_user_action_context(
+                user.id,
+                payload.video_id,
+                payload.comment_id,
+            )
+            action = await self._create_user_action_and_email(
+                user=user,
+                moderator=moderator,
+                action_type=UserModerationActionType.WARNING,
+                reason=payload.reason,
+                video_id=payload.video_id,
+                comment_id=payload.comment_id,
+            )
+            await self.db.commit()
+        except Exception:
+            await self.db.rollback()
+            raise
+        result = await self.user_action_repo.get_by_id_with_moderator(action.id)
+        if result is None:
+            raise UserNotFoundException()
+        return result
+
+    async def suspend_user(
+        self,
+        user_id: UUID,
+        moderator: User,
+        payload: UserModerationSuspensionCreateRequest,
+    ) -> UserModerationAction:
+        try:
+            user = await self._get_enforcement_target(user_id, for_update=True)
+            await self._validate_user_action_context(
+                user.id,
+                payload.video_id,
+                payload.comment_id,
+            )
+            now = datetime.now(timezone.utc)
+            current_expiration = (
+                await self.user_action_repo.get_active_suspension_expires_at(
+                    user_id=user.id,
+                    now=now,
+                )
+            )
+            if current_expiration is not None and current_expiration.tzinfo is None:
+                current_expiration = current_expiration.replace(tzinfo=timezone.utc)
+            expires_at = max(now, current_expiration or now) + timedelta(
+                days=payload.duration_days
+            )
+            action = await self._create_user_action_and_email(
+                user=user,
+                moderator=moderator,
+                action_type=UserModerationActionType.SUSPENSION,
+                reason=payload.reason,
+                video_id=payload.video_id,
+                comment_id=payload.comment_id,
+                expires_at=expires_at,
+            )
+            await self.db.commit()
+        except Exception:
+            await self.db.rollback()
+            raise
+        result = await self.user_action_repo.get_by_id_with_moderator(action.id)
+        if result is None:
+            raise UserNotFoundException()
+        return result

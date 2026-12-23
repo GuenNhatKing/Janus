@@ -16,6 +16,7 @@ from app.ai.violence.constants import (
 )
 from app.core.config import settings
 from app.core.constants import (
+    EMAIL_MODERATION_ACTION_TASK,
     EMAIL_QUEUE_NAME,
     EMAIL_VERIFICATION_OTP_TASK,
     OUTBOX_QUEUE_NAME,
@@ -23,8 +24,11 @@ from app.core.constants import (
     VIDEO_QUEUE_NAME,
 )
 from app.core.db_session import AsyncSessionLocal
-from app.core.enums import OutboxEventStatus
-from app.core.job_payloads import VerificationOTPJobPayload
+from app.core.enums import OutboxEventStatus, UserModerationActionType
+from app.core.job_payloads import (
+    UserModerationActionEmailJobPayload,
+    VerificationOTPJobPayload,
+)
 from app.repositories.outbox_event import OutboxEventRepository
 
 logger = logging.getLogger(__name__)
@@ -47,7 +51,51 @@ async def dispatch_outbox_events(ctx: dict[str, Any]) -> None:
                 event.status = OutboxEventStatus.FAILED
                 continue
 
-            if event.task_name == EMAIL_VERIFICATION_OTP_TASK:
+            if event.task_name == EMAIL_MODERATION_ACTION_TASK:
+                try:
+                    user_id = UUID(payload["user_id"])
+                    recipient = str(payload["recipient"])
+                    display_name = str(payload["display_name"])
+                    action_type = UserModerationActionType(payload["action_type"])
+                    reason = str(payload["reason"])
+                    expires_at_value = payload.get("expires_at")
+                    expires_at = (
+                        datetime.fromisoformat(expires_at_value)
+                        if expires_at_value is not None
+                        else None
+                    )
+                except (KeyError, TypeError, ValueError):
+                    event.status = OutboxEventStatus.FAILED
+                    event.payload = None
+                    continue
+                if expires_at is not None and expires_at.tzinfo is None:
+                    expires_at = expires_at.replace(tzinfo=timezone.utc)
+                job_payload = UserModerationActionEmailJobPayload(
+                    event_id=event.id,
+                    user_id=user_id,
+                    recipient=recipient,
+                    display_name=display_name,
+                    action_type=action_type,
+                    reason=reason,
+                    expires_at=expires_at,
+                )
+                try:
+                    await redis.enqueue_job(
+                        event.task_name,
+                        job_payload,
+                        _job_id=str(event.id),
+                        _queue_name=EMAIL_QUEUE_NAME,
+                    )
+                except (RedisError, OSError, asyncio.TimeoutError):
+                    await db.rollback()
+                    logger.warning(
+                        "Could not enqueue outbox event %s; it will be retried",
+                        event.id,
+                        exc_info=True,
+                    )
+                    return
+
+            elif event.task_name == EMAIL_VERIFICATION_OTP_TASK:
                 try:
                     user_id = UUID(payload["user_id"])
                     recipient = str(payload["recipient"])
