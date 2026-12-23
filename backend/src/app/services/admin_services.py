@@ -276,16 +276,23 @@ class AdminService:
             if (
                 job.video_id != video.id
                 or video.deleted_at is not None
-                or video.status != VideoStatus.FAILED
                 or job.status != JobStatus.FAILED
                 or job.job_name == JobName.UPLOADING
             ):
                 raise AdminJobRetryNotAllowedException()
 
             if job.job_name == JobName.TRANSCODING:
+                if video.status != VideoStatus.FAILED:
+                    raise AdminJobRetryNotAllowedException()
                 task_name = VIDEO_PROCESSING_TASK
                 video.status = VideoStatus.TRANSCODING
             else:
+                if video.status not in {
+                    VideoStatus.FAILED,
+                    VideoStatus.AI_MODERATING,
+                }:
+                    raise AdminJobRetryNotAllowedException()
+
                 config = AI_JOB_CONFIG.get(job.job_name)
                 if config is None:
                     raise AdminJobRetryNotAllowedException()
