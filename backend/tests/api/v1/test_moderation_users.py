@@ -240,7 +240,21 @@ async def test_create_user_warning_context_and_outbox(
     assert body["action_type"] == UserModerationActionType.WARNING.value
     assert body["reason"] == "Noi dung khong phu hop"
     assert body["video_id"] == str(target_video_id)
+    assert body["comment_id"] is None
     assert body["expires_at"] is None
+
+    # Tạo cảnh báo hợp lệ gắn với comment của target -> 201
+    res_warn_cmt = await client.post(
+        f"{MOD_USER_PREFIX}/{target_id}/warnings",
+        json={
+            "reason": "Binh luan vi pham",
+            "comment_id": target_comment_id,
+        },
+        headers=mod_headers,
+    )
+    assert res_warn_cmt.status_code == 201
+    assert res_warn_cmt.json()["comment_id"] == target_comment_id
+    assert res_warn_cmt.json()["video_id"] is None
 
     events = (
         (
@@ -253,7 +267,7 @@ async def test_create_user_warning_context_and_outbox(
         .scalars()
         .all()
     )
-    assert len(events) == 1
+    assert len(events) == 2
     assert events[0].status == OutboxEventStatus.PENDING
     assert events[0].payload["recipient"] == TARGET_DATA["email"]
     assert events[0].payload["action_type"] == UserModerationActionType.WARNING.value

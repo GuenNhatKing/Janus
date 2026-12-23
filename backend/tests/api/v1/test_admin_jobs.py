@@ -15,6 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.nsfw.constants import MODEL_VERSION as NSFW_MODEL_VERSION
 from app.ai.nsfw.constants import NSFW_MODERATION_TASK
+from app.ai.violence.constants import MODEL_VERSION as VIOLENCE_MODEL_VERSION
+from app.ai.violence.constants import VIOLENCE_MODERATION_TASK
 from app.core.constants import VIDEO_PROCESSING_TASK
 from app.core.enums import (
     AIModerationCategory,
@@ -372,4 +374,60 @@ async def test_retry_admin_job_ai_moderation(
     assert event.payload == {
         "video_id": str(video_id),
         "video_job_id": str(nsfw_job.id),
+    }
+
+
+@pytest.mark.asyncio
+async def test_retry_admin_job_violence_moderation(
+    client: AsyncClient, db_session: AsyncSession
+):
+    admin_headers, admin_id = await register_and_login(client, db_session, ADMIN_DATA)
+    owner_headers, _ = await register_and_login(client, db_session, USER_DATA)
+    await set_user_role(db_session, admin_id, UserRole.ADMIN)
+
+    video_id = await create_video_id(client, owner_headers, caption="Violence Retry")
+    video = await db_session.get(Video, video_id)
+    video.status = VideoStatus.FAILED
+
+    violence_job = VideoJob(
+        video_id=video_id,
+        job_name=JobName.VIOLENCE_MODERATING,
+        status=JobStatus.FAILED,
+        error_message="inference error",
+    )
+    moderation = AIModeration(
+        video_id=video_id,
+        category=AIModerationCategory.VIOLENCE,
+        status=AIModerationStatus.FAILED,
+        model_version=VIOLENCE_MODEL_VERSION,
+        review_threshold=Decimal("0.50"),
+        block_threshold=Decimal("0.85"),
+        max_score=None,
+    )
+    db_session.add_all([violence_job, moderation])
+    await db_session.commit()
+    violence_job_id = violence_job.id
+
+    res_retry = await client.post(
+        f"{ADMIN_JOB_PREFIX}/{violence_job_id}/retry", headers=admin_headers
+    )
+    assert res_retry.status_code == 202
+    body = res_retry.json()
+
+    await db_session.refresh(violence_job)
+    await db_session.refresh(video)
+    await db_session.refresh(moderation)
+    event = await db_session.get(OutboxEvent, UUID(body["outbox_event_id"]))
+
+    assert violence_job.status == JobStatus.PENDING
+    assert violence_job.error_message is None
+    assert video.status == VideoStatus.AI_MODERATING
+    assert moderation.status == AIModerationStatus.PENDING
+    assert moderation.max_score is None
+    assert event is not None
+    assert event.task_name == VIOLENCE_MODERATION_TASK
+    assert event.status == OutboxEventStatus.PENDING
+    assert event.payload == {
+        "video_id": str(video_id),
+        "video_job_id": str(violence_job_id),
     }

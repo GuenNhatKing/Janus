@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta, timezone
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from helpers import (
@@ -13,6 +13,7 @@ from helpers import (
     register_and_login,
 )
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.enums import (
@@ -174,8 +175,8 @@ async def test_admin_dashboard_stats(client: AsyncClient, db_session: AsyncSessi
     assert body["total_users"] == 4
     assert body["active_users"] == 3
     assert body["total_videos"] == 3  # Không tính video đã soft-delete
-    assert body["published_videos"] == 1
-    assert body["pending_review_videos"] == 1
+    assert body["published_videos"] == 2  # 1 ban đầu + 1 vừa được APPROVE
+    assert body["pending_review_videos"] == 0
     assert body["open_video_reports"] == 1
     assert body["open_comment_reports"] == 1
     assert body["open_appeals"] == 1
@@ -305,3 +306,82 @@ async def test_admin_audit_logs_filters_and_pagination(
             headers=admin_headers,
         )
     ).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_delete_admin_video_permissions_storage_and_audit(
+    client: AsyncClient, db_session: AsyncSession, fake_storage
+):
+    admin_headers, admin_id = await register_and_login(client, db_session, ADMIN_DATA)
+    mod_headers, mod_id = await register_and_login(client, db_session, MOD_DATA)
+    user_headers, _ = await register_and_login(client, db_session, USER_1_DATA)
+    await set_user_role(db_session, admin_id, UserRole.ADMIN)
+    await set_user_role(db_session, mod_id, UserRole.MODERATOR)
+
+    video_id = await create_video_id(client, user_headers, caption="Admin Delete")
+    raw_key = f"raw/{video_id}/source.mp4"
+    hls_key = f"hls/{video_id}/master.m3u8"
+    fake_storage.files.update({raw_key, hls_key})
+
+    # Chưa đăng nhập -> 401
+    assert (await client.delete(f"{ADMIN_PREFIX}/videos/{video_id}")).status_code == 401
+
+    # USER & MODERATOR -> 403
+    for headers in (user_headers, mod_headers):
+        assert (
+            await client.delete(f"{ADMIN_PREFIX}/videos/{video_id}", headers=headers)
+        ).status_code == 403
+
+    # Video không tồn tại -> 404
+    assert (
+        await client.delete(f"{ADMIN_PREFIX}/videos/{uuid4()}", headers=admin_headers)
+    ).status_code == 404
+
+    # Lỗi xóa file trên storage -> 502, không soft-delete & không tạo AuditLog
+    fake_storage.fail_delete_keys = [raw_key]
+    res_fail = await client.delete(
+        f"{ADMIN_PREFIX}/videos/{video_id}", headers=admin_headers
+    )
+    assert res_fail.status_code == 502
+    video = await db_session.get(Video, video_id)
+    await db_session.refresh(video)
+    assert video.deleted_at is None
+    logs_after_fail = (
+        (
+            await db_session.execute(
+                select(AuditLog).where(AuditLog.action == AuditAction.VIDEO_DELETED)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert logs_after_fail == []
+
+    # Admin xóa thành công -> 200, xóa storage cả raw/ lẫn hls/, ghi AuditLog
+    fake_storage.fail_delete_keys = []
+    res_ok = await client.delete(
+        f"{ADMIN_PREFIX}/videos/{video_id}", headers=admin_headers
+    )
+    assert res_ok.status_code == 200
+    assert set(fake_storage.deleted_keys) == {raw_key, hls_key}
+    await db_session.refresh(video)
+    assert video.deleted_at is not None
+
+    logs = (
+        (
+            await db_session.execute(
+                select(AuditLog).where(AuditLog.action == AuditAction.VIDEO_DELETED)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(logs) == 1
+    assert logs[0].actor_id == UUID(admin_id)
+    assert logs[0].target_type == AuditTargetType.VIDEO
+    assert logs[0].target_id == video_id
+
+    # Xóa lại lần 2 -> 404
+    assert (
+        await client.delete(f"{ADMIN_PREFIX}/videos/{video_id}", headers=admin_headers)
+    ).status_code == 404

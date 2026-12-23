@@ -279,6 +279,15 @@ async def test_moderation_reports_list_detail_and_update(
     assert res_update.status_code == 200
     assert res_update.json()["status"] == ReportStatus.RESOLVED.value
 
+    # Cập nhật report_2 thành DISMISSED -> 200
+    res_dismiss = await client.patch(
+        f"{MOD_REPORT_PREFIX}/{report_2_id}",
+        json={"status": ReportStatus.DISMISSED.value},
+        headers=mod_headers,
+    )
+    assert res_dismiss.status_code == 200
+    assert res_dismiss.json()["status"] == ReportStatus.DISMISSED.value
+
     # Report đã xử lý rồi -> cập nhật lại nhận 409
     assert (
         await client.patch(
@@ -418,7 +427,7 @@ async def test_moderation_appeals_list_detail_and_decision(
         )
     ).status_code == 403
 
-    # Mod 2 xử lý khiếu nại thành công -> 200
+    # Mod 2 chấp nhận khiếu nại appeal_1 -> 200 & chuyển video sang PUBLISHED
     res_decide = await client.patch(
         f"{MOD_APPEAL_PREFIX}/{appeal_1_id}",
         json={
@@ -434,6 +443,26 @@ async def test_moderation_appeals_list_detail_and_decision(
     assert decided["moderator"]["id"] == mod_2_id
     assert decided["decision_reason"] == "Da xem xet lai, hop le"
     assert decided["decided_at"] is not None
+
+    vid_1_db = await db_session.get(Video, vid_1)
+    await db_session.refresh(vid_1_db)
+    assert vid_1_db.status == VideoStatus.PUBLISHED
+    assert vid_1_db.published_at is not None
+
+    # Mod 2 từ chối khiếu nại appeal_2 -> 200 & giữ nguyên video REJECTED
+    res_reject = await client.patch(
+        f"{MOD_APPEAL_PREFIX}/{appeal_2_id}",
+        json={
+            "status": AppealStatus.REJECTED.value,
+            "decision_reason": "Khong du can cu",
+        },
+        headers=mod_2_headers,
+    )
+    assert res_reject.status_code == 200
+    assert res_reject.json()["status"] == AppealStatus.REJECTED.value
+    vid_2_db = await db_session.get(Video, vid_2)
+    await db_session.refresh(vid_2_db)
+    assert vid_2_db.status == VideoStatus.REJECTED
 
     # Appeal đã quyết định rồi -> xử lý lại nhận 409
     assert (

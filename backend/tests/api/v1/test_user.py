@@ -182,6 +182,12 @@ async def test_get_user_by_id(client: AsyncClient, db_session: AsyncSession):
     await db_session.commit()
     assert (await client.get(f"{USER_PREFIX}/{bob_id}")).status_code == 404
 
+    # User bị khóa (is_active=False) -> 404
+    alice = await db_session.get(User, UUID(alice_id))
+    alice.is_active = False
+    await db_session.commit()
+    assert (await client.get(f"{USER_PREFIX}/{alice_id}")).status_code == 404
+
 
 @pytest.mark.asyncio
 async def test_get_user_videos_search_filter_and_pagination(

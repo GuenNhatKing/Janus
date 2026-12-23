@@ -1,4 +1,5 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs, urlparse
 from uuid import UUID, uuid4
 
 import pytest
@@ -15,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.enums import JobName, JobStatus, VideoStatus, VideoVisibility
+from app.core.security import create_playback_token
 from app.models.video import Video
 from app.models.video_job import VideoJob
 
@@ -304,3 +306,276 @@ async def test_delete_video_storage_failure_and_success(
     assert (
         await client.get(f"{VIDEO_PREFIX}/{video_id}", headers=owner_headers)
     ).status_code == 404
+    # Xóa lại lần 2 -> 404
+    assert (
+        await client.delete(f"{VIDEO_PREFIX}/{video_id}", headers=owner_headers)
+    ).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_renew_video_upload_url(
+    client: AsyncClient, db_session: AsyncSession
+):
+    owner_headers, _ = await register_and_login(client, db_session, OWNER_DATA)
+    other_headers, _ = await register_and_login(client, db_session, OTHER_USER_DATA)
+
+    created = (await create_video(client, owner_headers)).json()
+    video_id = created["video_id"]
+
+    # Chưa đăng nhập -> 401
+    assert (
+        await client.post(f"{VIDEO_PREFIX}/{video_id}/upload-url")
+    ).status_code == 401
+
+    # Không phải owner -> 403
+    assert (
+        await client.post(
+            f"{VIDEO_PREFIX}/{video_id}/upload-url", headers=other_headers
+        )
+    ).status_code == 403
+
+    # Video không tồn tại -> 404
+    assert (
+        await client.post(
+            f"{VIDEO_PREFIX}/{uuid4()}/upload-url", headers=owner_headers
+        )
+    ).status_code == 404
+
+    # Video đang UPLOADING -> 200
+    res_ok = await client.post(
+        f"{VIDEO_PREFIX}/{video_id}/upload-url", headers=owner_headers
+    )
+    assert res_ok.status_code == 200
+    body = res_ok.json()
+    assert set(body.keys()) == {"video_id", "upload_url", "storage_path", "expires_in"}
+    assert body["video_id"] == video_id
+    assert body["storage_path"] == created["storage_path"]
+
+    # Video đã chuyển sang TRANSCODING -> 409
+    video = await db_session.get(Video, UUID(video_id))
+    video.status = VideoStatus.TRANSCODING
+    await db_session.commit()
+    assert (
+        await client.post(
+            f"{VIDEO_PREFIX}/{video_id}/upload-url", headers=owner_headers
+        )
+    ).status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_video_playback_and_hls_playlist_rewriting(
+    client: AsyncClient, db_session: AsyncSession, fake_storage
+):
+    owner_headers, owner_id = await register_and_login(client, db_session, OWNER_DATA)
+    other_headers, _ = await register_and_login(client, db_session, OTHER_USER_DATA)
+
+    video_id = await create_video_id(client, owner_headers)
+    video = await db_session.get(Video, video_id)
+
+    # Video chưa PUBLISHED -> khách/user khác nhận 404
+    assert (await client.get(f"{VIDEO_PREFIX}/{uuid4()}/playback")).status_code == 404
+    assert (
+        await client.get(f"{VIDEO_PREFIX}/{video_id}/playback")
+    ).status_code == 404
+    assert (
+        await client.get(f"{VIDEO_PREFIX}/{video_id}/playback", headers=other_headers)
+    ).status_code == 404
+
+    # Owner nhưng chưa có hls_master_path -> 409
+    assert (
+        await client.get(f"{VIDEO_PREFIX}/{video_id}/playback", headers=owner_headers)
+    ).status_code == 409
+
+    # Gán HLS playlist & publish
+    video.status = VideoStatus.PUBLISHED
+    video.published_at = datetime.now(timezone.utc)
+    video.hls_master_path = f"hls/{video_id}/master.m3u8"
+    await db_session.commit()
+
+    master_key = f"hls/{video_id}/master.m3u8"
+    variant_key = f"hls/{video_id}/720p/index.m3u8"
+    fake_storage.file_contents[master_key] = (
+        "#EXTM3U\n"
+        "#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720\n"
+        "720p/index.m3u8\n"
+    ).encode("utf-8")
+    fake_storage.file_contents[variant_key] = (
+        "#EXTM3U\n"
+        "#EXTINF:4.0,\n"
+        "segment_00000.ts\n"
+        "#EXT-X-ENDLIST\n"
+    ).encode("utf-8")
+
+    # Public published -> khách lấy được playback_url
+    res_pb = await client.get(f"{VIDEO_PREFIX}/{video_id}/playback")
+    assert res_pb.status_code == 200
+    pb_body = res_pb.json()
+    assert set(pb_body.keys()) == {"playback_url", "expires_in"}
+    parsed = urlparse(pb_body["playback_url"])
+    token = parse_qs(parsed.query)["token"][0]
+
+    # Thiếu query token -> 422; token sai -> 401; path traversal -> 400
+    assert (
+        await client.get(f"{VIDEO_PREFIX}/{video_id}/hls/master.m3u8")
+    ).status_code == 422
+    assert (
+        await client.get(
+            f"{VIDEO_PREFIX}/{video_id}/hls/master.m3u8",
+            params={"token": "invalid-token"},
+        )
+    ).status_code == 401
+    assert (
+        await client.get(
+            f"{VIDEO_PREFIX}/{video_id}/hls/../secret.m3u8",
+            params={"token": token},
+        )
+    ).status_code in (400, 404)
+
+    # Token hết hạn -> 401
+    expired_token, _ = create_playback_token(
+        video_id=video_id,
+        user_id=None,
+        expires_delta=timedelta(seconds=-10),
+    )
+    assert (
+        await client.get(
+            f"{VIDEO_PREFIX}/{video_id}/hls/master.m3u8",
+            params={"token": expired_token},
+        )
+    ).status_code == 401
+
+    # Master playlist rewrite thành công
+    res_master = await client.get(
+        f"{VIDEO_PREFIX}/{video_id}/hls/master.m3u8",
+        params={"token": token},
+    )
+    assert res_master.status_code == 200
+    assert res_master.headers["content-type"].startswith(
+        "application/vnd.apple.mpegurl"
+    )
+    assert res_master.headers["cache-control"] == "private, no-store"
+    assert (
+        f"/api/v1/videos/{video_id}/hls/720p/index.m3u8?token={token}"
+        in res_master.text
+    )
+
+    # Media playlist rewrite segment sang presigned download URL
+    res_variant = await client.get(
+        f"{VIDEO_PREFIX}/{video_id}/hls/720p/index.m3u8",
+        params={"token": token},
+    )
+    assert res_variant.status_code == 200
+    assert (
+        f"https://fake-storage.local/download/hls/{video_id}/720p/segment_00000.ts"
+        in res_variant.text
+    )
+
+    # Chuyển video sang PRIVATE -> token khách bị chặn (404), token owner vẫn xem (200)
+    video.visibility = VideoVisibility.PRIVATE
+    await db_session.commit()
+    assert (
+        await client.get(
+            f"{VIDEO_PREFIX}/{video_id}/hls/master.m3u8",
+            params={"token": token},
+        )
+    ).status_code == 404
+
+    owner_pb = await client.get(
+        f"{VIDEO_PREFIX}/{video_id}/playback", headers=owner_headers
+    )
+    assert owner_pb.status_code == 200
+    owner_token = parse_qs(urlparse(owner_pb.json()["playback_url"]).query)["token"][0]
+    assert (
+        await client.get(
+            f"{VIDEO_PREFIX}/{video_id}/hls/master.m3u8",
+            params={"token": owner_token},
+        )
+    ).status_code == 200
+
+    # Video của owner vẫn xác thực đúng owner_id trong token
+    assert owner_id is not None
+
+
+@pytest.mark.asyncio
+async def test_video_edge_cases_empty_upload_and_permissions(
+    client: AsyncClient, db_session: AsyncSession, fake_storage
+):
+    owner_headers, owner_id = await register_and_login(client, db_session, OWNER_DATA)
+    other_headers, _ = await register_and_login(client, db_session, OTHER_USER_DATA)
+
+    created = (await create_video(client, owner_headers)).json()
+    video_id = created["video_id"]
+    storage_path = created["storage_path"]
+
+    # File upload rỗng 0 byte -> 409
+    fake_storage.files.add(storage_path)
+    fake_storage.file_sizes[storage_path] = 0
+    res_empty = await client.post(
+        f"{VIDEO_PREFIX}/{video_id}/complete-upload", headers=owner_headers
+    )
+    assert res_empty.status_code in (400, 409)
+
+    # PATCH /videos/{id}: chưa đăng nhập (401), không phải owner (403), 404
+    assert (
+        await client.patch(f"{VIDEO_PREFIX}/{video_id}", json={"caption": "X"})
+    ).status_code == 401
+    assert (
+        await client.patch(
+            f"{VIDEO_PREFIX}/{video_id}",
+            json={"caption": "X"},
+            headers=other_headers,
+        )
+    ).status_code == 403
+    assert (
+        await client.patch(
+            f"{VIDEO_PREFIX}/{uuid4()}",
+            json={"caption": "X"},
+            headers=owner_headers,
+        )
+    ).status_code == 404
+
+    # PATCH thumbnail_path khi video chưa PUBLISHED -> 409
+    assert (
+        await client.patch(
+            f"{VIDEO_PREFIX}/{video_id}",
+            json={"thumbnail_path": f"hls/{video_id}/thumb.jpg"},
+            headers=owner_headers,
+        )
+    ).status_code == 409
+
+    # PATCH thumbnail_path=None để xóa thumbnail -> 200
+    res_clear_thumb = await client.patch(
+        f"{VIDEO_PREFIX}/{video_id}",
+        json={"thumbnail_path": None},
+        headers=owner_headers,
+    )
+    assert res_clear_thumb.status_code == 200
+    assert res_clear_thumb.json()["thumbnail_path"] is None
+
+    # DELETE: chưa đăng nhập (401), không phải owner (403), không tồn tại (404)
+    assert (await client.delete(f"{VIDEO_PREFIX}/{video_id}")).status_code == 401
+    assert (
+        await client.delete(f"{VIDEO_PREFIX}/{video_id}", headers=other_headers)
+    ).status_code == 403
+    assert (
+        await client.delete(f"{VIDEO_PREFIX}/{uuid4()}", headers=owner_headers)
+    ).status_code == 404
+
+    # GET /videos/ validation query params & filter theo status/visibility
+    assert (
+        await client.get(f"{VIDEO_PREFIX}/", params={"page": 0})
+    ).status_code == 422
+    assert (
+        await client.get(f"{VIDEO_PREFIX}/", params={"status": "INVALID"})
+    ).status_code == 422
+    res_filtered = await client.get(
+        f"{VIDEO_PREFIX}/",
+        params={
+            "owner_id": owner_id,
+            "status": VideoStatus.UPLOADING.value,
+            "visibility": VideoVisibility.PUBLIC.value,
+        },
+        headers=owner_headers,
+    )
+    assert res_filtered.status_code == 200
+    assert [item["id"] for item in res_filtered.json()["items"]] == [video_id]

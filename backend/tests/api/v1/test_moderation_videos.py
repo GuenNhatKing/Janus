@@ -445,3 +445,36 @@ async def test_create_moderation_review_and_history(
     assert history["total"] == 1
     assert history["total_pages"] == 1
     assert history["items"][0]["id"] == review["id"]
+
+
+@pytest.mark.asyncio
+async def test_approve_moderation_review_publishes_video(
+    client: AsyncClient, db_session: AsyncSession
+):
+    owner_headers, _ = await register_and_login(client, db_session, OWNER_DATA)
+    mod_headers, mod_id = await register_and_login(client, db_session, MOD_1_DATA)
+    await set_user_role(db_session, mod_id, UserRole.MODERATOR)
+
+    video_id = await create_video_id(client, owner_headers)
+    await set_video_status(db_session, video_id, VideoStatus.PENDING_REVIEW)
+
+    assert (
+        await client.post(f"{MOD_VIDEO_PREFIX}/{video_id}/claim", headers=mod_headers)
+    ).status_code == 200
+
+    res_approve = await client.post(
+        f"{MOD_VIDEO_PREFIX}/{video_id}/moderation-reviews",
+        json={"status": ModerationStatus.APPROVE.value},
+        headers=mod_headers,
+    )
+    assert res_approve.status_code == 201
+    review = res_approve.json()
+    assert review["status"] == ModerationStatus.APPROVE.value
+    assert review["reject_reason"] is None
+
+    video_db = await db_session.get(Video, video_id)
+    await db_session.refresh(video_db)
+    assert video_db.status == VideoStatus.PUBLISHED
+    assert video_db.published_at is not None
+    assert video_db.claimed_by_id is None
+    assert video_db.claimed_at is None

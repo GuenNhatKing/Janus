@@ -286,3 +286,66 @@ async def test_change_password_invalidates_old_tokens(
     # Đăng nhập bằng mật khẩu mới -> 200
     res_new_login = await login_user(client, USER_DATA["username"], "NewPassword123!")
     assert res_new_login.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_login_with_email_and_inactive_or_deleted_user(
+    client: AsyncClient, db_session: AsyncSession
+):
+    reg_res = await register_and_verify(client, db_session, USER_DATA)
+    user_id = UUID(reg_res.json()["id"])
+
+    # Đăng nhập bằng email (chữ hoa + khoảng trắng) -> 200
+    res_email = await login_user(
+        client, f"  {USER_DATA['email'].upper()}  ", USER_DATA["password"]
+    )
+    assert res_email.status_code == 200
+    body = res_email.json()
+    assert body["token_type"] == "bearer"
+    assert "access_token" in body
+    assert "refresh_token" in body
+
+    # Tài khoản bị khóa (is_active=False) -> 401
+    from app.models.user import User
+
+    user = await db_session.get(User, user_id)
+    user.is_active = False
+    await db_session.commit()
+    assert (
+        await login_user(client, USER_DATA["username"], USER_DATA["password"])
+    ).status_code == 401
+
+    # Tài khoản đã soft-delete -> 401
+    user.is_active = True
+    user.deleted_at = datetime.now(timezone.utc)
+    await db_session.commit()
+    assert (
+        await login_user(client, USER_DATA["username"], USER_DATA["password"])
+    ).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_register_and_change_password_validation_errors(
+    client: AsyncClient, db_session: AsyncSession
+):
+    # Mật khẩu quá ngắn / email sai định dạng -> 422
+    bad_register = {**USER_DATA, "email": "not-an-email"}
+    assert (await register_user(client, bad_register)).status_code == 422
+
+    bad_password = {**USER_DATA, "password": "123"}
+    assert (await register_user(client, bad_password)).status_code == 422
+
+    await register_and_verify(client, db_session, USER_DATA)
+    tokens = (
+        await login_user(client, USER_DATA["username"], USER_DATA["password"])
+    ).json()
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    # Thiếu field / mật khẩu mới quá ngắn -> 422
+    assert (
+        await client.post(
+            f"{AUTH_PREFIX}/change-password",
+            json={"old_password": USER_DATA["password"], "new_password": "123"},
+            headers=headers,
+        )
+    ).status_code == 422

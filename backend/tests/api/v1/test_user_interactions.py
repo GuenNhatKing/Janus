@@ -283,3 +283,19 @@ async def test_my_reports_and_appeals_pagination(
     )
     assert res_bob_appeals.status_code == 200
     assert res_bob_appeals.json()["total"] == 0
+
+    # Validation phân trang cho /me/reports và /me/appeals -> 422
+    assert (
+        await client.get(
+            f"{USER_PREFIX}/me/reports",
+            params={"page": 0},
+            headers=reporter_headers,
+        )
+    ).status_code == 422
+    assert (
+        await client.get(
+            f"{USER_PREFIX}/me/appeals",
+            params={"page_size": 101},
+            headers=owner_headers,
+        )
+    ).status_code == 422

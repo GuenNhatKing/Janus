@@ -1,0 +1,337 @@
+from decimal import Decimal
+from uuid import UUID
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.ai.nsfw.constants import MODEL_VERSION as NSFW_MODEL_VERSION
+from app.ai.nsfw.constants import NSFW_MODERATION_TASK
+from app.ai.nsfw.schemas import NSFWModerationEvidenceResult, NSFWModerationResult
+from app.ai.violence.constants import MODEL_VERSION as VIOLENCE_MODEL_VERSION
+from app.ai.violence.constants import VIOLENCE_MODERATION_TASK
+from app.ai.violence.schemas import (
+    ViolenceModerationEvidenceResult,
+    ViolenceModerationResult,
+)
+from app.core.enums import (
+    AIModerationCategory,
+    AIModerationStatus,
+    JobName,
+    JobStatus,
+    OutboxEventStatus,
+    VideoStatus,
+)
+from app.models.ai_moderation import AIModeration
+from app.models.ai_moderation_evidence import AIModerationEvidence
+from app.models.outbox_event import OutboxEvent
+from app.models.user import User
+from app.models.video import Video
+from app.models.video_job import VideoJob
+from app.services.ai_moderation_services import AIModerationService
+
+
+class FakeModerator:
+    def __init__(
+        self,
+        result: NSFWModerationResult | ViolenceModerationResult,
+    ) -> None:
+        self.result = result
+        self.calls: int = 0
+
+    def moderate(
+        self, video_id: UUID, video_path: str
+    ) -> NSFWModerationResult | ViolenceModerationResult:
+        self.calls += 1
+        return self.result
+
+
+async def _create_ai_moderating_video(db_session: AsyncSession) -> Video:
+    user = User(
+        email="creator@example.com",
+        username="creator",
+        display_name="Creator",
+        password_hash="hashed",
+        is_email_verified=True,
+    )
+    db_session.add(user)
+    await db_session.flush()
+
+    video = Video(
+        owner_id=user.id,
+        storage_path=f"raw/{user.id}/source.mp4",
+        mime_type="video/mp4",
+        size_bytes=1024,
+        status=VideoStatus.AI_MODERATING,
+    )
+    db_session.add(video)
+    await db_session.commit()
+    await db_session.refresh(video)
+    return video
+
+
+@pytest.mark.asyncio
+async def test_schedule_and_allow_both_publishes_video(db_session: AsyncSession):
+    video = await _create_ai_moderating_video(db_session)
+    service = AIModerationService(db_session)
+
+    await service.schedule_ai_moderations(video, [])
+    await db_session.commit()
+
+    # Gọi lại schedule khi đã tạo đủ -> idempotent
+    existing = (
+        (
+            await db_session.execute(
+                select(AIModeration).where(AIModeration.video_id == video.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(existing) == 2
+    await service.schedule_ai_moderations(video, list(existing))
+    await db_session.commit()
+
+    jobs = (
+        (
+            await db_session.execute(
+                select(VideoJob).where(VideoJob.video_id == video.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    events = (await db_session.execute(select(OutboxEvent))).scalars().all()
+    assert len(jobs) == 2
+    assert len(events) == 2
+
+    nsfw_job = next(j for j in jobs if j.job_name == JobName.NSFW_MODERATING)
+    nsfw_event = next(e for e in events if e.task_name == NSFW_MODERATION_TASK)
+    violence_job = next(j for j in jobs if j.job_name == JobName.VIOLENCE_MODERATING)
+    violence_event = next(e for e in events if e.task_name == VIOLENCE_MODERATION_TASK)
+
+    nsfw_mod = FakeModerator(
+        NSFWModerationResult(
+            video_id=video.id,
+            category=AIModerationCategory.NSFW,
+            status=AIModerationStatus.ALLOW,
+            max_score=Decimal("0.1000"),
+            review_threshold=Decimal("0.5000"),
+            block_threshold=Decimal("0.8500"),
+            model_version=NSFW_MODEL_VERSION,
+            evidences=(
+                NSFWModerationEvidenceResult(
+                    start_time_ms=0, end_time_ms=1000, max_score=Decimal("0.1000")
+                ),
+            ),
+        )
+    )
+    await service.process_moderation(
+        video_id=video.id,
+        video_job_id=nsfw_job.id,
+        outbox_event_id=nsfw_event.id,
+        video_path="dummy.mp4",
+        category=AIModerationCategory.NSFW,
+        model_version=NSFW_MODEL_VERSION,
+        job_name=JobName.NSFW_MODERATING,
+        task_name=NSFW_MODERATION_TASK,
+        moderator=nsfw_mod,
+    )
+
+    # Mới xong 1 nhánh -> video vẫn đang AI_MODERATING
+    await db_session.refresh(video)
+    assert video.status == VideoStatus.AI_MODERATING
+
+    # Giao lặp message NSFW đã COMPLETED -> bỏ qua, không gọi lại model
+    await service.process_moderation(
+        video_id=video.id,
+        video_job_id=nsfw_job.id,
+        outbox_event_id=nsfw_event.id,
+        video_path="dummy.mp4",
+        category=AIModerationCategory.NSFW,
+        model_version=NSFW_MODEL_VERSION,
+        job_name=JobName.NSFW_MODERATING,
+        task_name=NSFW_MODERATION_TASK,
+        moderator=nsfw_mod,
+    )
+    assert nsfw_mod.calls == 1
+
+    # Nhánh VIOLENCE cũng ALLOW -> video chuyển sang PUBLISHED
+    violence_mod = FakeModerator(
+        ViolenceModerationResult(
+            video_id=video.id,
+            category=AIModerationCategory.VIOLENCE,
+            status=AIModerationStatus.ALLOW,
+            max_score=Decimal("0.0500"),
+            review_threshold=Decimal("0.5000"),
+            block_threshold=Decimal("0.8500"),
+            model_version=VIOLENCE_MODEL_VERSION,
+            evidences=(),
+        )
+    )
+    await service.process_moderation(
+        video_id=video.id,
+        video_job_id=violence_job.id,
+        outbox_event_id=violence_event.id,
+        video_path="dummy.mp4",
+        category=AIModerationCategory.VIOLENCE,
+        model_version=VIOLENCE_MODEL_VERSION,
+        job_name=JobName.VIOLENCE_MODERATING,
+        task_name=VIOLENCE_MODERATION_TASK,
+        moderator=violence_mod,
+    )
+
+    await db_session.refresh(video)
+    await db_session.refresh(nsfw_job)
+    await db_session.refresh(nsfw_event)
+    assert video.status == VideoStatus.PUBLISHED
+    assert video.published_at is not None
+    assert nsfw_job.status == JobStatus.SUCCEEDED
+    assert nsfw_event.status == OutboxEventStatus.COMPLETED
+
+    evidences = (await db_session.execute(select(AIModerationEvidence))).scalars().all()
+    assert len(evidences) == 1
+    assert evidences[0].start_time_ms == 0
+    assert evidences[0].end_time_ms == 1000
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "nsfw_status,violence_status,expected_video_status",
+    [
+        (
+            AIModerationStatus.ALLOW,
+            AIModerationStatus.REVIEW,
+            VideoStatus.PENDING_REVIEW,
+        ),
+        (AIModerationStatus.REVIEW, AIModerationStatus.BLOCK, VideoStatus.REJECTED),
+        (AIModerationStatus.BLOCK, AIModerationStatus.ALLOW, VideoStatus.REJECTED),
+    ],
+)
+async def test_check_ai_moderations_status_matrix(
+    db_session: AsyncSession,
+    nsfw_status: AIModerationStatus,
+    violence_status: AIModerationStatus,
+    expected_video_status: VideoStatus,
+):
+    video = await _create_ai_moderating_video(db_session)
+    service = AIModerationService(db_session)
+    await service.schedule_ai_moderations(video, [])
+    await db_session.commit()
+
+    moderations = (
+        (
+            await db_session.execute(
+                select(AIModeration).where(AIModeration.video_id == video.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for mod in moderations:
+        if mod.category == AIModerationCategory.NSFW:
+            mod.status = nsfw_status
+        else:
+            mod.status = violence_status
+        mod.max_score = Decimal("0.7500")
+    await db_session.commit()
+
+    await service.check_ai_moderations(video.id)
+    await db_session.commit()
+    await db_session.refresh(video)
+    assert video.status == expected_video_status
+
+
+@pytest.mark.asyncio
+async def test_mark_moderation_failed_sets_video_failed(db_session: AsyncSession):
+    video = await _create_ai_moderating_video(db_session)
+    service = AIModerationService(db_session)
+    await service.schedule_ai_moderations(video, [])
+    await db_session.commit()
+
+    jobs = (
+        (
+            await db_session.execute(
+                select(VideoJob).where(VideoJob.video_id == video.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    events = (await db_session.execute(select(OutboxEvent))).scalars().all()
+    nsfw_job = next(j for j in jobs if j.job_name == JobName.NSFW_MODERATING)
+    nsfw_event = next(e for e in events if e.task_name == NSFW_MODERATION_TASK)
+
+    await service.mark_moderation_failed(
+        video_id=video.id,
+        video_job_id=nsfw_job.id,
+        outbox_event_id=nsfw_event.id,
+        category=AIModerationCategory.NSFW,
+        model_version=NSFW_MODEL_VERSION,
+        job_name=JobName.NSFW_MODERATING,
+        task_name=NSFW_MODERATION_TASK,
+        error_message="boom",
+    )
+
+    await db_session.refresh(video)
+    await db_session.refresh(nsfw_job)
+    await db_session.refresh(nsfw_event)
+    assert video.status == VideoStatus.FAILED
+    assert nsfw_job.status == JobStatus.FAILED
+    assert nsfw_job.error_message == "boom"
+    assert nsfw_event.status == OutboxEventStatus.FAILED
+
+
+@pytest.mark.asyncio
+async def test_violence_evidence_dataclass_persistence(db_session: AsyncSession):
+    video = await _create_ai_moderating_video(db_session)
+    service = AIModerationService(db_session)
+    await service.schedule_ai_moderations(video, [])
+    await db_session.commit()
+
+    jobs = (
+        (
+            await db_session.execute(
+                select(VideoJob).where(VideoJob.video_id == video.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    events = (await db_session.execute(select(OutboxEvent))).scalars().all()
+    v_job = next(j for j in jobs if j.job_name == JobName.VIOLENCE_MODERATING)
+    v_event = next(e for e in events if e.task_name == VIOLENCE_MODERATION_TASK)
+
+    v_mod = FakeModerator(
+        ViolenceModerationResult(
+            video_id=video.id,
+            category=AIModerationCategory.VIOLENCE,
+            status=AIModerationStatus.REVIEW,
+            max_score=Decimal("0.6500"),
+            review_threshold=Decimal("0.5000"),
+            block_threshold=Decimal("0.8500"),
+            model_version=VIOLENCE_MODEL_VERSION,
+            evidences=(
+                ViolenceModerationEvidenceResult(
+                    start_time_ms=1000, end_time_ms=3000, max_score=Decimal("0.6500")
+                ),
+            ),
+        )
+    )
+    await service.process_moderation(
+        video_id=video.id,
+        video_job_id=v_job.id,
+        outbox_event_id=v_event.id,
+        video_path="dummy.mp4",
+        category=AIModerationCategory.VIOLENCE,
+        model_version=VIOLENCE_MODEL_VERSION,
+        job_name=JobName.VIOLENCE_MODERATING,
+        task_name=VIOLENCE_MODERATION_TASK,
+        moderator=v_mod,
+    )
+
+    evidences = (await db_session.execute(select(AIModerationEvidence))).scalars().all()
+    assert len(evidences) == 1
+    assert evidences[0].start_time_ms == 1000
+    assert evidences[0].end_time_ms == 3000
+    assert evidences[0].max_score == Decimal("0.6500")

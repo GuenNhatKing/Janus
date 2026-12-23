@@ -6,6 +6,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.dependencies import get_db, get_storage_service
+from app.core.exceptions import StorageError
 from app.main import app
 from app.models.base import Base
 
@@ -17,6 +18,7 @@ class FakeStorageService:
     def __init__(self) -> None:
         self.files: set[str] = set()
         self.file_sizes: dict[str, int] = {}
+        self.file_contents: dict[str, bytes] = {}
         self.fail_presign: bool = False
         self.fail_delete_keys: list[str] = []
         self.deleted_keys: list[str] = []
@@ -26,7 +28,22 @@ class FakeStorageService:
     ) -> str:
         if self.fail_presign:
             raise RuntimeError("Storage presign error")
-        return f"https://fake-storage.local/upload/{key}?ct={content_type}&exp={expires_in}"
+        return (
+            f"https://fake-storage.local/upload/{key}"
+            f"?ct={content_type}&exp={expires_in}"
+        )
+
+    async def generate_presigned_download_url(
+        self, key: str, expires_in: int = 600
+    ) -> str:
+        if self.fail_presign:
+            raise RuntimeError("Storage presign error")
+        return f"https://fake-storage.local/download/{key}?exp={expires_in}"
+
+    async def download_bytes(self, key: str) -> bytes:
+        if key not in self.file_contents:
+            raise StorageError(f"Object not found: {key}")
+        return self.file_contents[key]
 
     async def file_exists(self, key: str) -> bool:
         return key in self.files
@@ -46,6 +63,7 @@ class FakeStorageService:
         for key in keys:
             self.files.discard(key)
             self.file_sizes.pop(key, None)
+            self.file_contents.pop(key, None)
         return []
 
 
@@ -54,6 +72,8 @@ def fake_storage() -> Generator[FakeStorageService, None, None]:
     storage = FakeStorageService()
     yield storage
     storage.files.clear()
+    storage.file_sizes.clear()
+    storage.file_contents.clear()
     storage.deleted_keys.clear()
     storage.fail_delete_keys.clear()
 
