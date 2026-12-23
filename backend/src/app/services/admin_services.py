@@ -55,10 +55,12 @@ from app.repositories.user import UserRepository
 from app.repositories.video import VideoRepository
 from app.repositories.video_appeal import VideoAppealRepository
 from app.repositories.video_comment_report import VideoCommentReportRepository
-from app.repositories.video_report import VideoReportRepository
 from app.repositories.video_job import VideoJobRepository
+from app.repositories.video_report import VideoReportRepository
 from app.schemas.admin import AdminUserUpdateRequest
+from app.services.redis_services import RedisService
 from app.services.storage_services import StorageService
+from app.services.video_tracking_services import VideoFeedIndexService
 
 
 AI_JOB_CONFIG = {
@@ -80,9 +82,13 @@ class AdminService:
         self,
         db: AsyncSession,
         storage_service: StorageService,
+        redis_service: RedisService | None = None,
     ) -> None:
         self.db = db
         self.storage_service = storage_service
+        self.feed_index_service = (
+            VideoFeedIndexService(redis_service) if redis_service is not None else None
+        )
         self.user_repo = UserRepository(db)
         self.video_repo = VideoRepository(db)
         self.video_job_repo = VideoJobRepository(db)
@@ -315,7 +321,8 @@ class AdminService:
         if video is None or video.deleted_at is not None:
             raise VideoNotFoundException()
 
-        prefixes = (f"raw/{video.id}/", f"hls/{video.id}/")
+        video_id = video.id
+        prefixes = (f"raw/{video_id}/", f"hls/{video_id}/")
         object_keys: list[str] = []
 
         for prefix in prefixes:
@@ -343,6 +350,9 @@ class AdminService:
         except Exception:
             await self.db.rollback()
             raise
+
+        if self.feed_index_service is not None:
+            await self.feed_index_service.remove_video(video_id)
 
     async def list_jobs(
         self,

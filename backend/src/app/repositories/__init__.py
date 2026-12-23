@@ -17,6 +17,7 @@ from .video_job import VideoJobRepository
 from .video_label import VideoLabelRepository
 from .video_like import VideoLikeRepository
 from .video_report import VideoReportRepository
+from .video_tracking_log import VideoTrackingLogRepository
 
 __all__ = [
     "AccessTokenBlacklistRepository",
@@ -39,4 +40,5 @@ __all__ = [
     "VideoLabelRepository",
     "VideoLikeRepository",
     "VideoReportRepository",
+    "VideoTrackingLogRepository",
 ]

@@ -16,11 +16,20 @@ from app.repositories.label import LabelRepository
 from app.repositories.video import VideoRepository
 from app.repositories.video_label import VideoLabelRepository
 from app.schemas.label import LabelCreateRequest, LabelUpdateRequest
+from app.services.redis_services import RedisService
+from app.services.video_tracking_services import VideoFeedIndexService
 
 
 class LabelService:
-    def __init__(self, db: AsyncSession) -> None:
+    def __init__(
+        self,
+        db: AsyncSession,
+        redis_service: RedisService | None = None,
+    ) -> None:
         self.db = db
+        self.feed_index_service = (
+            VideoFeedIndexService(redis_service) if redis_service is not None else None
+        )
         self.label_repo = LabelRepository(db)
         self.video_repo = VideoRepository(db)
         self.video_label_repo = VideoLabelRepository(db)
@@ -153,6 +162,9 @@ class LabelService:
         except Exception:
             await self.db.rollback()
             raise
+
+        if self.feed_index_service is not None:
+            await self.feed_index_service.remove_label(label_id)
 
     async def list_labels(
         self,

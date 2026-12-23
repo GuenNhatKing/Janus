@@ -44,6 +44,13 @@ class VideoVisibility(str, Enum):
     PRIVATE = "PRIVATE"
 
 
+class VideoTrackingActionType(str, Enum):
+    VIEW = "VIEW"
+    LIKE = "LIKE"
+    COMMENT = "COMMENT"
+    FOLLOW = "FOLLOW"
+
+
 class VideoMimeType(str, Enum):
     MP4 = "video/mp4"
 

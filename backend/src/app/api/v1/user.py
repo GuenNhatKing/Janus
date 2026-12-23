@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Body, Depends, Query, status
 
 from app.core.dependencies import (
     get_current_active_user,
@@ -11,7 +11,12 @@ from app.core.dependencies import (
 from app.core.enums import VideoStatus, VideoVisibility
 from app.models.user import User
 from app.schemas.auth import UserResponse
-from app.schemas.user import UserListResponse, UserPublicResponse, UserUpdateRequest
+from app.schemas.user import (
+    UserFollowRequest,
+    UserListResponse,
+    UserPublicResponse,
+    UserUpdateRequest,
+)
 from app.schemas.video import (
     VideoAppealListResponse,
     VideoAppealResponse,
@@ -245,8 +250,13 @@ async def follow_user(
     user_id: UUID,
     current_user: Annotated[User, Depends(get_current_active_user)],
     user_service: Annotated[UserService, Depends(get_user_service)],
+    payload: UserFollowRequest | None = Body(default=None),
 ) -> None:
-    await user_service.follow_user(follower=current_user, following_id=user_id)
+    await user_service.follow_user(
+        follower=current_user,
+        following_id=user_id,
+        source_video_id=payload.source_video_id if payload is not None else None,
+    )
 
 
 @router.delete(

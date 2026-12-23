@@ -34,6 +34,7 @@ from app.repositories.outbox_event import OutboxEventRepository
 from app.repositories.video import VideoRepository
 from app.repositories.video_job import VideoJobRepository
 from app.services.ai_moderation_services import AIModerationService
+from app.services.redis_services import RedisService
 from app.services.storage_services import StorageService
 
 logger = logging.getLogger(__name__)
@@ -84,7 +85,7 @@ async def process_violence_moderation(
                 raise VideoProcessingError(AIModerationMessage.MODERATION_JOB_INVALID.value)
 
             if video.status == VideoStatus.FAILED:
-                await AIModerationService(db).mark_moderation_failed(
+                await AIModerationService(db, RedisService(ctx["redis"])).mark_moderation_failed(
                     video_uuid,
                     video_job_uuid,
                     outbox_event_uuid,
@@ -104,7 +105,7 @@ async def process_violence_moderation(
         await StorageService().download_file(storage_path, video_path)
 
         async with AsyncSessionLocal() as db:
-            await AIModerationService(db).process_moderation(
+            await AIModerationService(db, RedisService(ctx["redis"])).process_moderation(
                 video_uuid,
                 video_job_uuid,
                 outbox_event_uuid,
@@ -118,7 +119,7 @@ async def process_violence_moderation(
     except Exception as exc:
         if job_try >= VIOLENCE_MAX_JOB_TRIES:
             async with AsyncSessionLocal() as db:
-                await AIModerationService(db).mark_moderation_failed(
+                await AIModerationService(db, RedisService(ctx["redis"])).mark_moderation_failed(
                     video_uuid,
                     video_job_uuid,
                     outbox_event_uuid,

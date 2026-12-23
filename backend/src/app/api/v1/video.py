@@ -7,6 +7,7 @@ from fastapi.responses import Response
 from app.core.dependencies import (
     get_current_active_user,
     get_optional_current_active_user,
+    get_video_feed_service,
     get_video_service,
 )
 from app.core.enums import VideoStatus, VideoVisibility
@@ -32,12 +33,32 @@ from app.schemas.video import (
     VideoUploadCompleteResponse,
     VideoUploadResponse,
 )
+from app.schemas.video_tracking import (
+    VideoFeedResponse,
+    VideoViewCreateRequest,
+    VideoViewResponse,
+)
+from app.services.video_feed_services import VideoFeedService
 from app.services.video_services import VideoService
 
 router = APIRouter(
     prefix="/videos",
     tags=["Videos"],
 )
+
+
+@router.get(
+    "/feed",
+    response_model=VideoFeedResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Lấy feed video cá nhân hóa",
+)
+async def get_video_feed(
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    feed_service: Annotated[VideoFeedService, Depends(get_video_feed_service)],
+    limit: Annotated[int, Query(ge=1, le=20)] = 10,
+) -> VideoFeedResponse:
+    return await feed_service.get_feed(user=current_user, limit=limit)
 
 
 @router.get(
@@ -161,6 +182,29 @@ async def get_video_hls_playlist(
         content=content,
         media_type="application/vnd.apple.mpegurl",
         headers={"Cache-Control": "private, no-store"},
+    )
+
+
+@router.post(
+    "/{video_id}/view",
+    response_model=VideoViewResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Ghi nhận phiên xem video",
+)
+async def track_video_view(
+    video_id: UUID,
+    payload: VideoViewCreateRequest,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    video_service: Annotated[VideoService, Depends(get_video_service)],
+) -> VideoViewResponse:
+    accepted, qualified_view = await video_service.track_video_view(
+        video_id=video_id,
+        user=current_user,
+        payload=payload,
+    )
+    return VideoViewResponse(
+        accepted=accepted,
+        qualified_view=qualified_view,
     )
 
 

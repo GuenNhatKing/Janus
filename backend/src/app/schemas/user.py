@@ -7,6 +7,12 @@ from app.core.constants import URL_MAX_LENGTH
 from app.core.validator import ValidDisplayName, ValidUsername
 
 
+class UserFollowRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_video_id: UUID | None = None
+
+
 class UserUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

@@ -4,11 +4,12 @@ from sqlalchemy import ColumnElement, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.enums import VideoStatus, VideoVisibility
+from app.core.enums import VideoStatus, VideoTrackingActionType, VideoVisibility
 from app.core.exceptions import (
     UserCannotFollowSelfException,
     UsernameAlreadyExistsException,
     UserNotFoundException,
+    VideoNotFoundException,
 )
 from app.models.user import User
 from app.models.user_follow import UserFollow
@@ -24,11 +25,20 @@ from app.repositories.video_bookmark import VideoBookmarkRepository
 from app.repositories.video_like import VideoLikeRepository
 from app.repositories.video_report import VideoReportRepository
 from app.schemas.user import UserUpdateRequest
+from app.services.redis_services import RedisService
+from app.services.video_tracking_services import VideoTrackingService
 
 
 class UserService:
-    def __init__(self, db: AsyncSession) -> None:
+    def __init__(
+        self,
+        db: AsyncSession,
+        redis_service: RedisService | None = None,
+    ) -> None:
         self.db = db
+        self.tracking_service = (
+            VideoTrackingService(redis_service) if redis_service is not None else None
+        )
         self.user_repo = UserRepository(db)
         self.user_follow_repo = UserFollowRepository(db)
         self.video_repo = VideoRepository(db)
@@ -179,8 +189,14 @@ class UserService:
             page_size=page_size,
         )
 
-    async def follow_user(self, follower: User, following_id: UUID) -> None:
-        if follower.id == following_id:
+    async def follow_user(
+        self,
+        follower: User,
+        following_id: UUID,
+        source_video_id: UUID | None = None,
+    ) -> None:
+        follower_id = follower.id
+        if follower_id == following_id:
             raise UserCannotFollowSelfException()
 
         following = await self.user_repo.get_by_id_for_update(following_id)
@@ -192,17 +208,28 @@ class UserService:
             raise UserNotFoundException()
 
         conditions = [
-            UserFollow.follower_id == follower.id,
+            UserFollow.follower_id == follower_id,
             UserFollow.following_id == following.id,
         ]
         if await self.user_follow_repo.exists(conditions):
             await self.db.commit()
             return
 
+        if source_video_id is not None:
+            source_video = await self.video_repo.get_by_id(source_video_id)
+            if (
+                source_video is None
+                or source_video.deleted_at is not None
+                or source_video.owner_id != following.id
+                or source_video.status != VideoStatus.PUBLISHED
+                or source_video.visibility != VideoVisibility.PUBLIC
+            ):
+                raise VideoNotFoundException()
+
         try:
             await self.user_follow_repo.create(
                 {
-                    "follower_id": follower.id,
+                    "follower_id": follower_id,
                     "following_id": following.id,
                 }
             )
@@ -215,6 +242,20 @@ class UserService:
         except Exception:
             await self.db.rollback()
             raise
+
+        if self.tracking_service is not None:
+            if source_video_id is None:
+                source_video_id = (
+                    await self.tracking_service.find_recent_video_by_owner(
+                        user_id=follower_id,
+                        owner_id=following_id,
+                    )
+                )
+            await self.tracking_service.record_event(
+                user_id=follower_id,
+                video_id=source_video_id,
+                action_type=VideoTrackingActionType.FOLLOW,
+            )
 
     async def unfollow_user(self, follower: User, following_id: UUID) -> None:
         if follower.id == following_id:

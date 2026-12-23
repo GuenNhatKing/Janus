@@ -17,6 +17,7 @@ from app.core.enums import (
     ReportStatus,
     UserRole,
     VideoStatus,
+    VideoTrackingActionType,
     VideoVisibility,
 )
 from app.core.exceptions import (
@@ -36,10 +37,10 @@ from app.core.exceptions import (
     VideoCommentReportAlreadyExistsException,
     VideoCommentsDisabledException,
     VideoForbiddenException,
-    VideoNotFoundException,
-    VideoPlaybackNotReadyException,
     UserNotFoundException,
     UserSuspendedException,
+    VideoNotFoundException,
+    VideoPlaybackNotReadyException,
     VideoReportAlreadyExistsException,
     VideoThumbnailUpdateNotAllowedException,
     VideoUploadEmptyException,
@@ -58,6 +59,8 @@ from app.models.video_report import VideoReport
 from app.repositories.base import Page
 from app.repositories.label import LabelRepository
 from app.repositories.outbox_event import OutboxEventRepository
+from app.repositories.user import UserRepository
+from app.repositories.user_moderation_action import UserModerationActionRepository
 from app.repositories.video import VideoRepository
 from app.repositories.video_appeal import VideoAppealRepository
 from app.repositories.video_bookmark import VideoBookmarkRepository
@@ -68,8 +71,6 @@ from app.repositories.video_job import VideoJobRepository
 from app.repositories.video_label import VideoLabelRepository
 from app.repositories.video_like import VideoLikeRepository
 from app.repositories.video_report import VideoReportRepository
-from app.repositories.user import UserRepository
-from app.repositories.user_moderation_action import UserModerationActionRepository
 from app.schemas.video import (
     ThumbnailUploadResponse,
     VideoAppealCreateRequest,
@@ -83,7 +84,13 @@ from app.schemas.video import (
     VideoUploadCompleteResponse,
     VideoUploadResponse,
 )
+from app.schemas.video_tracking import VideoViewCreateRequest
+from app.services.redis_services import RedisService
 from app.services.storage_services import StorageService
+from app.services.video_tracking_services import (
+    VideoFeedIndexService,
+    VideoTrackingService,
+)
 
 PRESIGNED_URL_EXPIRES_IN = 600
 THUMBNAIL_CONTENT_TYPE = "image/jpeg"
@@ -94,9 +101,20 @@ URI_ATTRIBUTE_PATTERN = r'URI="([^"]*)"'
 
 
 class VideoService:
-    def __init__(self, db: AsyncSession, storage_service: StorageService) -> None:
+    def __init__(
+        self,
+        db: AsyncSession,
+        storage_service: StorageService,
+        redis_service: RedisService | None = None,
+    ) -> None:
         self.db = db
         self.storage_service = storage_service
+        self.tracking_service = (
+            VideoTrackingService(redis_service) if redis_service is not None else None
+        )
+        self.feed_index_service = (
+            VideoFeedIndexService(redis_service) if redis_service is not None else None
+        )
         self.video_repo = VideoRepository(db)
         self.user_repo = UserRepository(db)
         self.user_action_repo = UserModerationActionRepository(db)
@@ -111,6 +129,15 @@ class VideoService:
         self.video_comment_like_repo = VideoCommentLikeRepository(db)
         self.video_report_repo = VideoReportRepository(db)
         self.video_appeal_repo = VideoAppealRepository(db)
+
+    async def _sync_feed_index(self, video_id: UUID) -> None:
+        if self.feed_index_service is None:
+            return
+        video = await self.video_repo.get_by_id(video_id)
+        if video is None:
+            return
+        labels = await self.video_label_repo.get_labels_by_video_id(video.id)
+        await self.feed_index_service.sync_video(video, labels)
 
     @staticmethod
     def _get_source_path(video_id: UUID) -> str:
@@ -551,6 +578,34 @@ class VideoService:
         self._ensure_video_is_visible(video, current_user)
         return video
 
+    async def track_video_view(
+        self,
+        video_id: UUID,
+        user: User,
+        payload: VideoViewCreateRequest,
+    ) -> tuple[bool, bool]:
+        video = await self.get_video(video_id, user)
+        if (
+            video.status != VideoStatus.PUBLISHED
+            or video.video_duration_ms is None
+            or video.video_duration_ms <= 0
+        ):
+            raise VideoPlaybackNotReadyException()
+        qualified_view = payload.watch_time >= video.video_duration_ms * 0.3
+        if self.tracking_service is None:
+            return False, qualified_view
+
+        accepted = await self.tracking_service.record_event(
+            user_id=user.id,
+            video_id=video.id,
+            action_type=VideoTrackingActionType.VIEW,
+            watch_time=payload.watch_time,
+            replay_count=payload.replay_count,
+            qualified_view=qualified_view,
+            event_id=payload.event_id,
+        )
+        return accepted, qualified_view
+
     async def update_video(
         self,
         video_id: UUID,
@@ -581,6 +636,7 @@ class VideoService:
                 await self.video_repo.update(video, update_data)
                 await self.db.commit()
                 await self.db.refresh(video)
+                await self._sync_feed_index(video.id)
             except Exception:
                 await self.db.rollback()
                 raise
@@ -606,6 +662,7 @@ class VideoService:
             await self.video_label_repo.delete_by_video_id(video.id)
             await self.video_label_repo.create_many(video.id, unique_label_ids)
             await self.db.commit()
+            await self._sync_feed_index(video_id)
         except Exception:
             await self.db.rollback()
             raise
@@ -614,6 +671,8 @@ class VideoService:
 
     async def like_video(self, video_id: UUID, user: User) -> None:
         video = await self._get_visible_video_for_update(video_id, user)
+        tracking_video_id = video.id
+        tracking_user_id = user.id
         conditions = [
             self.video_like_repo.model.video_id == video.id,
             self.video_like_repo.model.user_id == user.id,
@@ -640,6 +699,13 @@ class VideoService:
         except Exception:
             await self.db.rollback()
             raise
+
+        if self.tracking_service is not None:
+            await self.tracking_service.record_event(
+                user_id=tracking_user_id,
+                video_id=tracking_video_id,
+                action_type=VideoTrackingActionType.LIKE,
+            )
 
     async def unlike_video(self, video_id: UUID, user: User) -> None:
         video = await self._get_visible_video_for_update(video_id, user)
@@ -839,7 +905,8 @@ class VideoService:
 
     async def delete_video(self, video_id: UUID, owner_id: UUID) -> None:
         video = await self._get_owned_video(video_id, owner_id)
-        prefixes = (f"raw/{video.id}/", f"hls/{video.id}/")
+        video_id = video.id
+        prefixes = (f"raw/{video_id}/", f"hls/{video_id}/")
         object_keys: list[str] = []
 
         for prefix in prefixes:
@@ -853,6 +920,8 @@ class VideoService:
 
         video.deleted_at = datetime.now(timezone.utc)
         await self.db.commit()
+        if self.feed_index_service is not None:
+            await self.feed_index_service.remove_video(video_id)
 
 
     async def get_video_comments(
@@ -882,6 +951,8 @@ class VideoService:
     ) -> VideoComment:
         await self._ensure_user_can_post(author)
         video = await self._get_visible_video_for_update(video_id, author)
+        tracking_video_id = video.id
+        tracking_user_id = author.id
         if not video.allow_comments:
             raise VideoCommentsDisabledException()
 
@@ -910,10 +981,17 @@ class VideoService:
 
             await self.db.commit()
             await self.db.refresh(comment)
-            return comment
         except Exception:
             await self.db.rollback()
             raise
+
+        if self.tracking_service is not None:
+            await self.tracking_service.record_event(
+                user_id=tracking_user_id,
+                video_id=tracking_video_id,
+                action_type=VideoTrackingActionType.COMMENT,
+            )
+        return comment
 
     async def get_comment_replies(
         self,

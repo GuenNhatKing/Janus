@@ -37,6 +37,9 @@ from app.repositories.ai_moderation import AIModerationRepository
 from app.repositories.outbox_event import OutboxEventRepository
 from app.repositories.video import VideoRepository
 from app.repositories.video_job import VideoJobRepository
+from app.repositories.video_label import VideoLabelRepository
+from app.services.redis_services import RedisService
+from app.services.video_tracking_services import VideoFeedIndexService
 
 if TYPE_CHECKING:
     from app.ai.nsfw.main import NSFWVideoModerator
@@ -76,12 +79,29 @@ MODERATION_DEFINITIONS = (
 
 
 class AIModerationService:
-    def __init__(self, db: AsyncSession) -> None:
+    def __init__(
+        self,
+        db: AsyncSession,
+        redis_service: RedisService | None = None,
+    ) -> None:
         self.db = db
+        self.feed_index_service = (
+            VideoFeedIndexService(redis_service) if redis_service is not None else None
+        )
         self.moderation_repo = AIModerationRepository(db)
         self.outbox_repo = OutboxEventRepository(db)
         self.video_repo = VideoRepository(db)
+        self.video_label_repo = VideoLabelRepository(db)
         self.video_job_repo = VideoJobRepository(db)
+
+    async def _sync_feed_index(self, video_id: UUID) -> None:
+        if self.feed_index_service is None:
+            return
+        video = await self.video_repo.get_by_id(video_id)
+        if video is None:
+            return
+        labels = await self.video_label_repo.get_labels_by_video_id(video.id)
+        await self.feed_index_service.sync_video(video, labels)
 
     async def schedule_ai_moderations(
         self,
@@ -237,6 +257,7 @@ class AIModerationService:
                 self._complete_job(job, event)
                 await self.check_ai_moderations(video_id)
                 await self.db.commit()
+                await self._sync_feed_index(video_id)
                 return
 
             if moderation.status == AIModerationStatus.FAILED:
@@ -340,6 +361,7 @@ class AIModerationService:
                     AIModerationMessage.VIDEO_ALREADY_FAILED.value,
                 )
             await self.db.commit()
+            await self._sync_feed_index(video_id)
         except Exception:
             await self.db.rollback()
             raise

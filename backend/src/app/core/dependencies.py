@@ -24,6 +24,7 @@ from app.services.moderation_services import ModerationService
 from app.services.redis_services import RedisService
 from app.services.storage_services import StorageService
 from app.services.user_services import UserService
+from app.services.video_feed_services import VideoFeedService
 from app.services.video_services import VideoService
 
 
@@ -54,32 +55,48 @@ def get_redis_service(request: Request) -> RedisService:
     return RedisService(request.app.state.redis_client)
 
 
-def get_user_service(db: Annotated[AsyncSession, Depends(get_db)]) -> UserService:
-    return UserService(db)
+def get_user_service(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    redis_service: Annotated[RedisService, Depends(get_redis_service)],
+) -> UserService:
+    return UserService(db, redis_service)
 
 
 def get_admin_service(
     db: Annotated[AsyncSession, Depends(get_db)],
     storage_service: Annotated[StorageService, Depends(get_storage_service)],
+    redis_service: Annotated[RedisService, Depends(get_redis_service)],
 ) -> AdminService:
-    return AdminService(db, storage_service)
+    return AdminService(db, storage_service, redis_service)
 
 
-def get_label_service(db: Annotated[AsyncSession, Depends(get_db)]) -> LabelService:
-    return LabelService(db)
+def get_label_service(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    redis_service: Annotated[RedisService, Depends(get_redis_service)],
+) -> LabelService:
+    return LabelService(db, redis_service)
 
 
 def get_video_service(
     db: Annotated[AsyncSession, Depends(get_db)],
     storage_service: Annotated[StorageService, Depends(get_storage_service)],
+    redis_service: Annotated[RedisService, Depends(get_redis_service)],
 ) -> VideoService:
-    return VideoService(db, storage_service)
+    return VideoService(db, storage_service, redis_service)
 
 
 def get_moderation_service(
     db: Annotated[AsyncSession, Depends(get_db)],
+    redis_service: Annotated[RedisService, Depends(get_redis_service)],
 ) -> ModerationService:
-    return ModerationService(db)
+    return ModerationService(db, redis_service)
+
+
+def get_video_feed_service(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    redis_service: Annotated[RedisService, Depends(get_redis_service)],
+) -> VideoFeedService:
+    return VideoFeedService(db, redis_service)
 
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")

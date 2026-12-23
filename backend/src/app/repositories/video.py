@@ -5,8 +5,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.enums import VideoStatus, VideoVisibility
+from app.models.label import Label
 from app.models.user import User
 from app.models.video import Video
+from app.models.video_label import VideoLabel
 from app.repositories.base import BaseRepository, Page
 
 
@@ -30,6 +32,27 @@ class VideoRepository(BaseRepository[Video]):
         )
         result = await self.db.execute(stmt)
         return result.scalar_one_or_none()
+
+    async def get_feed_rows(
+        self,
+        video_ids: list[UUID],
+    ) -> list[tuple[Video, User, Label | None]]:
+        stmt = (
+            select(Video, User, Label)
+            .join(User, User.id == Video.owner_id)
+            .outerjoin(VideoLabel, VideoLabel.video_id == Video.id)
+            .outerjoin(Label, Label.id == VideoLabel.label_id)
+            .where(
+                Video.id.in_(video_ids),
+                Video.deleted_at.is_(None),
+                Video.visibility == VideoVisibility.PUBLIC,
+                Video.status == VideoStatus.PUBLISHED,
+                Video.hls_master_path.is_not(None),
+            )
+            .order_by(Video.id, Label.name)
+        )
+        result = await self.db.execute(stmt)
+        return list(result.all())
 
     async def get_moderation_queue(
         self,

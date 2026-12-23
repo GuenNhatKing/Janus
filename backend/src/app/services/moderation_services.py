@@ -3,6 +3,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.constants import EMAIL_MODERATION_ACTION_TASK
 from app.core.enums import (
     AuditAction,
     AuditTargetType,
@@ -26,15 +27,14 @@ from app.core.exceptions import (
     ModeratorCannotReviewOwnRejectionException,
     VideoAppealAlreadyDecidedException,
     VideoAppealNotFoundException,
+    PermissionDeniedException,
+    UserNotFoundException,
     VideoCommentNotFoundException,
     VideoNotFoundException,
     VideoNotPendingReviewException,
     VideoReportAlreadyProcessedException,
-    PermissionDeniedException,
-    UserNotFoundException,
     VideoReportNotFoundException,
 )
-from app.core.constants import EMAIL_MODERATION_ACTION_TASK
 from app.core.messages import ModerationMessage, UserEnforcementMessage
 from app.models.moderation_review import ModerationReview
 from app.models.user import User
@@ -46,13 +46,14 @@ from app.models.video_report import VideoReport
 from app.repositories.audit_log import AuditLogRepository
 from app.repositories.base import Page
 from app.repositories.moderation_review import ModerationReviewRepository
+from app.repositories.outbox_event import OutboxEventRepository
+from app.repositories.user import UserRepository
+from app.repositories.user_moderation_action import UserModerationActionRepository
 from app.repositories.video import VideoRepository
 from app.repositories.video_appeal import VideoAppealRepository
 from app.repositories.video_comment import VideoCommentRepository
 from app.repositories.video_comment_report import VideoCommentReportRepository
-from app.repositories.outbox_event import OutboxEventRepository
-from app.repositories.user import UserRepository
-from app.repositories.user_moderation_action import UserModerationActionRepository
+from app.repositories.video_label import VideoLabelRepository
 from app.repositories.video_report import VideoReportRepository
 from app.schemas.moderation import (
     ModerationAppealUpdateRequest,
@@ -61,12 +62,22 @@ from app.schemas.moderation import (
     UserModerationWarningCreateRequest,
     UserModerationSuspensionCreateRequest,
 )
+from app.services.redis_services import RedisService
+from app.services.video_tracking_services import VideoFeedIndexService
 
 
 class ModerationService:
-    def __init__(self, db: AsyncSession) -> None:
+    def __init__(
+        self,
+        db: AsyncSession,
+        redis_service: RedisService | None = None,
+    ) -> None:
         self.db = db
+        self.feed_index_service = (
+            VideoFeedIndexService(redis_service) if redis_service is not None else None
+        )
         self.video_repo = VideoRepository(db)
+        self.video_label_repo = VideoLabelRepository(db)
         self.review_repo = ModerationReviewRepository(db)
         self.comment_repo = VideoCommentRepository(db)
         self.comment_report_repo = VideoCommentReportRepository(db)
@@ -76,6 +87,15 @@ class ModerationService:
         self.user_action_repo = UserModerationActionRepository(db)
         self.outbox_repo = OutboxEventRepository(db)
         self.audit_repo = AuditLogRepository(db)
+
+    async def _sync_feed_index(self, video_id: UUID) -> None:
+        if self.feed_index_service is None:
+            return
+        video = await self.video_repo.get_by_id(video_id)
+        if video is None:
+            return
+        labels = await self.video_label_repo.get_labels_by_video_id(video.id)
+        await self.feed_index_service.sync_video(video, labels)
 
     async def list_videos(
         self,
@@ -270,6 +290,7 @@ class ModerationService:
         appeal = await self.appeal_repo.get_by_id_for_update(appeal_id)
         if appeal is None:
             raise VideoAppealNotFoundException()
+        appeal_video_id = appeal.video_id
         if appeal.status != AppealStatus.OPEN:
             raise VideoAppealAlreadyDecidedException()
 
@@ -320,6 +341,9 @@ class ModerationService:
         except Exception:
             await self.db.rollback()
             raise
+
+        if is_approved:
+            await self._sync_feed_index(appeal_video_id)
 
         return await self.get_appeal(appeal_id)
 
@@ -473,6 +497,9 @@ class ModerationService:
         except Exception:
             await self.db.rollback()
             raise
+
+        if payload.status == ModerationStatus.APPROVE:
+            await self._sync_feed_index(video_id)
 
         result = await self.review_repo.get_with_moderator(review_id)
         if result is None:

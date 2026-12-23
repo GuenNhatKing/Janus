@@ -30,6 +30,11 @@ from app.core.job_payloads import (
     VerificationOTPJobPayload,
 )
 from app.repositories.outbox_event import OutboxEventRepository
+from app.services.redis_services import RedisService
+from app.services.video_tracking_services import (
+    VideoTrackingFlushService,
+    decay_trending_labels,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -227,6 +232,20 @@ async def dispatch_outbox_events(ctx: dict[str, Any]) -> None:
         await db.commit()
 
 
+async def flush_video_tracking_events(ctx: dict[str, Any]) -> None:
+    async with AsyncSessionLocal() as db:
+        service = VideoTrackingFlushService(
+            db,
+            RedisService(ctx["redis"]),
+        )
+        while await service.flush():
+            continue
+
+
+async def decay_video_trending_labels(ctx: dict[str, Any]) -> None:
+    await decay_trending_labels(RedisService(ctx["redis"]))
+
+
 _redis_settings = RedisSettings.from_dsn(settings.redis_url)
 _redis_settings = replace(
     _redis_settings,
@@ -236,12 +255,18 @@ _redis_settings = replace(
 
 
 class WorkerSettings:
-    functions = [dispatch_outbox_events]
+    functions = [
+        dispatch_outbox_events,
+        flush_video_tracking_events,
+        decay_video_trending_labels,
+    ]
     cron_jobs = [
         cron(
             dispatch_outbox_events,
             second={0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55},
         ),
+        cron(flush_video_tracking_events, second=0),
+        cron(decay_video_trending_labels, hour=0, minute=0, second=0),
     ]
     redis_settings = _redis_settings
     queue_name = OUTBOX_QUEUE_NAME
