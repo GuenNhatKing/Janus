@@ -4,12 +4,13 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.enums import VideoStatus, VideoVisibility
+from app.core.enums import AuditAction, AuditTargetType, VideoStatus, VideoVisibility
 from app.core.exceptions import LabelAlreadyExistsException, LabelNotFoundException
 from app.models.label import Label
 from app.models.user import User
 from app.models.video import Video
 from app.models.video_label import VideoLabel
+from app.repositories.audit_log import AuditLogRepository
 from app.repositories.base import Page
 from app.repositories.label import LabelRepository
 from app.repositories.video import VideoRepository
@@ -23,8 +24,9 @@ class LabelService:
         self.label_repo = LabelRepository(db)
         self.video_repo = VideoRepository(db)
         self.video_label_repo = VideoLabelRepository(db)
+        self.audit_repo = AuditLogRepository(db)
 
-    async def create_label(self, payload: LabelCreateRequest) -> Label:
+    async def create_label(self, payload: LabelCreateRequest, actor: User) -> Label:
         if await self.label_repo.exists([Label.name == payload.name]) or await (
             self.label_repo.exists([Label.slug == payload.slug])
         ):
@@ -36,6 +38,20 @@ class LabelService:
                     "name": payload.name,
                     "slug": payload.slug,
                     "description": payload.description,
+                }
+            )
+            await self.audit_repo.create(
+                {
+                    "actor_id": actor.id,
+                    "actor_role": actor.role,
+                    "actor_username": actor.username,
+                    "action": AuditAction.LABEL_CREATED,
+                    "target_type": AuditTargetType.LABEL,
+                    "target_id": label.id,
+                    "details": {
+                        "name": label.name,
+                        "slug": label.slug,
+                    },
                 }
             )
             await self.db.commit()
@@ -56,6 +72,7 @@ class LabelService:
         self,
         label_id: UUID,
         payload: LabelUpdateRequest,
+        actor: User,
     ) -> Label:
         label = await self.label_repo.get_by_id(label_id)
         if label is None:
@@ -65,6 +82,13 @@ class LabelService:
         if not update_data:
             return label
 
+        changes = {
+            key: {
+                "before": getattr(label, key),
+                "after": value,
+            }
+            for key, value in update_data.items()
+        }
         name = update_data.get("name", label.name)
         slug = update_data.get("slug", label.slug)
         if await self.label_repo.exists(
@@ -76,6 +100,17 @@ class LabelService:
 
         try:
             await self.label_repo.update(label, update_data)
+            await self.audit_repo.create(
+                {
+                    "actor_id": actor.id,
+                    "actor_role": actor.role,
+                    "actor_username": actor.username,
+                    "action": AuditAction.LABEL_UPDATED,
+                    "target_type": AuditTargetType.LABEL,
+                    "target_id": label.id,
+                    "details": {"changes": changes},
+                }
+            )
             await self.db.commit()
             await self.db.refresh(label)
             return label
@@ -92,7 +127,7 @@ class LabelService:
             await self.db.rollback()
             raise
 
-    async def delete_label(self, label_id: UUID) -> None:
+    async def delete_label(self, label_id: UUID, actor: User) -> None:
         label = await self.label_repo.get_by_id(label_id)
         if label is None:
             raise LabelNotFoundException()
@@ -100,6 +135,20 @@ class LabelService:
         try:
             await self.video_label_repo.delete_by_label_id(label.id)
             await self.label_repo.delete(label)
+            await self.audit_repo.create(
+                {
+                    "actor_id": actor.id,
+                    "actor_role": actor.role,
+                    "actor_username": actor.username,
+                    "action": AuditAction.LABEL_DELETED,
+                    "target_type": AuditTargetType.LABEL,
+                    "target_id": label.id,
+                    "details": {
+                        "name": label.name,
+                        "slug": label.slug,
+                    },
+                }
+            )
             await self.db.commit()
         except Exception:
             await self.db.rollback()

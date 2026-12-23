@@ -354,6 +354,7 @@ async def update_moderation_report(
 ) -> ModerationReportResponse:
     report = await moderation_service.update_report_status(
         report_id=report_id,
+        moderator=current_moderator,
         payload=payload,
     )
     return ModerationReportResponse.model_validate(report)

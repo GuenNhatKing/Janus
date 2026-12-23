@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -8,10 +9,19 @@ from app.core.dependencies import (
     get_current_admin,
     get_label_service,
 )
-from app.core.enums import JobName, JobStatus, UserRole
+from app.core.enums import (
+    AuditAction,
+    AuditTargetType,
+    JobName,
+    JobStatus,
+    UserRole,
+)
 from app.core.messages import AdminMessage, VideoMessage
 from app.models.user import User
 from app.schemas.admin import (
+    AdminDashboardStatsResponse,
+    AuditLogListResponse,
+    AuditLogResponse,
     AdminJobAIModerationResponse,
     AdminJobDetailResponse,
     AdminJobListResponse,
@@ -31,6 +41,60 @@ router = APIRouter(
     prefix="/admin",
     tags=["Admin"],
 )
+
+
+
+@router.get(
+    "/dashboard/stats",
+    response_model=AdminDashboardStatsResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Lấy thống kê tổng quan và hiệu suất kiểm duyệt",
+)
+async def get_admin_dashboard_stats(
+    admin_service: Annotated[AdminService, Depends(get_admin_service)],
+    current_admin: Annotated[User, Depends(get_current_admin)],
+) -> AdminDashboardStatsResponse:
+    result = await admin_service.get_dashboard_stats()
+    return AdminDashboardStatsResponse(**result)
+
+
+@router.get(
+    "/audit-logs",
+    response_model=AuditLogListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Lấy nhật ký thao tác của Moderator và Admin",
+)
+async def get_admin_audit_logs(
+    admin_service: Annotated[AdminService, Depends(get_admin_service)],
+    current_admin: Annotated[User, Depends(get_current_admin)],
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    actor_id: UUID | None = None,
+    actor_role: UserRole | None = None,
+    action: AuditAction | None = None,
+    target_type: AuditTargetType | None = None,
+    target_id: UUID | None = None,
+    from_date: datetime | None = None,
+    to_date: datetime | None = None,
+) -> AuditLogListResponse:
+    result = await admin_service.list_audit_logs(
+        page=page,
+        page_size=page_size,
+        actor_id=actor_id,
+        actor_role=actor_role,
+        action=action,
+        target_type=target_type,
+        target_id=target_id,
+        from_date=from_date,
+        to_date=to_date,
+    )
+    return AuditLogListResponse(
+        items=[AuditLogResponse.model_validate(item) for item in result.items],
+        total=result.total,
+        page=result.page,
+        page_size=result.page_size,
+        total_pages=result.total_pages,
+    )
 
 
 @router.get(
@@ -124,7 +188,7 @@ async def delete_admin_video(
     current_admin: Annotated[User, Depends(get_current_admin)],
     admin_service: Annotated[AdminService, Depends(get_admin_service)],
 ) -> VideoMessageResponse:
-    await admin_service.delete_video(video_id=video_id)
+    await admin_service.delete_video(video_id=video_id, actor=current_admin)
     return VideoMessageResponse(message=VideoMessage.VIDEO_DELETED.value)
 
 
@@ -193,7 +257,7 @@ async def retry_admin_job(
     admin_service: Annotated[AdminService, Depends(get_admin_service)],
     current_admin: Annotated[User, Depends(get_current_admin)],
 ) -> AdminJobRetryResponse:
-    job, event = await admin_service.retry_job(job_id=job_id)
+    job, event = await admin_service.retry_job(job_id=job_id, actor=current_admin)
     return AdminJobRetryResponse(
         message=AdminMessage.JOB_RETRY_SCHEDULED.value,
         job_id=job.id,
@@ -213,7 +277,7 @@ async def create_admin_label(
     current_admin: Annotated[User, Depends(get_current_admin)],
     label_service: Annotated[LabelService, Depends(get_label_service)],
 ) -> LabelResponse:
-    label = await label_service.create_label(payload=payload)
+    label = await label_service.create_label(payload=payload, actor=current_admin)
     return LabelResponse.model_validate(label)
 
 
@@ -232,6 +296,7 @@ async def update_admin_label(
     label = await label_service.update_label(
         label_id=label_id,
         payload=payload,
+        actor=current_admin,
     )
     return LabelResponse.model_validate(label)
 
@@ -246,4 +311,4 @@ async def delete_admin_label(
     current_admin: Annotated[User, Depends(get_current_admin)],
     label_service: Annotated[LabelService, Depends(get_label_service)],
 ) -> None:
-    await label_service.delete_label(label_id=label_id)
+    await label_service.delete_label(label_id=label_id, actor=current_admin)

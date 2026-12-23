@@ -1,3 +1,4 @@
+from dataclasses import asdict
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -16,9 +17,13 @@ from app.core.constants import VIDEO_PROCESSING_TASK
 from app.core.enums import (
     AIModerationCategory,
     AIModerationStatus,
+    AppealStatus,
+    AuditAction,
+    AuditTargetType,
     JobName,
     JobStatus,
     OutboxEventStatus,
+    ReportStatus,
     UserRole,
     VideoStatus,
 )
@@ -33,15 +38,24 @@ from app.core.exceptions import (
 from app.core.messages import VideoMessage
 from app.models.ai_moderation import AIModeration
 from app.models.ai_moderation_evidence import AIModerationEvidence
+from app.models.audit_log import AuditLog
 from app.models.outbox_event import OutboxEvent
 from app.models.user import User
+from app.models.video import Video
+from app.models.video_appeal import VideoAppeal
+from app.models.video_comment_report import VideoCommentReport
 from app.models.video_job import VideoJob
+from app.models.video_report import VideoReport
 from app.repositories.ai_moderation import AIModerationRepository
+from app.repositories.audit_log import AuditLogRepository
 from app.repositories.base import Page
 from app.repositories.outbox_event import OutboxEventRepository
 from app.repositories.refresh_token_family import RefreshTokenFamilyRepository
 from app.repositories.user import UserRepository
 from app.repositories.video import VideoRepository
+from app.repositories.video_appeal import VideoAppealRepository
+from app.repositories.video_comment_report import VideoCommentReportRepository
+from app.repositories.video_report import VideoReportRepository
 from app.repositories.video_job import VideoJobRepository
 from app.schemas.admin import AdminUserUpdateRequest
 from app.services.storage_services import StorageService
@@ -74,7 +88,76 @@ class AdminService:
         self.video_job_repo = VideoJobRepository(db)
         self.ai_moderation_repo = AIModerationRepository(db)
         self.outbox_repo = OutboxEventRepository(db)
+        self.audit_repo = AuditLogRepository(db)
+        self.video_report_repo = VideoReportRepository(db)
+        self.comment_report_repo = VideoCommentReportRepository(db)
+        self.appeal_repo = VideoAppealRepository(db)
         self.refresh_token_family_repo = RefreshTokenFamilyRepository(db)
+
+    async def get_dashboard_stats(self) -> dict[str, object]:
+        return {
+            "total_users": await self.user_repo.count(
+                [User.deleted_at.is_(None)]
+            ),
+            "active_users": await self.user_repo.count(
+                [
+                    User.deleted_at.is_(None),
+                    User.is_active.is_(True),
+                ]
+            ),
+            "total_videos": await self.video_repo.count(
+                [Video.deleted_at.is_(None)]
+            ),
+            "published_videos": await self.video_repo.count(
+                [
+                    Video.deleted_at.is_(None),
+                    Video.status == VideoStatus.PUBLISHED,
+                ]
+            ),
+            "pending_review_videos": await self.video_repo.count(
+                [
+                    Video.deleted_at.is_(None),
+                    Video.status == VideoStatus.PENDING_REVIEW,
+                ]
+            ),
+            "open_video_reports": await self.video_report_repo.count(
+                [VideoReport.status == ReportStatus.OPEN]
+            ),
+            "open_comment_reports": await self.comment_report_repo.count(
+                [VideoCommentReport.status == ReportStatus.OPEN]
+            ),
+            "open_appeals": await self.appeal_repo.count(
+                [VideoAppeal.status == AppealStatus.OPEN]
+            ),
+            "moderators": [
+                asdict(stats)
+                for stats in await self.audit_repo.get_moderator_stats()
+            ],
+        }
+
+    async def list_audit_logs(
+        self,
+        page: int,
+        page_size: int,
+        actor_id: UUID | None,
+        actor_role: UserRole | None,
+        action: AuditAction | None,
+        target_type: AuditTargetType | None,
+        target_id: UUID | None,
+        from_date: datetime | None,
+        to_date: datetime | None,
+    ) -> Page[AuditLog]:
+        return await self.audit_repo.get_with_filters(
+            page=page,
+            page_size=page_size,
+            actor_id=actor_id,
+            actor_role=actor_role,
+            action=action,
+            target_type=target_type,
+            target_id=target_id,
+            from_date=from_date,
+            to_date=to_date,
+        )
 
     async def list_users(
         self,
@@ -155,8 +238,31 @@ class AdminService:
         if not update_data:
             return user
 
+        changes = {
+            key: {
+                "before": (
+                    getattr(user, key).value
+                    if hasattr(getattr(user, key), "value")
+                    else getattr(user, key)
+                ),
+                "after": value.value if hasattr(value, "value") else value,
+            }
+            for key, value in update_data.items()
+        }
+
         try:
             await self.user_repo.update(user, update_data)
+            await self.audit_repo.create(
+                {
+                    "actor_id": actor.id,
+                    "actor_role": actor.role,
+                    "actor_username": actor.username,
+                    "action": AuditAction.USER_UPDATED,
+                    "target_type": AuditTargetType.USER,
+                    "target_id": user.id,
+                    "details": {"changes": changes},
+                }
+            )
             await self.db.commit()
             await self.db.refresh(user)
         except Exception:
@@ -189,12 +295,22 @@ class AdminService:
                 user_id=user.id,
                 revoked_at=deleted_at,
             )
+            await self.audit_repo.create(
+                {
+                    "actor_id": actor.id,
+                    "actor_role": actor.role,
+                    "actor_username": actor.username,
+                    "action": AuditAction.USER_DELETED,
+                    "target_type": AuditTargetType.USER,
+                    "target_id": user.id,
+                }
+            )
             await self.db.commit()
         except Exception:
             await self.db.rollback()
             raise
 
-    async def delete_video(self, video_id: UUID) -> None:
+    async def delete_video(self, video_id: UUID, actor: User) -> None:
         video = await self.video_repo.get_by_id_for_update(video_id)
         if video is None or video.deleted_at is not None:
             raise VideoNotFoundException()
@@ -213,6 +329,16 @@ class AdminService:
 
         try:
             video.deleted_at = datetime.now(timezone.utc)
+            await self.audit_repo.create(
+                {
+                    "actor_id": actor.id,
+                    "actor_role": actor.role,
+                    "actor_username": actor.username,
+                    "action": AuditAction.VIDEO_DELETED,
+                    "target_type": AuditTargetType.VIDEO,
+                    "target_id": video.id,
+                }
+            )
             await self.db.commit()
         except Exception:
             await self.db.rollback()
@@ -256,6 +382,7 @@ class AdminService:
     async def retry_job(
         self,
         job_id: UUID,
+        actor: User,
     ) -> tuple[VideoJob, OutboxEvent]:
         existing_job = await self.video_job_repo.get_by_id(job_id)
         if existing_job is None:
@@ -335,6 +462,17 @@ class AdminService:
                         "video_job_id": str(job.id),
                     },
                     "status": OutboxEventStatus.PENDING,
+                }
+            )
+            await self.audit_repo.create(
+                {
+                    "actor_id": actor.id,
+                    "actor_role": actor.role,
+                    "actor_username": actor.username,
+                    "action": AuditAction.JOB_RETRIED,
+                    "target_type": AuditTargetType.VIDEO_JOB,
+                    "target_id": job.id,
+                    "details": {"job_name": job.job_name.value},
                 }
             )
             await self.db.commit()

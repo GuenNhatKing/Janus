@@ -4,6 +4,8 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.enums import (
+    AuditAction,
+    AuditTargetType,
     AppealStatus,
     ModerationStatus,
     OutboxEventStatus,
@@ -41,6 +43,7 @@ from app.models.video import Video
 from app.models.video_appeal import VideoAppeal
 from app.models.video_comment import VideoComment
 from app.models.video_report import VideoReport
+from app.repositories.audit_log import AuditLogRepository
 from app.repositories.base import Page
 from app.repositories.moderation_review import ModerationReviewRepository
 from app.repositories.video import VideoRepository
@@ -72,6 +75,7 @@ class ModerationService:
         self.user_repo = UserRepository(db)
         self.user_action_repo = UserModerationActionRepository(db)
         self.outbox_repo = OutboxEventRepository(db)
+        self.audit_repo = AuditLogRepository(db)
 
     async def list_videos(
         self,
@@ -157,6 +161,17 @@ class ModerationService:
             comment.deleted_at = deleted_at
             video.comment_count = max(0, video.comment_count - deleted_count)
             await self.comment_report_repo.resolve_open_reports(comment_ids)
+            await self.audit_repo.create(
+                {
+                    "actor_id": moderator.id,
+                    "actor_role": moderator.role,
+                    "actor_username": moderator.username,
+                    "action": AuditAction.COMMENT_REMOVED,
+                    "target_type": AuditTargetType.VIDEO_COMMENT,
+                    "target_id": comment.id,
+                    "details": {"video_id": str(video.id)},
+                }
+            )
             await self.db.commit()
         except Exception:
             await self.db.rollback()
@@ -189,6 +204,7 @@ class ModerationService:
     async def update_report_status(
         self,
         report_id: UUID,
+        moderator: User,
         payload: ModerationReportUpdateRequest,
     ) -> VideoReport:
         report = await self.report_repo.get_by_id_for_update(report_id)
@@ -198,7 +214,22 @@ class ModerationService:
             raise VideoReportAlreadyProcessedException()
 
         try:
-            report.status = ReportStatus(payload.status)
+            report.status = ReportStatus(payload.status.value)
+            await self.audit_repo.create(
+                {
+                    "actor_id": moderator.id,
+                    "actor_role": moderator.role,
+                    "actor_username": moderator.username,
+                    "action": (
+                        AuditAction.VIDEO_REPORT_RESOLVED
+                        if payload.status.value == ReportStatus.RESOLVED.value
+                        else AuditAction.VIDEO_REPORT_DISMISSED
+                    ),
+                    "target_type": AuditTargetType.VIDEO_REPORT,
+                    "target_id": report.id,
+                    "details": {"status": payload.status.value},
+                }
+            )
             await self.db.commit()
         except Exception:
             await self.db.rollback()
@@ -257,6 +288,21 @@ class ModerationService:
             appeal.moderator_id = moderator.id
             appeal.decision_reason = payload.decision_reason
             appeal.decided_at = datetime.now(timezone.utc)
+            await self.audit_repo.create(
+                {
+                    "actor_id": moderator.id,
+                    "actor_role": moderator.role,
+                    "actor_username": moderator.username,
+                    "action": (
+                        AuditAction.APPEAL_APPROVED
+                        if payload.status.value == AppealStatus.APPROVED.value
+                        else AuditAction.APPEAL_REJECTED
+                    ),
+                    "target_type": AuditTargetType.VIDEO_APPEAL,
+                    "target_id": appeal.id,
+                    "details": {"status": payload.status.value},
+                }
+            )
             await self.db.commit()
         except Exception:
             await self.db.rollback()
@@ -287,6 +333,16 @@ class ModerationService:
         try:
             video.claimed_by_id = moderator.id
             video.claimed_at = datetime.now(timezone.utc)
+            await self.audit_repo.create(
+                {
+                    "actor_id": moderator.id,
+                    "actor_role": moderator.role,
+                    "actor_username": moderator.username,
+                    "action": AuditAction.VIDEO_CLAIMED,
+                    "target_type": AuditTargetType.VIDEO,
+                    "target_id": video.id,
+                }
+            )
             await self.db.commit()
         except Exception:
             await self.db.rollback()
@@ -308,6 +364,16 @@ class ModerationService:
         try:
             video.claimed_by_id = None
             video.claimed_at = None
+            await self.audit_repo.create(
+                {
+                    "actor_id": moderator.id,
+                    "actor_role": moderator.role,
+                    "actor_username": moderator.username,
+                    "action": AuditAction.VIDEO_RELEASED,
+                    "target_type": AuditTargetType.VIDEO,
+                    "target_id": video.id,
+                }
+            )
             await self.db.commit()
         except Exception:
             await self.db.rollback()
@@ -370,6 +436,21 @@ class ModerationService:
                 )
             video.claimed_by_id = None
             video.claimed_at = None
+            await self.audit_repo.create(
+                {
+                    "actor_id": moderator.id,
+                    "actor_role": moderator.role,
+                    "actor_username": moderator.username,
+                    "action": (
+                        AuditAction.VIDEO_APPROVED
+                        if payload.status == ModerationStatus.APPROVE
+                        else AuditAction.VIDEO_REJECTED
+                    ),
+                    "target_type": AuditTargetType.VIDEO,
+                    "target_id": video.id,
+                    "details": {"status": payload.status.value},
+                }
+            )
             await self.db.commit()
         except Exception:
             await self.db.rollback()
@@ -505,6 +586,23 @@ class ModerationService:
                 video_id=payload.video_id,
                 comment_id=payload.comment_id,
             )
+            await self.audit_repo.create(
+                {
+                    "actor_id": moderator.id,
+                    "actor_role": moderator.role,
+                    "actor_username": moderator.username,
+                    "action": AuditAction.USER_WARNED,
+                    "target_type": AuditTargetType.USER,
+                    "target_id": user.id,
+                    "details": {
+                        "reason": payload.reason,
+                        "video_id": str(payload.video_id) if payload.video_id else None,
+                        "comment_id": (
+                            str(payload.comment_id) if payload.comment_id else None
+                        ),
+                    },
+                }
+            )
             await self.db.commit()
         except Exception:
             await self.db.rollback()
@@ -547,6 +645,25 @@ class ModerationService:
                 video_id=payload.video_id,
                 comment_id=payload.comment_id,
                 expires_at=expires_at,
+            )
+            await self.audit_repo.create(
+                {
+                    "actor_id": moderator.id,
+                    "actor_role": moderator.role,
+                    "actor_username": moderator.username,
+                    "action": AuditAction.USER_SUSPENDED,
+                    "target_type": AuditTargetType.USER,
+                    "target_id": user.id,
+                    "details": {
+                        "reason": payload.reason,
+                        "duration_days": int(payload.duration_days),
+                        "expires_at": expires_at.isoformat(),
+                        "video_id": str(payload.video_id) if payload.video_id else None,
+                        "comment_id": (
+                            str(payload.comment_id) if payload.comment_id else None
+                        ),
+                    },
+                }
             )
             await self.db.commit()
         except Exception:

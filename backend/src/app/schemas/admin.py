@@ -1,10 +1,13 @@
 from datetime import datetime
+from typing import Any
 from decimal import Decimal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.enums import (
+    AuditAction,
+    AuditTargetType,
     AdminAssignableRole,
     AIModerationCategory,
     AIModerationStatus,
@@ -103,3 +106,55 @@ class AdminJobRetryResponse(BaseModel):
     job_id: UUID
     status: JobStatus
     outbox_event_id: UUID
+
+
+
+class ModeratorActivityStatsResponse(BaseModel):
+    moderator_id: UUID
+    moderator_username: str
+    total_actions: int
+    claimed_videos: int
+    released_videos: int
+    approved_videos: int
+    rejected_videos: int
+    removed_comments: int
+    resolved_reports: int
+    dismissed_reports: int
+    approved_appeals: int
+    rejected_appeals: int
+    warnings_sent: int
+    suspensions_issued: int
+
+
+class AdminDashboardStatsResponse(BaseModel):
+    total_users: int
+    active_users: int
+    total_videos: int
+    published_videos: int
+    pending_review_videos: int
+    open_video_reports: int
+    open_comment_reports: int
+    open_appeals: int
+    moderators: list[ModeratorActivityStatsResponse]
+
+
+class AuditLogResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    actor_id: UUID
+    actor_role: UserRole
+    actor_username: str
+    action: AuditAction
+    target_type: AuditTargetType
+    target_id: UUID
+    details: dict[str, Any] | None
+    created_at: datetime
+
+
+class AuditLogListResponse(BaseModel):
+    items: list[AuditLogResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
