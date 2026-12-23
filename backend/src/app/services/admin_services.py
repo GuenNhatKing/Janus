@@ -1,24 +1,64 @@
 from datetime import datetime, timezone
 from uuid import UUID
 
-from sqlalchemy import or_
+from sqlalchemy import delete, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.enums import UserRole
+from app.ai.nsfw.constants import (
+    MODEL_VERSION as NSFW_MODEL_VERSION,
+    NSFW_MODERATION_TASK,
+)
+from app.ai.violence.constants import (
+    MODEL_VERSION as VIOLENCE_MODEL_VERSION,
+    VIOLENCE_MODERATION_TASK,
+)
+from app.core.constants import VIDEO_PROCESSING_TASK
+from app.core.enums import (
+    AIModerationCategory,
+    AIModerationStatus,
+    JobName,
+    JobStatus,
+    OutboxEventStatus,
+    UserRole,
+    VideoStatus,
+)
 from app.core.exceptions import (
+    AdminJobNotFoundException,
+    AdminJobRetryNotAllowedException,
     PermissionDeniedException,
     StorageError,
     UserNotFoundException,
     VideoNotFoundException,
 )
 from app.core.messages import VideoMessage
+from app.models.ai_moderation import AIModeration
+from app.models.ai_moderation_evidence import AIModerationEvidence
+from app.models.outbox_event import OutboxEvent
 from app.models.user import User
+from app.models.video_job import VideoJob
+from app.repositories.ai_moderation import AIModerationRepository
 from app.repositories.base import Page
+from app.repositories.outbox_event import OutboxEventRepository
 from app.repositories.refresh_token_family import RefreshTokenFamilyRepository
 from app.repositories.user import UserRepository
 from app.repositories.video import VideoRepository
+from app.repositories.video_job import VideoJobRepository
 from app.schemas.admin import AdminUserUpdateRequest
 from app.services.storage_services import StorageService
+
+
+AI_JOB_CONFIG = {
+    JobName.NSFW_MODERATING: (
+        AIModerationCategory.NSFW,
+        NSFW_MODEL_VERSION,
+        NSFW_MODERATION_TASK,
+    ),
+    JobName.VIOLENCE_MODERATING: (
+        AIModerationCategory.VIOLENCE,
+        VIOLENCE_MODEL_VERSION,
+        VIOLENCE_MODERATION_TASK,
+    ),
+}
 
 
 class AdminService:
@@ -31,6 +71,9 @@ class AdminService:
         self.storage_service = storage_service
         self.user_repo = UserRepository(db)
         self.video_repo = VideoRepository(db)
+        self.video_job_repo = VideoJobRepository(db)
+        self.ai_moderation_repo = AIModerationRepository(db)
+        self.outbox_repo = OutboxEventRepository(db)
         self.refresh_token_family_repo = RefreshTokenFamilyRepository(db)
 
     async def list_users(
@@ -171,6 +214,124 @@ class AdminService:
         try:
             video.deleted_at = datetime.now(timezone.utc)
             await self.db.commit()
+        except Exception:
+            await self.db.rollback()
+            raise
+
+
+    async def list_jobs(
+        self,
+        page: int,
+        page_size: int,
+        job_name: JobName | None,
+        status: JobStatus | None,
+        video_id: UUID | None,
+    ) -> Page[VideoJob]:
+        return await self.video_job_repo.get_with_filters(
+            page=page,
+            page_size=page_size,
+            job_name=job_name,
+            status=status,
+            video_id=video_id,
+        )
+
+    async def get_job(
+        self,
+        job_id: UUID,
+    ) -> tuple[VideoJob, AIModeration | None]:
+        job = await self.video_job_repo.get_by_id_with_video(job_id)
+        if job is None:
+            raise AdminJobNotFoundException()
+
+        moderation = None
+        if job.job_name in AI_JOB_CONFIG:
+            category = AI_JOB_CONFIG[job.job_name][0]
+            moderation = await self.ai_moderation_repo.get_latest_by_video_and_category(
+                video_id=job.video_id,
+                category=category,
+            )
+
+        return job, moderation
+
+    async def retry_job(
+        self,
+        job_id: UUID,
+    ) -> tuple[VideoJob, OutboxEvent]:
+        existing_job = await self.video_job_repo.get_by_id(job_id)
+        if existing_job is None:
+            raise AdminJobNotFoundException()
+
+        try:
+            video = await self.video_repo.get_by_id_for_update(existing_job.video_id)
+            if video is None:
+                raise AdminJobRetryNotAllowedException()
+
+            moderations = await self.ai_moderation_repo.get_by_video_for_update(
+                video.id
+            )
+            job = await self.video_job_repo.get_by_id_for_update(job_id)
+            if job is None:
+                raise AdminJobNotFoundException()
+
+            if (
+                job.video_id != video.id
+                or video.deleted_at is not None
+                or video.status != VideoStatus.FAILED
+                or job.status != JobStatus.FAILED
+                or job.job_name == JobName.UPLOADING
+            ):
+                raise AdminJobRetryNotAllowedException()
+
+            if job.job_name == JobName.TRANSCODING:
+                task_name = VIDEO_PROCESSING_TASK
+                video.status = VideoStatus.TRANSCODING
+            else:
+                config = AI_JOB_CONFIG.get(job.job_name)
+                if config is None:
+                    raise AdminJobRetryNotAllowedException()
+
+                category, model_version, task_name = config
+                moderation = next(
+                    (
+                        item
+                        for item in moderations
+                        if item.category == category
+                        and item.model_version == model_version
+                    ),
+                    None,
+                )
+                if (
+                    moderation is None
+                    or moderation.status != AIModerationStatus.FAILED
+                ):
+                    raise AdminJobRetryNotAllowedException()
+
+                await self.db.execute(
+                    delete(AIModerationEvidence).where(
+                        AIModerationEvidence.ai_moderation_id == moderation.id,
+                    )
+                )
+                moderation.status = AIModerationStatus.PENDING
+                moderation.max_score = None
+                video.status = VideoStatus.AI_MODERATING
+
+            job.status = JobStatus.PENDING
+            job.error_message = None
+            job.started_at = None
+            job.completed_at = None
+
+            event = await self.outbox_repo.create(
+                {
+                    "task_name": task_name,
+                    "payload": {
+                        "video_id": str(video.id),
+                        "video_job_id": str(job.id),
+                    },
+                    "status": OutboxEventStatus.PENDING,
+                }
+            )
+            await self.db.commit()
+            return job, event
         except Exception:
             await self.db.rollback()
             raise

@@ -192,3 +192,10 @@ class ModerationMessage(str, Enum):
         "Bạn không thể xử lý khiếu nại của video do chính bạn đã từ chối"
     )
     COMMENT_HIDDEN = "Ẩn bình luận vi phạm thành công"
+
+
+
+class AdminMessage(str, Enum):
+    JOB_NOT_FOUND = "Không tìm thấy video job"
+    JOB_RETRY_NOT_ALLOWED = "Không thể retry job ở trạng thái hiện tại hoặc video đã bị xóa"
+    JOB_RETRY_SCHEDULED = "Đã tạo yêu cầu retry job"

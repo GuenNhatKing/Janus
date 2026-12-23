@@ -1,4 +1,5 @@
 from app.core.messages import (
+    AdminMessage,
     AuthMessage,
     CommentMessage,
     LabelMessage,
@@ -91,6 +92,16 @@ class PermissionDeniedException(AppException):
 class OldPasswordIncorrectException(AppException):
     def __init__(self) -> None:
         super().__init__(AuthMessage.OLD_PASSWORD_INCORRECT.value, 400)
+
+
+class AdminJobNotFoundException(AppException):
+    def __init__(self) -> None:
+        super().__init__(AdminMessage.JOB_NOT_FOUND.value, 404)
+
+
+class AdminJobRetryNotAllowedException(AppException):
+    def __init__(self) -> None:
+        super().__init__(AdminMessage.JOB_RETRY_NOT_ALLOWED.value, 409)
 
 
 class StorageError(AppException):

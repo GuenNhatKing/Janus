@@ -8,10 +8,16 @@ from app.core.dependencies import (
     get_current_admin,
     get_label_service,
 )
-from app.core.enums import UserRole
-from app.core.messages import VideoMessage
+from app.core.enums import JobName, JobStatus, UserRole
+from app.core.messages import AdminMessage, VideoMessage
 from app.models.user import User
 from app.schemas.admin import (
+    AdminJobAIModerationResponse,
+    AdminJobDetailResponse,
+    AdminJobListResponse,
+    AdminJobResponse,
+    AdminJobRetryResponse,
+    AdminJobVideoResponse,
     AdminUserListResponse,
     AdminUserResponse,
     AdminUserUpdateRequest,
@@ -121,6 +127,80 @@ async def delete_admin_video(
     await admin_service.delete_video(video_id=video_id)
     return VideoMessageResponse(message=VideoMessage.VIDEO_DELETED.value)
 
+
+
+@router.get(
+    "/jobs",
+    response_model=AdminJobListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Tìm kiếm và lấy danh sách video job",
+)
+async def get_admin_jobs(
+    admin_service: Annotated[AdminService, Depends(get_admin_service)],
+    current_admin: Annotated[User, Depends(get_current_admin)],
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    job_name: JobName | None = None,
+    job_status: JobStatus | None = Query(default=None, alias="status"),
+    video_id: UUID | None = None,
+) -> AdminJobListResponse:
+    result = await admin_service.list_jobs(
+        page=page,
+        page_size=page_size,
+        job_name=job_name,
+        status=job_status,
+        video_id=video_id,
+    )
+    return AdminJobListResponse(
+        items=[AdminJobResponse.model_validate(job) for job in result.items],
+        total=result.total,
+        page=result.page,
+        page_size=result.page_size,
+        total_pages=result.total_pages,
+    )
+
+
+@router.get(
+    "/jobs/{job_id}",
+    response_model=AdminJobDetailResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Lấy thông tin chi tiết video job",
+)
+async def get_admin_job(
+    job_id: UUID,
+    admin_service: Annotated[AdminService, Depends(get_admin_service)],
+    current_admin: Annotated[User, Depends(get_current_admin)],
+) -> AdminJobDetailResponse:
+    job, moderation = await admin_service.get_job(job_id=job_id)
+    return AdminJobDetailResponse(
+        **AdminJobResponse.model_validate(job).model_dump(),
+        video=AdminJobVideoResponse.model_validate(job.video),
+        ai_moderation=(
+            AdminJobAIModerationResponse.model_validate(moderation)
+            if moderation is not None
+            else None
+        ),
+    )
+
+
+@router.post(
+    "/jobs/{job_id}/retry",
+    response_model=AdminJobRetryResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Yêu cầu chạy lại video job thất bại",
+)
+async def retry_admin_job(
+    job_id: UUID,
+    admin_service: Annotated[AdminService, Depends(get_admin_service)],
+    current_admin: Annotated[User, Depends(get_current_admin)],
+) -> AdminJobRetryResponse:
+    job, event = await admin_service.retry_job(job_id=job_id)
+    return AdminJobRetryResponse(
+        message=AdminMessage.JOB_RETRY_SCHEDULED.value,
+        job_id=job.id,
+        status=job.status,
+        outbox_event_id=event.id,
+    )
 
 @router.post(
     "/labels",
