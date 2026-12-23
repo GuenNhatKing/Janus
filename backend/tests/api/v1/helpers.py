@@ -19,6 +19,7 @@ MOD_VIDEO_PREFIX = "/api/v1/mod/videos"
 MOD_COMMENT_PREFIX = "/api/v1/mod/comments"
 MOD_REPORT_PREFIX = "/api/v1/mod/reports"
 MOD_APPEAL_PREFIX = "/api/v1/mod/appeals"
+MOD_USER_PREFIX = "/api/v1/mod/users"
 
 
 DEFAULT_PASSWORD = "Password123!"
