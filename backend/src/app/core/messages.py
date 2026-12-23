@@ -196,5 +196,7 @@ class ModerationMessage(str, Enum):
 
 class AdminMessage(str, Enum):
     JOB_NOT_FOUND = "Không tìm thấy video job"
-    JOB_RETRY_NOT_ALLOWED = "Không thể retry job ở trạng thái hiện tại hoặc video đã bị xóa"
+    JOB_RETRY_NOT_ALLOWED = (
+        "Không thể retry job ở trạng thái hiện tại hoặc video đã bị xóa"
+    )
     JOB_RETRY_SCHEDULED = "Đã tạo yêu cầu retry job"
