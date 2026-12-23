@@ -39,7 +39,7 @@ async def test_create_video_success_and_rollback(
 
     video = await db_session.get(Video, video_id)
     assert video is not None
-    assert video.status == VideoStatus.PROCESSING
+    assert video.status == VideoStatus.UPLOADING
 
     jobs = (
         (
@@ -109,7 +109,7 @@ async def test_complete_upload_flow_and_idempotency(
         f"{VIDEO_PREFIX}/{video_id}/complete-upload", headers=owner_headers
     )
     assert res_ok.status_code == 200
-    assert res_ok.json()["video_status"] == VideoStatus.PROCESSING.value
+    assert res_ok.json()["video_status"] == VideoStatus.TRANSCODING.value
 
     # Gọi lại lần 2 -> idempotent, không tạo thêm job TRANSCODING
     res_again = await client.post(
@@ -148,7 +148,18 @@ async def test_thumbnail_upload_url_and_update_video(
     )
     assert res_forb.status_code == 403
 
-    # Owner xin URL thumbnail -> 200
+    # Video chưa PUBLISHED -> 409
+    res_not_published = await client.post(
+        f"{VIDEO_PREFIX}/{video_id}/thumbnail/upload-url", headers=owner_headers
+    )
+    assert res_not_published.status_code == 409
+
+    video = await db_session.get(Video, video_id)
+    video.status = VideoStatus.PUBLISHED
+    video.published_at = datetime.now(timezone.utc)
+    await db_session.commit()
+
+    # Owner xin URL thumbnail khi video đã PUBLISHED -> 200
     res_thumb = await client.post(
         f"{VIDEO_PREFIX}/{video_id}/thumbnail/upload-url", headers=owner_headers
     )

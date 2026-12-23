@@ -16,6 +16,7 @@ TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"
 class FakeStorageService:
     def __init__(self) -> None:
         self.files: set[str] = set()
+        self.file_sizes: dict[str, int] = {}
         self.fail_presign: bool = False
         self.fail_delete_keys: list[str] = []
         self.deleted_keys: list[str] = []
@@ -30,6 +31,11 @@ class FakeStorageService:
     async def file_exists(self, key: str) -> bool:
         return key in self.files
 
+    async def get_file_size(self, key: str) -> int | None:
+        if key not in self.files:
+            return None
+        return self.file_sizes.get(key, 1024 * 1024)
+
     async def list_files(self, prefix: str) -> list[dict[str, str]]:
         return [{"key": key} for key in sorted(self.files) if key.startswith(prefix)]
 
@@ -39,6 +45,7 @@ class FakeStorageService:
         self.deleted_keys.extend(keys)
         for key in keys:
             self.files.discard(key)
+            self.file_sizes.pop(key, None)
         return []
 
 

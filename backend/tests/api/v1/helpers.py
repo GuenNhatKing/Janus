@@ -40,7 +40,6 @@ def make_user_data(
 def make_video_payload(**overrides) -> dict:
     payload = {
         "mime_type": "video/mp4",
-        "size_bytes": 1024 * 1024,
         "caption": "Video test",
         "description": "Mo ta video test",
         "visibility": VideoVisibility.PUBLIC.value,
@@ -69,16 +68,26 @@ async def get_latest_otp_from_outbox(db_session: AsyncSession, email: str) -> st
             await db_session.execute(
                 select(OutboxEvent)
                 .where(OutboxEvent.task_name == EMAIL_VERIFICATION_OTP_TASK)
-                .order_by(OutboxEvent.created_at.desc(), OutboxEvent.id.desc())
             )
         )
         .scalars()
         .all()
     )
-    for event in events:
-        if event.payload and event.payload.get("recipient") == email:
-            return str(event.payload["otp"])
-    raise AssertionError(f"No OTP outbox event found for {email}")
+    matching_events = [
+        event
+        for event in events
+        if event.payload and event.payload.get("recipient") == email
+    ]
+    if not matching_events:
+        raise AssertionError(f"No OTP outbox event found for {email}")
+    latest_event = max(
+        matching_events,
+        key=lambda event: (
+            event.created_at,
+            str(event.payload.get("expires_at", "")),
+        ),
+    )
+    return str(latest_event.payload["otp"])
 
 
 async def register_and_verify(

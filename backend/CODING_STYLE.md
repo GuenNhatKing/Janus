@@ -103,6 +103,7 @@ Do not add layers, abstractions, or dependencies without a real need. Do not pla
 - Use `APIRouter`.
 - Use `Annotated[..., Depends(...)]` for dependency injection.
 - Use `status.HTTP_*` constants for status codes.
+- Use `status.HTTP_422_UNPROCESSABLE_CONTENT` instead of the deprecated `status.HTTP_422_UNPROCESSABLE_ENTITY`.
 - Provide complete parameter and return type annotations.
 - Use request and response schemas.
 - API handlers call services and return their results; they do not query the database directly.

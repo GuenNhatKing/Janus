@@ -244,7 +244,7 @@ async def test_get_user_videos_search_filter_and_pagination(
         f"{USER_PREFIX}/{owner_id}/videos",
         params={
             "visibility": VideoVisibility.PRIVATE.value,
-            "status": VideoStatus.PROCESSING.value,
+            "status": VideoStatus.UPLOADING.value,
         },
         headers=owner_headers,
     )
