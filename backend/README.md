@@ -24,7 +24,7 @@ Backend của nền tảng chia sẻ video **Janus**, cung cấp RESTful API cho
 - **Ngôn ngữ & Quản lý gói:** Python 3.11+, `uv`
 - **Web Framework:** FastAPI, Pydantic v2, Uvicorn
 - **Cơ sở dữ liệu & ORM:** PostgreSQL, SQLAlchemy 2.x (Async), `asyncpg`, Alembic
-- **Hàng đợi & Xử lý nền:** Redis 7+, ARQ (5 tiến trình worker chuyên biệt)
+- **Hàng đợi & Xử lý nền:** Redis 7+, ARQ (6 tiến trình worker chuyên biệt)
 - **Lưu trữ & Xử lý Video:** S3-compatible Object Storage (`aioboto3`), FFmpeg / FFprobe, OpenCV
 - **AI Moderation:** PyTorch, Torchvision (`ResNet50FCN` cho NSFW và `SlowFast R50` thuần `torch.nn` cho Violence)
 - **Bảo mật:** JWT (`PyJWT` cho Access, Refresh token rotation + reuse detection, và Playback token), `pwdlib[argon2]`, SMTP Email OTP
@@ -58,6 +58,7 @@ Mọi tác vụ nền (gửi email OTP/cảnh báo, transcode video, chạy AI m
 | `video-worker` | `arq video_worker.VideoWorkerSettings` | `janus:video:queue` | Tải video gốc, đọc metadata qua FFprobe, trích xuất thumbnail, encode HLS và khởi tạo 2 job AI moderation. |
 | `nsfw-worker` | `arq nsfw_worker.NSFWWorkerSettings` | `janus:nsfw:queue` | Nạp model `ResNet50FCN` khi khởi động và phân tích nội dung nhạy cảm (NSFW). |
 | `violence-worker` | `arq violence_worker.ViolenceWorkerSettings` | `janus:violence:queue` | Nạp model `SlowFast R50` khi khởi động và phân tích hành vi bạo lực (Violence). |
+| `embedding-worker` | `arq embedding_worker.VideoEmbeddingWorkerSettings` | `janus:embedding:queue` | Chạy lúc startup và cron mỗi 5 phút để đồng bộ vector embedding `BAAI/bge-m3` cho các video `PUBLISHED` vào bảng `video_embeddings` (`pgvector`). |
 
 ### Cấu trúc thư mục
 
@@ -83,7 +84,8 @@ backend/
 │   ├── email_worker.py       # Email ARQ worker
 │   ├── video_worker.py       # Video transcoding ARQ worker
 │   ├── nsfw_worker.py        # NSFW AI moderation ARQ worker
-│   └── violence_worker.py    # Violence AI moderation ARQ worker
+│   ├── violence_worker.py    # Violence AI moderation ARQ worker
+│   └── embedding_worker.py   # BGE-M3 embedding sync ARQ worker
 ├── tests/
 │   ├── api/v1/               # Bộ test tích hợp toàn bộ 81 HTTP endpoints, API contracts & tracking/feed
 │   ├── services/             # Bộ test AIModerationService và tracking/feed pipeline
@@ -110,6 +112,8 @@ cp .env.example .env
 | **Database** | `DATABASE_URL` | *(bắt buộc)* | Chuỗi kết nối PostgreSQL async, ví dụ `postgresql+asyncpg://user:pass@localhost:5432/janus_db`. |
 | **Redis** | `REDIS_URL` | `redis://localhost:6379` | Địa chỉ kết nối Redis cho cache/ARQ queue. |
 | **Redis** | `REDIS_POOL_MAX_CONNECTIONS` | `20` | Số kết nối tối đa trong Redis connection pool. |
+| **Semantic Search** | `EMBEDDING_MODEL_NAME` | `BAAI/bge-m3` | Tên model HuggingFace dùng cho hybrid search. |
+| **Semantic Search** | `EMBEDDING_CACHE_DIR` | `/app/model-cache` | Thư mục cache weights của model embedding. |
 | **Storage (S3)** | `S3_ACCESS_KEY_ID` | *(bắt buộc)* | Access key cho S3 / MinIO / Cloudflare R2. |
 | **Storage (S3)** | `S3_SECRET_ACCESS_KEY` | *(bắt buộc)* | Secret key cho S3-compatible storage. |
 | **Storage (S3)** | `S3_BUCKET_NAME` | *(bắt buộc)* | Tên bucket lưu trữ raw video, HLS và thumbnail. |
@@ -162,6 +166,7 @@ PYTHONPATH=src uv run arq email_worker.EmailWorkerSettings
 PYTHONPATH=src uv run arq video_worker.VideoWorkerSettings
 PYTHONPATH=src uv run arq nsfw_worker.NSFWWorkerSettings
 PYTHONPATH=src uv run arq violence_worker.ViolenceWorkerSettings
+PYTHONPATH=src uv run arq embedding_worker.VideoEmbeddingWorkerSettings
 ```
 
 Khởi tạo tài khoản **SUPER_ADMIN** đầu tiên (khi API và `email-worker` đang chạy):
@@ -249,7 +254,7 @@ PYTHONPATH=src uv run python scripts/super_admin.py
 
 ### 6.3. Videos (`/api/v1/videos`) — 21 endpoints
 - `GET /videos/feed` — `Auth`; lấy feed video cá nhân hóa (`limit` từ `1..20`, mặc định `10`), trả kèm `owner`, `labels`, `playback_url` (Playback JWT) và `playback_expires_in`.
-- `GET /videos/` — `Search`, `Filter` (`status`, `visibility`, `owner_id`), `Pagination`.
+- `GET /videos/` — `Search`, `Filter` (`status`, `visibility`, `owner_id`, `search_mode`: `keyword` \| `hybrid`), `Pagination`. Khi `search_mode=hybrid`, API tạo query embedding bằng `BAAI/bge-m3` và kết hợp keyword + cosine distance (`pgvector`); nếu encoder lỗi sẽ tự động fallback về `keyword`.
 - `POST /videos/` — `Auth`; khởi tạo bản ghi video (`UPLOADING`) và nhận presigned upload URL.
 - `POST /videos/{video_id}/upload-url` — `Auth`, `Owner`; cấp lại presigned upload URL khi video vẫn đang `UPLOADING`.
 - `POST /videos/{video_id}/complete-upload` — `Auth`, `Owner`; kiểm tra file trên storage (khác rỗng), chuyển sang `TRANSCODING` và tạo Outbox event (idempotent).
@@ -411,7 +416,7 @@ Hệ thống ghi nhận tương tác người dùng bất đồng bộ bằng Re
 
 ## 10. Kiểm thử & Quy chuẩn Mã nguồn
 
-Bộ kiểm thử tự động gồm **95 test cases** chạy độc lập trên SQLite in-memory, `FakeStorageService` và `FakeRedisClient` (không yêu cầu bật PostgreSQL, Redis hay S3 khi chạy unit/API tests):
+Bộ kiểm thử tự động gồm **102 test cases** chạy độc lập trên SQLite in-memory (dùng `@compiles(VECTOR, "sqlite")` trả `"TEXT"` trong `conftest.py`), `FakeStorageService` và `FakeRedisClient` (không yêu cầu bật PostgreSQL, Redis hay S3 khi chạy unit/API tests):
 
 - **`tests/api/v1/`** — Bao phủ **100% (81/81) HTTP operations**, xác thực phân quyền 4 vai trò (`USER`, `MODERATOR`, `ADMIN`, `SUPER_ADMIN`) và toàn bộ luồng nghiệp vụ:
   - `helpers.py`: Gom các tiện ích dùng chung như đăng ký/đăng nhập, tạo video, `set_user_role`, `set_video_status`, `publish_video`.
@@ -421,6 +426,7 @@ Bộ kiểm thử tự động gồm **95 test cases** chạy độc lập trên
 - **`tests/services/`** — Kiểm thử chuyên sâu logic service & pipeline nền:
   - `test_ai_moderation_pipeline.py`: Ma trận hợp nhất trạng thái AI moderation (NSFW & Violence), lưu trữ evidence, xử lý lỗi và tính idempotent khi nhận message trùng.
   - `test_video_tracking_pipeline.py`: Kiểm thử `VideoFeedIndexService` (trim index, giữ counter bằng `hsetnx`, remove label/video, nuốt `RedisError`), `VideoTrackingService` (giới hạn `user:seen`, `find_recent_video_by_owner`, hành vi lỗi Redis), `VideoTrackingFlushService` (crash recovery từ `tracking:processing`, bỏ qua event hỏng, dedup `event_id`, cộng `Video.view_count`), `decay_trending_labels` và các helper xếp hạng của `VideoFeedService`.
+  - `test_video_embedding_search.py`: Kiểm thử `VideoEmbeddingService` (ghép text, `encode_query` + fallback, `sync_published_videos` upsert/skip/delete stale/rollback), `VideoService.list_videos` (`keyword`, `hybrid`, fallback) và validate `search_mode` của `GET /api/v1/videos/`. *(Lưu ý: truy vấn `pgvector` `cosine_distance` và `ON CONFLICT DO UPDATE` cần integration test với PostgreSQL + `pgvector`.)*
 
 ```bash
 cd backend

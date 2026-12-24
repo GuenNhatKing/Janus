@@ -6,7 +6,9 @@ from typing import Any
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
+from pgvector.sqlalchemy import VECTOR
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.compiler import compiles
 
 from app.core.dependencies import get_db, get_redis_service, get_storage_service
 from app.core.exceptions import StorageError
@@ -17,6 +19,11 @@ from app.services.video_tracking_services import (
     TRACKING_EVENT_SCRIPT,
     ZADD_TRIM_SORTED_SET_SCRIPT,
 )
+
+
+@compiles(VECTOR, "sqlite")
+def compile_vector_sqlite(type_: Any, compiler: Any, **kw: Any) -> str:
+    return "TEXT"
 
 # Dùng SQLite trong RAM
 TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"
