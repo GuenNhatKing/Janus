@@ -8,11 +8,11 @@ export const Route = createFileRoute('/_app/_protected')({
 
 function ProtectedGuard() {
   const { isAuthenticated, isLoading } = useAuth()
-  const { location } = useRouterState()
+  const pathname = useRouterState({ select: (state) => state.location.pathname })
 
   if (isLoading) return <PageLoader label="Đang xác thực phiên đăng nhập…" />
   if (!isAuthenticated) {
-    return <Navigate to="/login" search={{ redirect: location.href }} replace />
+    return <Navigate to="/login" search={pathname === '/login' ? undefined : { redirect: pathname }} replace />
   }
   return <Outlet />
 }

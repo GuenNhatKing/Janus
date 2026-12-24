@@ -135,8 +135,9 @@ export function MainLayout({ children }: { children: ReactNode }) {
   }
 
   async function handleLogout(): Promise<void> {
+    // Navigate away from protected routes before clearing auth/query cache to avoid 401 refetch loops.
+    await navigate({ to: '/login', replace: true })
     await logout()
-    void navigate({ to: '/login' })
   }
 
   return (

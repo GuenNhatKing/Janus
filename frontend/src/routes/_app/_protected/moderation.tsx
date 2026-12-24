@@ -139,6 +139,7 @@ function ModerationPage() {
   const queryClient = useQueryClient()
   const toast = useToast()
 
+  const isAuthorized = Boolean(user && isStaffRole(user.role))
   const canWrite = user?.role === UserRole.MODERATOR
   const [searchText, setSearchText] = useState('')
   const [claimFilter, setClaimFilter] = useState<string>('')
@@ -167,7 +168,7 @@ function ModerationPage() {
         search: searchText.trim() || undefined,
         is_claimed: claimFilter === '' ? undefined : claimFilter === 'true',
       }),
-    enabled: tab === ModTab.QUEUE,
+    enabled: isAuthorized && tab === ModTab.QUEUE,
   })
 
   const reportsQuery = useQuery({
@@ -179,7 +180,7 @@ function ModerationPage() {
         status: reportStatus,
         violation_type: violationFilter || undefined,
       }),
-    enabled: tab === ModTab.REPORTS,
+    enabled: isAuthorized && tab === ModTab.REPORTS,
   })
 
   const commentsQuery = useQuery({
@@ -191,13 +192,13 @@ function ModerationPage() {
         status: reportStatus,
         violation_type: violationFilter || undefined,
       }),
-    enabled: tab === ModTab.COMMENTS,
+    enabled: isAuthorized && tab === ModTab.COMMENTS,
   })
 
   const appealsQuery = useQuery({
     queryKey: modKeys.appeals({ page, status: appealStatus }),
     queryFn: () => moderationApi.listAppeals({ page, page_size: 20, status: appealStatus }),
-    enabled: tab === ModTab.APPEALS,
+    enabled: isAuthorized && tab === ModTab.APPEALS,
   })
 
   const claimMutation = useMutation({

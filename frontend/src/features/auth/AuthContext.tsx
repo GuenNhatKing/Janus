@@ -28,6 +28,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const clearSession = useCallback(() => {
     tokenStorage.clear()
+    void queryClient.cancelQueries()
     setUser(null)
     queryClient.clear()
   }, [queryClient])

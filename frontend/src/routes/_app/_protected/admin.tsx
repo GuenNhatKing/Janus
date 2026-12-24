@@ -110,10 +110,12 @@ function AdminPage() {
 
   const labelForm = useZodForm(labelFormSchema, { name: '', slug: '', description: '' })
 
+  const isAuthorized = Boolean(currentAdmin && isAdminRole(currentAdmin.role))
+
   const statsQuery = useQuery({
     queryKey: adminKeys.stats,
     queryFn: () => adminApi.getStats(),
-    enabled: tab === AdminTab.OVERVIEW,
+    enabled: isAuthorized && tab === AdminTab.OVERVIEW,
   })
 
   const usersQuery = useQuery({
@@ -126,13 +128,13 @@ function AdminPage() {
         role: roleFilter || undefined,
         is_active: activeFilter === '' ? undefined : activeFilter === 'true',
       }),
-    enabled: tab === AdminTab.USERS,
+    enabled: isAuthorized && tab === AdminTab.USERS,
   })
 
   const labelsQuery = useQuery({
     queryKey: labelKeys.list({ page, page_size: 20 }),
     queryFn: () => labelsApi.list({ page, page_size: 20 }),
-    enabled: tab === AdminTab.LABELS,
+    enabled: isAuthorized && tab === AdminTab.LABELS,
   })
 
   const jobsQuery = useQuery({
@@ -144,13 +146,13 @@ function AdminPage() {
         job_name: jobNameFilter || undefined,
         status: jobStatusFilter || undefined,
       }),
-    enabled: tab === AdminTab.JOBS,
+    enabled: isAuthorized && tab === AdminTab.JOBS,
   })
 
   const jobDetailQuery = useQuery({
     queryKey: adminKeys.jobDetail(selectedJobId ?? ''),
     queryFn: () => adminApi.getJob(selectedJobId!),
-    enabled: Boolean(selectedJobId),
+    enabled: isAuthorized && Boolean(selectedJobId),
   })
 
   const auditQuery = useQuery({
@@ -168,7 +170,7 @@ function AdminPage() {
         action: auditActionFilter || undefined,
         target_type: auditTargetFilter || undefined,
       }),
-    enabled: tab === AdminTab.AUDIT,
+    enabled: isAuthorized && tab === AdminTab.AUDIT,
   })
 
   const updateUserMutation = useMutation({
