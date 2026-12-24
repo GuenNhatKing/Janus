@@ -1,5 +1,6 @@
 import re
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 from urllib.parse import urlencode
 from uuid import UUID, uuid4
 
@@ -87,6 +88,7 @@ from app.schemas.video import (
 from app.schemas.video_tracking import VideoViewCreateRequest
 from app.services.redis_services import RedisService
 from app.services.storage_services import StorageService
+from app.services.video_embedding_services import VideoEmbeddingService
 from app.services.video_tracking_services import (
     VideoFeedIndexService,
     VideoTrackingService,
@@ -116,6 +118,7 @@ class VideoService:
             VideoFeedIndexService(redis_service) if redis_service is not None else None
         )
         self.video_repo = VideoRepository(db)
+        self.embedding_service = VideoEmbeddingService(db)
         self.user_repo = UserRepository(db)
         self.user_action_repo = UserModerationActionRepository(db)
         self.video_job_repo = VideoJobRepository(db)
@@ -522,6 +525,7 @@ class VideoService:
         status: VideoStatus | None,
         visibility: VideoVisibility | None,
         owner_id: UUID | None,
+        search_mode: Literal["keyword", "hybrid"] = "keyword",
     ) -> Page[Video]:
         conditions = [Video.deleted_at.is_(None)]
 
@@ -556,12 +560,25 @@ class VideoService:
 
         if search is not None and search.strip():
             search_pattern = f"%{search.strip()}%"
-            conditions.append(
-                or_(
-                    Video.caption.ilike(search_pattern),
-                    Video.description.ilike(search_pattern),
-                )
+            keyword_match = or_(
+                Video.caption.ilike(search_pattern),
+                Video.description.ilike(search_pattern),
             )
+
+            if search_mode == "hybrid":
+                query_embedding = await self.embedding_service.encode_query(
+                    search.strip()
+                )
+                if query_embedding is not None:
+                    return await self.video_repo.get_with_hybrid_search(
+                        page=page,
+                        page_size=page_size,
+                        conditions=conditions,
+                        search_pattern=search_pattern,
+                        query_embedding=query_embedding,
+                    )
+
+            conditions.append(keyword_match)
 
         return await self.video_repo.get_with_pagination(
             page=page,

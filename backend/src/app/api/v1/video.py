@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, status
@@ -73,6 +73,7 @@ async def get_videos(
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
     search: Annotated[str | None, Query(max_length=300)] = None,
+    search_mode: Annotated[Literal["keyword", "hybrid"], Query()] = "keyword",
     status_filter: Annotated[VideoStatus | None, Query(alias="status")] = None,
     visibility_filter: Annotated[
         VideoVisibility | None, Query(alias="visibility")
@@ -84,6 +85,7 @@ async def get_videos(
         page=page,
         page_size=page_size,
         search=search,
+        search_mode=search_mode,
         status=status_filter,
         visibility=visibility_filter,
         owner_id=owner_id,

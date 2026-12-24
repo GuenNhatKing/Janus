@@ -15,6 +15,9 @@ services:
     env_file: ./backend/.env
     environment:
       REDIS_URL: redis://redis:6379
+      HF_HOME: /app/model-cache
+    volumes:
+      - embedding-model-cache:/app/model-cache
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -28,6 +31,22 @@ services:
       timeout: 3s
       retries: 5
       start_period: 15s
+
+  embedding-worker:
+    image: janus-backend
+    command: ["arq", "embedding_worker.VideoEmbeddingWorkerSettings"]
+    env_file: ./backend/.env
+    environment:
+      REDIS_URL: redis://redis:6379
+      PYTHONPATH: /app/src
+      HF_HOME: /app/model-cache
+    volumes:
+      - embedding-model-cache:/app/model-cache
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      redis:
+        condition: service_healthy
 
   dispatcher:
     image: janus-backend
@@ -113,3 +132,4 @@ services:
 
 volumes:
   redis-data:
+  embedding-model-cache:

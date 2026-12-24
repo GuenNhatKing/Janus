@@ -1,13 +1,16 @@
+from collections.abc import Sequence
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.enums import VideoStatus, VideoVisibility
 from app.models.label import Label
 from app.models.user import User
 from app.models.video import Video
+from app.models.video_embedding import VideoEmbedding
 from app.models.video_label import VideoLabel
 from app.repositories.base import BaseRepository, Page
 
@@ -53,6 +56,72 @@ class VideoRepository(BaseRepository[Video]):
         )
         result = await self.db.execute(stmt)
         return list(result.all())
+
+    async def get_embedding_sources(
+        self,
+    ) -> list[tuple[Video, str | None, str | None, str | None]]:
+        stmt = (
+            select(
+                Video,
+                Label.name,
+                VideoEmbedding.content_hash,
+                VideoEmbedding.model_name,
+            )
+            .outerjoin(VideoLabel, VideoLabel.video_id == Video.id)
+            .outerjoin(Label, Label.id == VideoLabel.label_id)
+            .outerjoin(VideoEmbedding, VideoEmbedding.video_id == Video.id)
+            .where(
+                Video.deleted_at.is_(None),
+                Video.status == VideoStatus.PUBLISHED,
+            )
+            .order_by(Video.id, Label.name)
+        )
+        return list((await self.db.execute(stmt)).all())
+
+    async def get_with_hybrid_search(
+        self,
+        page: int,
+        page_size: int,
+        conditions: Sequence[ColumnElement[bool]],
+        search_pattern: str,
+        query_embedding: list[float],
+    ) -> Page[Video]:
+        keyword_match = or_(
+            Video.caption.ilike(search_pattern),
+            Video.description.ilike(search_pattern),
+        )
+        candidates = or_(keyword_match, VideoEmbedding.video_id.is_not(None))
+        total_stmt = (
+            select(func.count(Video.id))
+            .select_from(Video)
+            .outerjoin(VideoEmbedding, VideoEmbedding.video_id == Video.id)
+            .where(*conditions, candidates)
+        )
+        total = (await self.db.execute(total_stmt)).scalar_one()
+        total_pages = (total + page_size - 1) // page_size
+        distance = VideoEmbedding.embedding.cosine_distance(query_embedding)
+        items_stmt = (
+            select(Video)
+            .outerjoin(VideoEmbedding, VideoEmbedding.video_id == Video.id)
+            .where(*conditions, candidates)
+            .order_by(
+                case((keyword_match, 0), else_=1).asc(),
+                case((VideoEmbedding.video_id.is_(None), 1), else_=0).asc(),
+                distance.asc().nulls_last(),
+                Video.created_at.desc(),
+                Video.id.desc(),
+            )
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+        items = list((await self.db.execute(items_stmt)).scalars().all())
+        return Page(
+            items=items,
+            total=total,
+            page=page,
+            page_size=page_size,
+            total_pages=total_pages,
+        )
 
     async def get_moderation_queue(
         self,

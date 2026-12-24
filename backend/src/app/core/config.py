@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379"
     redis_pool_max_connections: int = 20
 
+    embedding_model_name: str = "BAAI/bge-m3"
+    embedding_cache_dir: str = "/app/model-cache"
+
     s3_access_key_id: str
     s3_secret_access_key: str
     s3_bucket_name: str

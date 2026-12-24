@@ -12,6 +12,7 @@ from .user import User
 from .user_moderation_action import UserModerationAction
 from .user_follow import UserFollow
 from .video import Video
+from .video_embedding import VideoEmbedding
 from .video_appeal import VideoAppeal
 from .video_bookmark import VideoBookmark
 from .video_comment import VideoComment
@@ -38,6 +39,7 @@ __all__ = [
     "UserModerationAction",
     "UserFollow",
     "Video",
+    "VideoEmbedding",
     "VideoAppeal",
     "VideoBookmark",
     "VideoComment",
