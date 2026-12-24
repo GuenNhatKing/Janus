@@ -57,9 +57,10 @@ def get_redis_service(request: Request) -> RedisService:
 
 def get_user_service(
     db: Annotated[AsyncSession, Depends(get_db)],
+    storage_service: Annotated[StorageService, Depends(get_storage_service)],
     redis_service: Annotated[RedisService, Depends(get_redis_service)],
 ) -> UserService:
-    return UserService(db, redis_service)
+    return UserService(db, storage_service, redis_service)
 
 
 def get_admin_service(
@@ -94,9 +95,10 @@ def get_moderation_service(
 
 def get_video_feed_service(
     db: Annotated[AsyncSession, Depends(get_db)],
+    storage_service: Annotated[StorageService, Depends(get_storage_service)],
     redis_service: Annotated[RedisService, Depends(get_redis_service)],
 ) -> VideoFeedService:
-    return VideoFeedService(db, redis_service)
+    return VideoFeedService(db, storage_service, redis_service)
 
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")

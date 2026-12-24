@@ -12,6 +12,9 @@ from app.core.enums import VideoStatus, VideoVisibility
 from app.models.user import User
 from app.schemas.auth import UserResponse
 from app.schemas.user import (
+    AvatarUploadCompleteRequest,
+    AvatarUploadRequest,
+    AvatarUploadResponse,
     UserFollowRequest,
     UserListResponse,
     UserPublicResponse,
@@ -33,6 +36,39 @@ router = APIRouter(
 )
 
 
+async def _get_user_response(
+    user: User,
+    user_service: UserService,
+) -> UserResponse:
+    response = UserResponse.model_validate(user)
+    response.avatar_url = await user_service.get_avatar_download_url(user.avatar_url)
+    return response
+
+
+async def _get_user_public_response(
+    user: User,
+    user_service: UserService,
+) -> UserPublicResponse:
+    response = UserPublicResponse.model_validate(user)
+    response.avatar_url = await user_service.get_avatar_download_url(user.avatar_url)
+    return response
+
+
+async def _get_user_public_responses(
+    users: list[User],
+    user_service: UserService,
+) -> list[UserPublicResponse]:
+    avatar_urls = await user_service.get_avatar_download_urls(
+        [user.avatar_url for user in users]
+    )
+    return [
+        UserPublicResponse.model_validate(user).model_copy(
+            update={"avatar_url": avatar_url}
+        )
+        for user, avatar_url in zip(users, avatar_urls, strict=True)
+    ]
+
+
 @router.get(
     "/",
     response_model=UserListResponse,
@@ -51,7 +87,7 @@ async def get_users(
         search=search,
     )
     return UserListResponse(
-        items=[UserPublicResponse.model_validate(user) for user in result.items],
+        items=await _get_user_public_responses(result.items, user_service),
         total=result.total,
         page=result.page,
         page_size=result.page_size,
@@ -67,8 +103,9 @@ async def get_users(
 )
 async def get_me(
     current_user: Annotated[User, Depends(get_current_active_user)],
-) -> User:
-    return current_user
+    user_service: Annotated[UserService, Depends(get_user_service)],
+) -> UserResponse:
+    return await _get_user_response(current_user, user_service)
 
 
 @router.patch(
@@ -81,8 +118,44 @@ async def update_me(
     payload: UserUpdateRequest,
     current_user: Annotated[User, Depends(get_current_active_user)],
     user_service: Annotated[UserService, Depends(get_user_service)],
-) -> User:
-    return await user_service.update_me(user=current_user, payload=payload)
+) -> UserResponse:
+    user = await user_service.update_me(user=current_user, payload=payload)
+    return await _get_user_response(user, user_service)
+
+
+@router.post(
+    "/me/avatar/upload-url",
+    response_model=AvatarUploadResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Lấy presigned URL để tải avatar lên",
+)
+async def create_avatar_upload_url(
+    payload: AvatarUploadRequest,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    user_service: Annotated[UserService, Depends(get_user_service)],
+) -> AvatarUploadResponse:
+    return await user_service.create_avatar_upload_url(
+        user=current_user,
+        payload=payload,
+    )
+
+
+@router.post(
+    "/me/avatar/complete-upload",
+    response_model=UserResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Xác nhận tải avatar hoàn tất",
+)
+async def complete_avatar_upload(
+    payload: AvatarUploadCompleteRequest,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    user_service: Annotated[UserService, Depends(get_user_service)],
+) -> UserResponse:
+    user = await user_service.complete_avatar_upload(
+        user=current_user,
+        storage_path=payload.storage_path,
+    )
+    return await _get_user_response(user, user_service)
 
 
 @router.get(
@@ -207,7 +280,7 @@ async def get_user_followings(
         page_size=page_size,
     )
     return UserListResponse(
-        items=[UserPublicResponse.model_validate(user) for user in result.items],
+        items=await _get_user_public_responses(result.items, user_service),
         total=result.total,
         page=result.page,
         page_size=result.page_size,
@@ -233,7 +306,7 @@ async def get_user_followers(
         page_size=page_size,
     )
     return UserListResponse(
-        items=[UserPublicResponse.model_validate(user) for user in result.items],
+        items=await _get_user_public_responses(result.items, user_service),
         total=result.total,
         page=result.page,
         page_size=result.page_size,
@@ -317,5 +390,6 @@ async def get_user_videos(
 async def get_user(
     user_id: UUID,
     user_service: Annotated[UserService, Depends(get_user_service)],
-) -> User:
-    return await user_service.get_user(user_id)
+) -> UserPublicResponse:
+    user = await user_service.get_user(user_id)
+    return await _get_user_public_response(user, user_service)

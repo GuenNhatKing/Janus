@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -11,6 +12,24 @@ class UserFollowRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     source_video_id: UUID | None = None
+
+
+class AvatarUploadRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mime_type: Literal["image/jpeg", "image/png", "image/webp"]
+
+
+class AvatarUploadResponse(BaseModel):
+    upload_url: str
+    storage_path: str
+    expires_in: int
+
+
+class AvatarUploadCompleteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    storage_path: str = Field(min_length=1, max_length=1024)
 
 
 class UserUpdateRequest(BaseModel):

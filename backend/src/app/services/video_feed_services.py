@@ -1,13 +1,18 @@
 import json
 import math
 import random
+import re
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.constants import PLAYBACK_TOKEN_EXPIRE_SECONDS
+from app.core.constants import (
+    AVATAR_DOWNLOAD_URL_EXPIRES_IN,
+    AVATAR_STORAGE_PATH_PATTERN,
+    PLAYBACK_TOKEN_EXPIRE_SECONDS,
+)
 from app.core.security import create_playback_token
 from app.models.label import Label
 from app.models.user import User
@@ -20,6 +25,7 @@ from app.schemas.video_tracking import (
     VideoFeedResponse,
 )
 from app.services.redis_services import RedisService
+from app.services.storage_services import StorageService
 
 MAX_CANDIDATES_PER_SOURCE = {
     "interest": 50,
@@ -42,8 +48,14 @@ class VideoFeedService:
     def _decode(value: str | bytes) -> str:
         return value.decode() if isinstance(value, bytes) else value
 
-    def __init__(self, db: AsyncSession, redis_service: RedisService) -> None:
+    def __init__(
+        self,
+        db: AsyncSession,
+        storage_service: StorageService,
+        redis_service: RedisService,
+    ) -> None:
         self.redis = redis_service.client
+        self.storage_service = storage_service
         self.video_repo = VideoRepository(db)
 
     async def get_feed(self, user: User, limit: int) -> VideoFeedResponse:
@@ -237,6 +249,21 @@ class VideoFeedService:
             elif label is not None:
                 item[2].append(label)
 
+        avatar_paths = list(
+            dict.fromkeys(
+                owner.avatar_url
+                for _, owner, _ in rows_by_video.values()
+                if owner.avatar_url is not None
+                and re.fullmatch(AVATAR_STORAGE_PATH_PATTERN, owner.avatar_url)
+            )
+        )
+        signed_avatar_urls = (
+            await self.storage_service.generate_presigned_download_urls(
+                keys=avatar_paths,
+                expires_in=AVATAR_DOWNLOAD_URL_EXPIRES_IN,
+            )
+        )
+
         items: list[VideoFeedItemResponse] = []
         for video_id in video_ids:
             item = rows_by_video.get(video_id)
@@ -259,7 +286,10 @@ class VideoFeedService:
                         id=owner.id,
                         username=owner.username,
                         display_name=owner.display_name,
-                        avatar_url=owner.avatar_url,
+                        avatar_url=signed_avatar_urls.get(
+                            owner.avatar_url,
+                            owner.avatar_url,
+                        ),
                     ),
                     labels=[
                         LabelResponse.model_validate(label)

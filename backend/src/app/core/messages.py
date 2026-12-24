@@ -46,6 +46,10 @@ class AuthMessage(str, Enum):
 class UserMessage(str, Enum):
     NOT_FOUND = "Không tìm thấy người dùng"
     CANNOT_FOLLOW_SELF = "Bạn không thể theo dõi chính mình"
+    INVALID_AVATAR_PATH = "Đường dẫn avatar không hợp lệ"
+    AVATAR_UPLOAD_NOT_COMPLETED = "Không tìm thấy avatar đã tải lên"
+    AVATAR_UPLOAD_EMPTY = "Avatar tải lên không được để trống"
+    AVATAR_TOO_LARGE = "Avatar vượt quá dung lượng tối đa 5 MiB"
 
 
 class StorageMessage(str, Enum):

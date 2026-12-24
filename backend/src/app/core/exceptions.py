@@ -147,6 +147,26 @@ class UserCannotFollowSelfException(AppException):
         super().__init__(UserMessage.CANNOT_FOLLOW_SELF.value, 400)
 
 
+class InvalidAvatarPathException(AppException):
+    def __init__(self) -> None:
+        super().__init__(UserMessage.INVALID_AVATAR_PATH.value, 400)
+
+
+class AvatarUploadNotCompletedException(AppException):
+    def __init__(self) -> None:
+        super().__init__(UserMessage.AVATAR_UPLOAD_NOT_COMPLETED.value, 409)
+
+
+class AvatarUploadEmptyException(AppException):
+    def __init__(self) -> None:
+        super().__init__(UserMessage.AVATAR_UPLOAD_EMPTY.value, 422)
+
+
+class AvatarTooLargeException(AppException):
+    def __init__(self) -> None:
+        super().__init__(UserMessage.AVATAR_TOO_LARGE.value, 413)
+
+
 class LabelNotFoundException(AppException):
     def __init__(self) -> None:
         super().__init__(VideoMessage.LABEL_NOT_FOUND.value, 404)

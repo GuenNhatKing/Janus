@@ -172,6 +172,30 @@ class StorageService:
                 StorageMessage.PRESIGNED_DOWNLOAD_URL_FAILED.value
             ) from exc
 
+    async def generate_presigned_download_urls(
+        self,
+        keys: list[str],
+        expires_in: int = 3600,
+    ) -> dict[str, str]:
+        if not keys:
+            return {}
+
+        try:
+            async with self._get_s3_client() as s3:
+                urls: dict[str, str] = {}
+                for key in dict.fromkeys(keys):
+                    urls[key] = await s3.generate_presigned_url(
+                        ClientMethod="get_object",
+                        Params={"Bucket": settings.s3_bucket_name, "Key": key},
+                        ExpiresIn=expires_in,
+                    )
+                return urls
+        except (BotoCoreError, ClientError) as exc:
+            logger.exception("Không thể tạo presigned download URLs")
+            raise StorageError(
+                StorageMessage.PRESIGNED_DOWNLOAD_URL_FAILED.value
+            ) from exc
+
     async def delete_file(self, key: str) -> None:
         try:
             async with self._get_s3_client() as s3:

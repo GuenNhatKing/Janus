@@ -1,14 +1,27 @@
-from uuid import UUID
+import logging
+import re
+from uuid import UUID, uuid4
 
 from sqlalchemy import ColumnElement, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.constants import (
+    AVATAR_DOWNLOAD_URL_EXPIRES_IN,
+    AVATAR_MAX_SIZE_BYTES,
+    AVATAR_STORAGE_PATH_PATTERN,
+    AVATAR_UPLOAD_URL_EXPIRES_IN,
+)
 from app.core.enums import VideoStatus, VideoTrackingActionType, VideoVisibility
 from app.core.exceptions import (
+    AvatarTooLargeException,
+    AvatarUploadEmptyException,
+    AvatarUploadNotCompletedException,
+    InvalidAvatarPathException,
+    StorageError,
     UserCannotFollowSelfException,
-    UsernameAlreadyExistsException,
     UserNotFoundException,
+    UsernameAlreadyExistsException,
     VideoNotFoundException,
 )
 from app.models.user import User
@@ -24,18 +37,34 @@ from app.repositories.video_appeal import VideoAppealRepository
 from app.repositories.video_bookmark import VideoBookmarkRepository
 from app.repositories.video_like import VideoLikeRepository
 from app.repositories.video_report import VideoReportRepository
-from app.schemas.user import UserUpdateRequest
+from app.schemas.user import (
+    AvatarUploadRequest,
+    AvatarUploadResponse,
+    UserUpdateRequest,
+)
 from app.services.redis_services import RedisService
+from app.services.storage_services import StorageService
 from app.services.video_tracking_services import VideoTrackingService
+
+
+AVATAR_MIME_TYPES = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+}
+
+logger = logging.getLogger(__name__)
 
 
 class UserService:
     def __init__(
         self,
         db: AsyncSession,
+        storage_service: StorageService,
         redis_service: RedisService | None = None,
     ) -> None:
         self.db = db
+        self.storage_service = storage_service
         self.tracking_service = (
             VideoTrackingService(redis_service) if redis_service is not None else None
         )
@@ -46,6 +75,107 @@ class UserService:
         self.video_bookmark_repo = VideoBookmarkRepository(db)
         self.video_report_repo = VideoReportRepository(db)
         self.video_appeal_repo = VideoAppealRepository(db)
+
+    @staticmethod
+    def _is_owned_avatar_path(user_id: UUID, storage_path: str) -> bool:
+        return (
+            re.fullmatch(
+                rf"avatars/{re.escape(str(user_id))}/[0-9a-f]{{32}}\.(?:jpg|png|webp)",
+                storage_path,
+            )
+            is not None
+        )
+
+    async def create_avatar_upload_url(
+        self,
+        user: User,
+        payload: AvatarUploadRequest,
+    ) -> AvatarUploadResponse:
+        extension = AVATAR_MIME_TYPES[payload.mime_type]
+        storage_path = f"avatars/{user.id}/{uuid4().hex}.{extension}"
+        upload_url = await self.storage_service.generate_presigned_upload_url(
+            key=storage_path,
+            content_type=payload.mime_type,
+            expires_in=AVATAR_UPLOAD_URL_EXPIRES_IN,
+        )
+        return AvatarUploadResponse(
+            upload_url=upload_url,
+            storage_path=storage_path,
+            expires_in=AVATAR_UPLOAD_URL_EXPIRES_IN,
+        )
+
+    async def complete_avatar_upload(
+        self,
+        user: User,
+        storage_path: str,
+    ) -> User:
+        locked_user = await self.user_repo.get_by_id_for_update(user.id)
+        if (
+            locked_user is None
+            or not locked_user.is_active
+            or locked_user.deleted_at is not None
+        ):
+            raise UserNotFoundException()
+        if not self._is_owned_avatar_path(locked_user.id, storage_path):
+            raise InvalidAvatarPathException()
+
+        size_bytes = await self.storage_service.get_file_size(storage_path)
+        if size_bytes is None:
+            raise AvatarUploadNotCompletedException()
+        if size_bytes == 0:
+            raise AvatarUploadEmptyException()
+        if size_bytes > AVATAR_MAX_SIZE_BYTES:
+            raise AvatarTooLargeException()
+
+        previous_avatar_path = locked_user.avatar_url
+        try:
+            locked_user.avatar_url = storage_path
+            await self.db.commit()
+            await self.db.refresh(locked_user)
+        except Exception:
+            await self.db.rollback()
+            raise
+
+        if (
+            previous_avatar_path is not None
+            and previous_avatar_path != storage_path
+            and self._is_owned_avatar_path(locked_user.id, previous_avatar_path)
+        ):
+            try:
+                await self.storage_service.delete_file(previous_avatar_path)
+            except StorageError:
+                logger.warning(
+                    "Không thể xóa avatar cũ của user %s: %s",
+                    locked_user.id,
+                    previous_avatar_path,
+                    exc_info=True,
+                )
+
+        return locked_user
+
+    async def get_avatar_download_urls(
+        self,
+        avatar_urls: list[str | None],
+    ) -> list[str | None]:
+        storage_paths = list(
+            dict.fromkeys(
+                avatar_url
+                for avatar_url in avatar_urls
+                if avatar_url is not None
+                and re.fullmatch(AVATAR_STORAGE_PATH_PATTERN, avatar_url)
+            )
+        )
+        signed_urls = await self.storage_service.generate_presigned_download_urls(
+            keys=storage_paths,
+            expires_in=AVATAR_DOWNLOAD_URL_EXPIRES_IN,
+        )
+        return [
+            signed_urls.get(avatar_url, avatar_url) if avatar_url is not None else None
+            for avatar_url in avatar_urls
+        ]
+
+    async def get_avatar_download_url(self, avatar_url: str | None) -> str | None:
+        return (await self.get_avatar_download_urls([avatar_url]))[0]
 
     async def list_users(
         self,
@@ -90,6 +220,18 @@ class UserService:
         if not update_data:
             return user
 
+        avatar_url = update_data.get("avatar_url")
+        if avatar_url is not None and avatar_url.startswith("avatars/"):
+            if not self._is_owned_avatar_path(user.id, avatar_url):
+                raise InvalidAvatarPathException()
+            size_bytes = await self.storage_service.get_file_size(avatar_url)
+            if size_bytes is None:
+                raise AvatarUploadNotCompletedException()
+            if size_bytes == 0:
+                raise AvatarUploadEmptyException()
+            if size_bytes > AVATAR_MAX_SIZE_BYTES:
+                raise AvatarTooLargeException()
+
         username = update_data.get("username")
         if username is not None and await self.user_repo.exists(
             [
@@ -99,6 +241,7 @@ class UserService:
         ):
             raise UsernameAlreadyExistsException()
 
+        previous_avatar_path = user.avatar_url
         try:
             await self.user_repo.update(user, update_data)
             await self.db.commit()
@@ -113,6 +256,21 @@ class UserService:
         except Exception:
             await self.db.rollback()
             raise
+
+        if (
+            previous_avatar_path is not None
+            and previous_avatar_path != user.avatar_url
+            and self._is_owned_avatar_path(user.id, previous_avatar_path)
+        ):
+            try:
+                await self.storage_service.delete_file(previous_avatar_path)
+            except StorageError:
+                logger.warning(
+                    "Không thể xóa avatar cũ của user %s: %s",
+                    user.id,
+                    previous_avatar_path,
+                    exc_info=True,
+                )
 
         return user
 
