@@ -1,0 +1,305 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
+import { ArrowLeft, ImagePlus, Trash2 } from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { getErrorMessage } from '@/lib/api-error'
+import { VIDEO_STATUS_META, VideoStatus, VideoVisibility } from '@/lib/enum-labels'
+import { thumbnailFileSchema, VIDEO_CAPTION_MAX_LENGTH } from '@/lib/schemas'
+import { useZodForm } from '@/lib/use-zod-form'
+import { useAuth } from '@/features/auth/AuthContext'
+import { videosApi } from '@/features/videos/api'
+import { useVideoDetail, useVideoPlayback, videoKeys } from '@/features/videos/hooks'
+import { videoMetadataSchema } from '@/features/videos/schemas'
+import { AppealModal } from '@/features/videos/components/AppealModal'
+import { LabelMultiSelect } from '@/features/labels/components/LabelMultiSelect'
+import { HlsVideoPlayer } from '@/components/shared'
+import {
+  AlertBanner,
+  Button,
+  Card,
+  CardBody,
+  CardHeader,
+  ConfirmDialog,
+  FormField,
+  Input,
+  PageLoader,
+  Select,
+  StatusBadge,
+  Switch,
+  Textarea,
+  useToast,
+} from '@/components/ui'
+
+export const Route = createFileRoute('/_app/_protected/videos/$videoId/edit')({
+  component: EditVideoPage,
+})
+
+function EditVideoPage() {
+  const { videoId } = Route.useParams()
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const toast = useToast()
+  const { user } = useAuth()
+  const thumbInputRef = useRef<HTMLInputElement>(null)
+
+  const videoQuery = useVideoDetail(videoId)
+  const video = videoQuery.data
+  const playbackQuery = useVideoPlayback(videoId, Boolean(video?.hls_master_path))
+
+  const [labelIds, setLabelIds] = useState<string[]>([])
+  const [saving, setSaving] = useState(false)
+  const [thumbBusy, setThumbBusy] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [appealOpen, setAppealOpen] = useState(false)
+
+  const form = useZodForm(videoMetadataSchema, {
+    caption: '',
+    description: '',
+    visibility: VideoVisibility.PUBLIC,
+    allow_comments: true,
+  })
+
+  useEffect(() => {
+    if (!video) return
+    form.reset({
+      caption: video.caption ?? '',
+      description: video.description ?? '',
+      visibility: video.visibility,
+      allow_comments: video.allow_comments,
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [video?.id])
+
+  const deleteMutation = useMutation({
+    mutationFn: () => videosApi.remove(videoId),
+    onSuccess: () => {
+      toast.success('Đã xóa video.')
+      void queryClient.invalidateQueries({ queryKey: ['users'] })
+      void navigate({ to: '/profile' })
+    },
+    onError: (err) => toast.error(getErrorMessage(err, 'Không thể xóa video.')),
+  })
+
+  if (videoQuery.isLoading) return <PageLoader label="Đang tải thông tin video…" />
+  if (videoQuery.isError || !video) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-4 px-4 py-10">
+        <AlertBanner>{getErrorMessage(videoQuery.error, 'Không tìm thấy video.')}</AlertBanner>
+        <Link to="/profile">
+          <Button variant="ghost">Quay lại hồ sơ</Button>
+        </Link>
+      </div>
+    )
+  }
+
+  if (user && video.owner_id !== user.id) {
+    return (
+      <div className="mx-auto max-w-2xl px-4 py-10">
+        <AlertBanner>Bạn không có quyền chỉnh sửa video này.</AlertBanner>
+      </div>
+    )
+  }
+
+  async function handleSave(event: FormEvent): Promise<void> {
+    event.preventDefault()
+    const data = form.validate()
+    if (!data) return
+    setSaving(true)
+    try {
+      await videosApi.update(videoId, {
+        caption: data.caption.trim() || null,
+        description: data.description.trim() || null,
+        visibility: data.visibility,
+        allow_comments: data.allow_comments,
+      })
+      if (labelIds.length > 0) {
+        await videosApi.updateLabels(videoId, labelIds)
+      }
+      await queryClient.invalidateQueries({ queryKey: videoKeys.detail(videoId) })
+      toast.success('Đã lưu thay đổi video.')
+    } catch (error) {
+      form.applyApiError(error, 'Không thể cập nhật video.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleThumbnailChange(file: File | undefined): Promise<void> {
+    if (!file) return
+    const parsed = thumbnailFileSchema.safeParse(file)
+    if (!parsed.success) {
+      toast.error(parsed.error.issues[0]?.message ?? 'Ảnh bìa không hợp lệ.')
+      return
+    }
+    setThumbBusy(true)
+    try {
+      await videosApi.uploadThumbnail(videoId, parsed.data)
+      await queryClient.invalidateQueries({ queryKey: videoKeys.detail(videoId) })
+      toast.success('Đã cập nhật ảnh bìa video.')
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Không thể tải ảnh bìa.'))
+    } finally {
+      setThumbBusy(false)
+    }
+  }
+
+  return (
+    <div className="mx-auto w-full max-w-6xl space-y-6 px-4 py-6 lg:px-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-1">
+          <Link to="/profile" className="inline-flex items-center gap-1.5 text-xs text-secondary hover:text-primary">
+            <ArrowLeft className="size-3.5" /> Hồ sơ của tôi
+          </Link>
+          <div className="flex items-center gap-3">
+            <h1 className="text-2xl font-bold tracking-tight text-primary">Chỉnh sửa video</h1>
+            <StatusBadge meta={VIDEO_STATUS_META[video.status]} />
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          {video.status === VideoStatus.REJECTED && (
+            <Button variant="amber" size="sm" onClick={() => setAppealOpen(true)}>
+              Gửi khiếu nại
+            </Button>
+          )}
+          <Button
+            variant="danger"
+            size="sm"
+            leftIcon={<Trash2 className="size-3.5" />}
+            onClick={() => setConfirmDelete(true)}
+          >
+            Xóa video
+          </Button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+        <Card>
+          <CardHeader title="Thông tin cơ bản" />
+          <CardBody>
+            <form onSubmit={handleSave} className="space-y-5" noValidate>
+              <FormField
+                label="Tiêu đề / Caption"
+                htmlFor="edit-caption"
+                error={form.errors.caption}
+                counter={{ current: form.values.caption.length, max: VIDEO_CAPTION_MAX_LENGTH }}
+              >
+                <Input
+                  id="edit-caption"
+                  maxLength={VIDEO_CAPTION_MAX_LENGTH}
+                  value={form.values.caption}
+                  hasError={Boolean(form.errors.caption)}
+                  onChange={(event) => form.setField('caption', event.target.value)}
+                />
+              </FormField>
+
+              <FormField label="Mô tả chi tiết" htmlFor="edit-desc" error={form.errors.description}>
+                <Textarea
+                  id="edit-desc"
+                  rows={4}
+                  value={form.values.description}
+                  hasError={Boolean(form.errors.description)}
+                  onChange={(event) => form.setField('description', event.target.value)}
+                />
+              </FormField>
+
+              <div className="space-y-2">
+                <span className="text-xs font-medium text-secondary">Cập nhật nhãn nội dung (tùy chọn)</span>
+                <LabelMultiSelect value={labelIds} onChange={setLabelIds} />
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <FormField label="Chế độ hiển thị" htmlFor="edit-visibility">
+                  <Select
+                    id="edit-visibility"
+                    value={form.values.visibility}
+                    onChange={(event) =>
+                      form.setField('visibility', event.target.value as VideoVisibility)
+                    }
+                  >
+                    <option value={VideoVisibility.PUBLIC}>Công khai</option>
+                    <option value={VideoVisibility.PRIVATE}>Riêng tư</option>
+                  </Select>
+                </FormField>
+                <div className="flex items-end pb-1">
+                  <Switch
+                    checked={form.values.allow_comments}
+                    onChange={(checked) => form.setField('allow_comments', checked)}
+                    label="Cho phép bình luận"
+                  />
+                </div>
+              </div>
+
+              <AlertBanner>{form.formError}</AlertBanner>
+
+              <div className="flex justify-end gap-2 border-t border-border-subtle pt-4">
+                <Link to="/videos/$videoId" params={{ videoId }}>
+                  <Button variant="ghost">Xem video</Button>
+                </Link>
+                <Button type="submit" isLoading={saving}>
+                  Lưu thay đổi
+                </Button>
+              </div>
+            </form>
+          </CardBody>
+        </Card>
+
+        <div className="space-y-5">
+          <Card>
+            <CardHeader title="Xem trước video" />
+            <div className="aspect-video bg-stage">
+              {playbackQuery.data?.playback_url ? (
+                <HlsVideoPlayer src={playbackQuery.data.playback_url} thumbnailPath={video.thumbnail_path} />
+              ) : (
+                <div className="flex size-full items-center justify-center p-4 text-center text-xs text-muted">
+                  Luồng phát HLS chưa sẵn sàng.
+                </div>
+              )}
+            </div>
+          </Card>
+
+          <Card>
+            <CardHeader title="Ảnh bìa tùy chỉnh" description="Chỉ áp dụng khi video đã xuất bản (JPEG, tối đa 5 MB)." />
+            <CardBody className="flex items-center justify-between gap-3">
+              <input
+                ref={thumbInputRef}
+                type="file"
+                accept="image/jpeg"
+                hidden
+                onChange={(event) => void handleThumbnailChange(event.target.files?.[0])}
+              />
+              <Button
+                variant="secondary"
+                disabled={video.status !== VideoStatus.PUBLISHED}
+                isLoading={thumbBusy}
+                leftIcon={<ImagePlus className="size-4" />}
+                onClick={() => thumbInputRef.current?.click()}
+              >
+                Tải ảnh bìa mới
+              </Button>
+              <Link to="/videos/$videoId" params={{ videoId }} className="text-xs text-secondary hover:text-primary">
+                Mở trang xem
+              </Link>
+            </CardBody>
+          </Card>
+        </div>
+      </div>
+
+      <ConfirmDialog
+        open={confirmDelete}
+        title="Xóa video"
+        description="Hành động này sẽ xóa tệp video và không thể hoàn tác. Bạn chắc chắn muốn tiếp tục?"
+        confirmLabel="Xóa vĩnh viễn"
+        isLoading={deleteMutation.isPending}
+        onConfirm={() => deleteMutation.mutate()}
+        onClose={() => setConfirmDelete(false)}
+      />
+
+      <AppealModal
+        open={appealOpen}
+        videoId={videoId}
+        onClose={() => setAppealOpen(false)}
+        onSubmitted={() => void videoQuery.refetch()}
+      />
+    </div>
+  )
+}

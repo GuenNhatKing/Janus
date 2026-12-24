@@ -1,0 +1,105 @@
+import type {
+  AdminAssignableRole,
+  AIModerationCategory,
+  AIModerationStatus,
+  AuditAction,
+  AuditTargetType,
+  JobName,
+  JobStatus,
+  UserRole,
+  VideoStatus,
+} from '@/lib/enum-labels'
+
+export interface AdminUserResponse {
+  id: string
+  email: string
+  username: string
+  display_name: string
+  bio: string | null
+  avatar_url: string | null
+  role: UserRole
+  is_active: boolean
+  is_email_verified: boolean
+  created_at: string
+  updated_at: string
+  deleted_at: string | null
+}
+
+export interface AdminUserUpdatePayload {
+  role?: AdminAssignableRole
+  is_active?: boolean
+}
+
+export interface AdminJobResponse {
+  id: string
+  video_id: string
+  job_name: JobName
+  status: JobStatus
+  error_message: string | null
+  retry_count: number
+  created_at: string
+  started_at: string | null
+  completed_at: string | null
+}
+
+export interface AdminJobDetailResponse extends AdminJobResponse {
+  video: {
+    id: string
+    owner_id: string
+    status: VideoStatus
+    caption: string | null
+    created_at: string
+    updated_at: string
+    deleted_at: string | null
+  }
+  ai_moderation: {
+    category: AIModerationCategory
+    status: AIModerationStatus
+    model_version: string
+    review_threshold: number | string
+    block_threshold: number | string
+    max_score: number | string | null
+    created_at: string
+  } | null
+}
+
+export interface ModeratorActivityStats {
+  moderator_id: string
+  moderator_username: string
+  total_actions: number
+  claimed_videos: number
+  released_videos: number
+  approved_videos: number
+  rejected_videos: number
+  removed_comments: number
+  resolved_reports: number
+  dismissed_reports: number
+  approved_appeals: number
+  rejected_appeals: number
+  warnings_sent: number
+  suspensions_issued: number
+}
+
+export interface AdminDashboardStatsResponse {
+  total_users: number
+  active_users: number
+  total_videos: number
+  published_videos: number
+  pending_review_videos: number
+  open_video_reports: number
+  open_comment_reports: number
+  open_appeals: number
+  moderators: ModeratorActivityStats[]
+}
+
+export interface AuditLogResponse {
+  id: string
+  actor_id: string
+  actor_role: UserRole
+  actor_username: string
+  action: AuditAction
+  target_type: AuditTargetType
+  target_id: string
+  details: Record<string, unknown> | null
+  created_at: string
+}

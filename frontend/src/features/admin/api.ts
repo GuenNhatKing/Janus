@@ -1,0 +1,68 @@
+import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/api-client'
+import type { MessageResponse, PaginatedResponse, PaginationParams } from '@/lib/types'
+import type { AuditAction, AuditTargetType, JobName, JobStatus, UserRole } from '@/lib/enum-labels'
+import type { LabelCreatePayload, LabelResponse, LabelUpdatePayload } from '@/features/labels/types'
+import type {
+  AdminDashboardStatsResponse,
+  AdminJobDetailResponse,
+  AdminJobResponse,
+  AdminUserResponse,
+  AdminUserUpdatePayload,
+  AuditLogResponse,
+} from './types'
+
+export const adminKeys = {
+  all: ['admin'] as const,
+  stats: ['admin', 'stats'] as const,
+  users: (params: Record<string, unknown>) => ['admin', 'users', params] as const,
+  jobs: (params: Record<string, unknown>) => ['admin', 'jobs', params] as const,
+  jobDetail: (jobId: string) => ['admin', 'jobs', 'detail', jobId] as const,
+  auditLogs: (params: Record<string, unknown>) => ['admin', 'audit-logs', params] as const,
+}
+
+export const adminApi = {
+  getStats() {
+    return apiGet<AdminDashboardStatsResponse>('/admin/dashboard/stats')
+  },
+  listUsers(params: PaginationParams & { search?: string; role?: UserRole; is_active?: boolean }) {
+    return apiGet<PaginatedResponse<AdminUserResponse>>('/admin/users', params)
+  },
+  updateUser(userId: string, payload: AdminUserUpdatePayload) {
+    return apiPatch<AdminUserResponse, AdminUserUpdatePayload>(`/admin/users/${userId}`, payload)
+  },
+  deleteUser(userId: string) {
+    return apiDelete<void>(`/admin/users/${userId}`)
+  },
+  deleteVideo(videoId: string) {
+    return apiDelete<MessageResponse>(`/admin/videos/${videoId}`)
+  },
+  listJobs(params: PaginationParams & { job_name?: JobName; status?: JobStatus; video_id?: string }) {
+    return apiGet<PaginatedResponse<AdminJobResponse>>('/admin/jobs', params)
+  },
+  getJob(jobId: string) {
+    return apiGet<AdminJobDetailResponse>(`/admin/jobs/${jobId}`)
+  },
+  retryJob(jobId: string) {
+    return apiPost<{ message: string; job_id: string; status: JobStatus; outbox_event_id: string }>(
+      `/admin/jobs/${jobId}/retry`,
+    )
+  },
+  listAuditLogs(
+    params: PaginationParams & {
+      actor_role?: UserRole
+      action?: AuditAction
+      target_type?: AuditTargetType
+    },
+  ) {
+    return apiGet<PaginatedResponse<AuditLogResponse>>('/admin/audit-logs', params)
+  },
+  createLabel(payload: LabelCreatePayload) {
+    return apiPost<LabelResponse, LabelCreatePayload>('/admin/labels', payload)
+  },
+  updateLabel(labelId: string, payload: LabelUpdatePayload) {
+    return apiPatch<LabelResponse, LabelUpdatePayload>(`/admin/labels/${labelId}`, payload)
+  },
+  deleteLabel(labelId: string) {
+    return apiDelete<void>(`/admin/labels/${labelId}`)
+  },
+}
