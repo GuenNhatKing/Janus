@@ -46,7 +46,6 @@ class AuthMessage(str, Enum):
 class UserMessage(str, Enum):
     NOT_FOUND = "Không tìm thấy người dùng"
     CANNOT_FOLLOW_SELF = "Bạn không thể theo dõi chính mình"
-    INVALID_AVATAR_PATH = "Đường dẫn avatar không hợp lệ"
     AVATAR_UPLOAD_NOT_COMPLETED = "Không tìm thấy avatar đã tải lên"
     AVATAR_NOT_FOUND = "Người dùng chưa có avatar"
     AVATAR_UPLOAD_EMPTY = "Avatar tải lên không được để trống"

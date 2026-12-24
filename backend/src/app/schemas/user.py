@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 from app.core.validator import ValidDisplayName, ValidUsername
 
@@ -28,12 +28,6 @@ class AvatarUploadResponse(BaseModel):
 class AvatarDownloadResponse(BaseModel):
     download_url: str
     expires_in: int | None
-
-
-class AvatarUploadCompleteRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    storage_path: str = Field(min_length=1, max_length=1024)
 
 
 class UserUpdateRequest(BaseModel):

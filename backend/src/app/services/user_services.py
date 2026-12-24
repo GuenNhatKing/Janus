@@ -1,5 +1,4 @@
 import logging
-import re
 from uuid import UUID, uuid4
 
 from sqlalchemy import ColumnElement, or_
@@ -9,7 +8,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.constants import (
     AVATAR_DOWNLOAD_URL_EXPIRES_IN,
     AVATAR_MAX_SIZE_BYTES,
-    AVATAR_STORAGE_PATH_PATTERN,
     AVATAR_UPLOAD_URL_EXPIRES_IN,
 )
 from app.core.enums import VideoStatus, VideoTrackingActionType, VideoVisibility
@@ -18,7 +16,6 @@ from app.core.exceptions import (
     AvatarTooLargeException,
     AvatarUploadEmptyException,
     AvatarUploadNotCompletedException,
-    InvalidAvatarPathException,
     StorageError,
     UserCannotFollowSelfException,
     UserNotFoundException,
@@ -81,39 +78,11 @@ class UserService:
         self.video_report_repo = VideoReportRepository(db)
         self.video_appeal_repo = VideoAppealRepository(db)
 
-    @staticmethod
-    def _is_owned_avatar_path(user_id: UUID, storage_path: str) -> bool:
-        return (
-            re.fullmatch(
-                rf"avatars/{re.escape(str(user_id))}/[0-9a-f]{{32}}\.(?:jpg|png|webp)",
-                storage_path,
-            )
-            is not None
-        )
-
     async def create_avatar_upload_url(
         self,
         user: User,
         payload: AvatarUploadRequest,
     ) -> AvatarUploadResponse:
-        extension = AVATAR_MIME_TYPES[payload.mime_type]
-        storage_path = f"avatars/{user.id}/{uuid4().hex}.{extension}"
-        upload_url = await self.storage_service.generate_presigned_upload_url(
-            key=storage_path,
-            content_type=payload.mime_type,
-            expires_in=AVATAR_UPLOAD_URL_EXPIRES_IN,
-        )
-        return AvatarUploadResponse(
-            upload_url=upload_url,
-            storage_path=storage_path,
-            expires_in=AVATAR_UPLOAD_URL_EXPIRES_IN,
-        )
-
-    async def complete_avatar_upload(
-        self,
-        user: User,
-        storage_path: str,
-    ) -> User:
         locked_user = await self.user_repo.get_by_id_for_update(user.id)
         if (
             locked_user is None
@@ -121,8 +90,40 @@ class UserService:
             or locked_user.deleted_at is not None
         ):
             raise UserNotFoundException()
-        if not self._is_owned_avatar_path(locked_user.id, storage_path):
-            raise InvalidAvatarPathException()
+
+        extension = AVATAR_MIME_TYPES[payload.mime_type]
+        storage_path = f"avatars/{locked_user.id}/{uuid4().hex}.{extension}"
+
+        try:
+            upload_url = await self.storage_service.generate_presigned_upload_url(
+                key=storage_path,
+                content_type=payload.mime_type,
+                expires_in=AVATAR_UPLOAD_URL_EXPIRES_IN,
+            )
+            locked_user.pending_avatar_path = storage_path
+            await self.db.commit()
+        except Exception:
+            await self.db.rollback()
+            raise
+
+        return AvatarUploadResponse(
+            upload_url=upload_url,
+            storage_path=storage_path,
+            expires_in=AVATAR_UPLOAD_URL_EXPIRES_IN,
+        )
+
+    async def complete_avatar_upload(self, user: User) -> User:
+        locked_user = await self.user_repo.get_by_id_for_update(user.id)
+        if (
+            locked_user is None
+            or not locked_user.is_active
+            or locked_user.deleted_at is not None
+        ):
+            raise UserNotFoundException()
+
+        storage_path = locked_user.pending_avatar_path
+        if storage_path is None:
+            raise AvatarUploadNotCompletedException()
 
         size_bytes = await self.storage_service.get_file_size(storage_path)
         if size_bytes is None:
@@ -135,6 +136,7 @@ class UserService:
         previous_avatar_path = locked_user.avatar_url
         try:
             locked_user.avatar_url = storage_path
+            locked_user.pending_avatar_path = None
             await self.db.commit()
             await self.db.refresh(locked_user)
         except Exception:
@@ -144,7 +146,7 @@ class UserService:
         if (
             previous_avatar_path is not None
             and previous_avatar_path != storage_path
-            and self._is_owned_avatar_path(locked_user.id, previous_avatar_path)
+            and previous_avatar_path.startswith(f"avatars/{locked_user.id}/")
         ):
             try:
                 await self.storage_service.delete_file(previous_avatar_path)
@@ -184,7 +186,7 @@ class UserService:
 
         expires_in = (
             AVATAR_DOWNLOAD_URL_EXPIRES_IN
-            if re.fullmatch(AVATAR_STORAGE_PATH_PATTERN, user.avatar_url)
+            if user.avatar_url.startswith("avatars/")
             else None
         )
         return AvatarDownloadResponse(

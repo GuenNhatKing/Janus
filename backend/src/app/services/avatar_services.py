@@ -1,8 +1,5 @@
-import re
-
 from app.core.constants import (
     AVATAR_DOWNLOAD_URL_EXPIRES_IN,
-    AVATAR_STORAGE_PATH_PATTERN,
 )
 from app.services.storage_services import StorageService
 
@@ -16,7 +13,7 @@ async def get_avatar_download_urls(
             avatar_url
             for avatar_url in avatar_urls
             if avatar_url is not None
-            and re.fullmatch(AVATAR_STORAGE_PATH_PATTERN, avatar_url)
+            and avatar_url.startswith("avatars/")
         )
     )
     signed_urls = await storage_service.generate_presigned_download_urls(

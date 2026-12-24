@@ -147,11 +147,6 @@ class UserCannotFollowSelfException(AppException):
         super().__init__(UserMessage.CANNOT_FOLLOW_SELF.value, 400)
 
 
-class InvalidAvatarPathException(AppException):
-    def __init__(self) -> None:
-        super().__init__(UserMessage.INVALID_AVATAR_PATH.value, 400)
-
-
 class AvatarUploadNotCompletedException(AppException):
     def __init__(self) -> None:
         super().__init__(UserMessage.AVATAR_UPLOAD_NOT_COMPLETED.value, 409)
