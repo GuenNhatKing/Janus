@@ -10,6 +10,8 @@ class Settings(BaseSettings):
     )
 
     database_url: str
+    db_pool_size: int = 10
+    db_max_overflow: int = 20
 
     redis_url: str = "redis://localhost:6379"
     redis_pool_max_connections: int = 20
