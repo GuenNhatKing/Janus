@@ -1,5 +1,5 @@
 import logging
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from sqlalchemy import ColumnElement, or_
 from sqlalchemy.exc import IntegrityError
@@ -92,7 +92,7 @@ class UserService:
             raise UserNotFoundException()
 
         extension = AVATAR_MIME_TYPES[payload.mime_type]
-        storage_path = f"avatars/{locked_user.id}/{uuid4().hex}.{extension}"
+        storage_path = f"avatars/{locked_user.id}/update.{extension}"
 
         try:
             upload_url = await self.storage_service.generate_presigned_upload_url(
@@ -121,11 +121,11 @@ class UserService:
         ):
             raise UserNotFoundException()
 
-        storage_path = locked_user.pending_avatar_path
-        if storage_path is None:
+        update_path = locked_user.pending_avatar_path
+        if update_path is None:
             raise AvatarUploadNotCompletedException()
 
-        size_bytes = await self.storage_service.get_file_size(storage_path)
+        size_bytes = await self.storage_service.get_file_size(update_path)
         if size_bytes is None:
             raise AvatarUploadNotCompletedException()
         if size_bytes == 0:
@@ -133,9 +133,15 @@ class UserService:
         if size_bytes > AVATAR_MAX_SIZE_BYTES:
             raise AvatarTooLargeException()
 
+        current_path = update_path.replace("/update.", "/current.", 1)
+        await self.storage_service.copy_file(
+            source_key=update_path,
+            destination_key=current_path,
+        )
+
         previous_avatar_path = locked_user.avatar_url
         try:
-            locked_user.avatar_url = storage_path
+            locked_user.avatar_url = current_path
             locked_user.pending_avatar_path = None
             await self.db.commit()
             await self.db.refresh(locked_user)
@@ -145,7 +151,7 @@ class UserService:
 
         if (
             previous_avatar_path is not None
-            and previous_avatar_path != storage_path
+            and previous_avatar_path != current_path
             and previous_avatar_path.startswith(f"avatars/{locked_user.id}/")
         ):
             try:
@@ -157,6 +163,16 @@ class UserService:
                     previous_avatar_path,
                     exc_info=True,
                 )
+
+        try:
+            await self.storage_service.delete_file(update_path)
+        except StorageError:
+            logger.warning(
+                "Không thể xóa avatar update của user %s: %s",
+                locked_user.id,
+                update_path,
+                exc_info=True,
+            )
 
         return locked_user
 

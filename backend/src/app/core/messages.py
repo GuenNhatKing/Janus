@@ -58,6 +58,7 @@ class StorageMessage(str, Enum):
     FILE_NOT_FOUND = "Tệp không tồn tại trên kho lưu trữ"
     PRESIGNED_UPLOAD_URL_FAILED = "Không thể tạo URL tải tệp lên"
     PRESIGNED_DOWNLOAD_URL_FAILED = "Không thể tạo URL tải tệp xuống"
+    COPY_FAILED = "Không thể sao chép tệp trong kho lưu trữ"
     DELETE_FAILED = "Không thể xóa tệp khỏi kho lưu trữ"
     DELETE_BATCH_FAILED = "Không thể xóa hàng loạt tệp khỏi kho lưu trữ"
     LIST_FAILED = "Không thể lấy danh sách tệp từ kho lưu trữ"

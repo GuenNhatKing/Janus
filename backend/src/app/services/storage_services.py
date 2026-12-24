@@ -154,6 +154,25 @@ class StorageService:
                 StorageMessage.PRESIGNED_UPLOAD_URL_FAILED.value
             ) from exc
 
+    async def copy_file(self, source_key: str, destination_key: str) -> None:
+        try:
+            async with self._get_s3_client() as s3:
+                await s3.copy_object(
+                    Bucket=settings.s3_bucket_name,
+                    Key=destination_key,
+                    CopySource={
+                        "Bucket": settings.s3_bucket_name,
+                        "Key": source_key,
+                    },
+                )
+        except (BotoCoreError, ClientError) as exc:
+            logger.exception(
+                "Không thể sao chép object: %s -> %s",
+                source_key,
+                destination_key,
+            )
+            raise StorageError(StorageMessage.COPY_FAILED.value) from exc
+
     async def generate_presigned_download_url(
         self,
         key: str,
