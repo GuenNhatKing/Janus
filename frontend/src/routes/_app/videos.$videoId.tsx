@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { ArrowLeft, Bookmark, Clock, Eye, Flag, Heart, MessageCircle, Pencil } from 'lucide-react'
 import { useState } from 'react'
+import { z } from 'zod'
 import { cn } from '@/lib/cn'
 import { getErrorMessage } from '@/lib/api-error'
 import { VIDEO_STATUS_META, VideoStatus } from '@/lib/enum-labels'
@@ -21,12 +22,18 @@ import { AppealModal } from '@/features/videos/components/AppealModal'
 import { AuthPromptModal, HlsVideoPlayer, UserIdentity } from '@/components/shared'
 import { AlertBanner, Button, Card, CardBody, PageLoader, StatusBadge, useToast } from '@/components/ui'
 
+const searchSchema = z.object({
+  t: z.coerce.number().min(0).optional().catch(undefined),
+})
+
 export const Route = createFileRoute('/_app/videos/$videoId')({
+  validateSearch: (search) => searchSchema.parse(search),
   component: VideoDetailPage,
 })
 
 function VideoDetailPage() {
   const { videoId } = Route.useParams()
+  const { t: startTime } = Route.useSearch()
   const { user, isAuthenticated } = useAuth()
   const toast = useToast()
   const videoQuery = useVideoDetail(videoId)
@@ -141,6 +148,8 @@ function VideoDetailPage() {
             <HlsVideoPlayer
               src={playbackQuery.data.playback_url}
               thumbnailUrl={video.thumbnail_url}
+              initialTime={startTime}
+              autoPlay
               onNeedRefreshUrl={() => void playbackQuery.refetch()}
             />
           ) : (

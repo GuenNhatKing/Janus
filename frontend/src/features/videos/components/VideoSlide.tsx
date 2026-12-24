@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Bookmark, Clock, ExternalLink, Eye, Flag, Heart, MessageCircle } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -5,13 +6,13 @@ import { cn } from '@/lib/cn'
 import { getErrorMessage } from '@/lib/api-error'
 import { formatCompactNumber, formatRelativeTime } from '@/lib/format'
 import { useAuth } from '@/features/auth/AuthContext'
-import { useFollowMutation, usePublicUser } from '@/features/users/hooks'
+import { useFollowMutation, usePublicUser, userKeys } from '@/features/users/hooks'
 import { CommentDrawer } from '@/features/comments/components/CommentDrawer'
 import { Avatar, AuthPromptModal, HlsVideoPlayer } from '@/components/shared'
 import { Badge, useToast } from '@/components/ui'
 import type { LabelResponse } from '@/features/labels/types'
 import { videosApi } from '../api'
-import { useVideoPlayback, useVideoReactions } from '../hooks'
+import { useVideoPlayback, useVideoReactions, videoKeys } from '../hooks'
 import type { VideoFeedOwner, VideoResponse } from '../types'
 import { ReportDialog } from './ReportDialog'
 
@@ -37,6 +38,7 @@ export function VideoSlide({
   initialFollowing?: boolean
 }) {
   const { user, isAuthenticated } = useAuth()
+  const queryClient = useQueryClient()
   const toast = useToast()
   const { likeMutation, bookmarkMutation } = useVideoReactions()
   const followMutation = useFollowMutation(user?.id)
@@ -102,8 +104,24 @@ export function VideoSlide({
     }
   }, [video.id, isActive, flushView])
 
+  const currentPlaybackSecRef = useRef(0)
+
+  function seedDetailCache(): void {
+    queryClient.setQueryData(videoKeys.detail(video.id), video)
+    if (resolvedPlaybackUrl) {
+      queryClient.setQueryData(videoKeys.playback(video.id), {
+        playback_url: resolvedPlaybackUrl,
+        expires_in: 3600,
+      })
+    }
+    if (owner) {
+      queryClient.setQueryData(userKeys.detail(video.owner_id), owner)
+    }
+  }
+
   const handleProgress = useCallback(
     ({ currentTime, duration, ended }: { currentTime: number; duration: number; ended: boolean }) => {
+      currentPlaybackSecRef.current = currentTime
       const state = watchRef.current
       const currentMs = currentTime * 1000
       if (currentMs > state.maxTimeMs) state.maxTimeMs = currentMs
@@ -303,6 +321,10 @@ export function VideoSlide({
           <Link
             to="/videos/$videoId"
             params={{ videoId: video.id }}
+            search={() => ({
+              t: currentPlaybackSecRef.current > 0.5 ? Math.floor(currentPlaybackSecRef.current) : undefined,
+            })}
+            onClick={seedDetailCache}
             aria-label="Mở trang chi tiết video"
             className="flex flex-col items-center gap-1 text-[11px] font-medium text-white/85 sm:text-secondary"
           >

@@ -9,6 +9,7 @@ export interface HlsVideoPlayerProps {
   thumbnailUrl?: string | null
   autoPlay?: boolean
   loop?: boolean
+  initialTime?: number
   muted?: boolean
   onMutedChange?: (muted: boolean) => void
   controls?: boolean
@@ -22,6 +23,7 @@ export function HlsVideoPlayer({
   thumbnailUrl,
   autoPlay = false,
   loop = false,
+  initialTime,
   muted: mutedProp,
   onMutedChange,
   controls = true,
@@ -33,6 +35,7 @@ export function HlsVideoPlayer({
   const videoRef = useRef<HTMLVideoElement>(null)
   const autoPlayRef = useRef(autoPlay)
   const mutedRef = useRef(mutedProp ?? autoPlay)
+  const initialTimeRef = useRef(initialTime)
   const readyRef = useRef(false)
   const onNeedRefreshRef = useRef(onNeedRefreshUrl)
 
@@ -77,6 +80,11 @@ export function HlsVideoPlayer({
     readyRef.current = false
 
     const tryPlayIfActive = () => {
+      if (initialTimeRef.current && initialTimeRef.current > 0) {
+        video.currentTime = initialTimeRef.current
+        setCurrentTime(initialTimeRef.current)
+        initialTimeRef.current = undefined
+      }
       if (!autoPlayRef.current) return
       video.muted = mutedRef.current
       video.play().catch(() => {
