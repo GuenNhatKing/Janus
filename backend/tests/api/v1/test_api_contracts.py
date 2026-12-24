@@ -115,7 +115,7 @@ async def test_health_and_openapi_schema_contract(client: AsyncClient):
         for method in path_item
         if method.lower() in {"get", "post", "put", "patch", "delete"}
     )
-    assert total_operations == 81
+    assert total_operations == 84
 
 
 @pytest.mark.asyncio

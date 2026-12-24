@@ -11,6 +11,11 @@ from helpers import (
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.constants import (
+    AVATAR_DOWNLOAD_URL_EXPIRES_IN,
+    AVATAR_MAX_SIZE_BYTES,
+    AVATAR_UPLOAD_URL_EXPIRES_IN,
+)
 from app.core.enums import VideoStatus, VideoVisibility
 from app.models.user import User
 from app.models.video import Video
@@ -108,7 +113,6 @@ async def test_update_me_flow_and_validation(
             "username": "  AliceNew  ",
             "display_name": "  alice nguyen updated ",
             "bio": "Backend developer",
-            "avatar_url": "https://cdn.example.com/avatar.jpg",
         },
         headers=alice_headers,
     )
@@ -117,7 +121,14 @@ async def test_update_me_flow_and_validation(
     assert body["username"] == "alicenew"
     assert body["display_name"] == "Alice Nguyen Updated"
     assert body["bio"] == "Backend developer"
-    assert body["avatar_url"] == "https://cdn.example.com/avatar.jpg"
+
+    # Không cho phép sửa trực tiếp avatar_url qua PATCH /users/me
+    res_avatar_forbidden = await client.patch(
+        f"{USER_PREFIX}/me",
+        json={"avatar_url": "https://cdn.example.com/avatar.jpg"},
+        headers=alice_headers,
+    )
+    assert res_avatar_forbidden.status_code == 422
 
     # Giữ lại chính username hiện tại của mình -> 200
     res_same = await client.patch(
@@ -274,3 +285,250 @@ async def test_get_user_videos_search_filter_and_pagination(
     assert res_page.json()["total"] == 2
     assert res_page.json()["total_pages"] == 2
     assert len(res_page.json()["items"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_avatar_upload_url_flow_and_validation(
+    client: AsyncClient, db_session: AsyncSession
+):
+    # Chưa đăng nhập -> 401
+    assert (
+        await client.post(
+            f"{USER_PREFIX}/me/avatar/upload-url",
+            json={"mime_type": "image/jpeg"},
+        )
+    ).status_code == 401
+
+    headers, user_id = await register_and_login(client, db_session, USER_1_DATA)
+
+    # mime_type không hợp lệ hoặc thừa field -> 422
+    assert (
+        await client.post(
+            f"{USER_PREFIX}/me/avatar/upload-url",
+            json={"mime_type": "image/gif"},
+            headers=headers,
+        )
+    ).status_code == 422
+    assert (
+        await client.post(
+            f"{USER_PREFIX}/me/avatar/upload-url",
+            json={"mime_type": "image/jpeg", "storage_path": "evil/path.jpg"},
+            headers=headers,
+        )
+    ).status_code == 422
+
+    # Hợp lệ cho jpeg/png/webp -> không trả storage_path, ký URL trỏ tới update.{ext}
+    for mime_type, ext in [
+        ("image/jpeg", "jpg"),
+        ("image/png", "png"),
+        ("image/webp", "webp"),
+    ]:
+        res = await client.post(
+            f"{USER_PREFIX}/me/avatar/upload-url",
+            json={"mime_type": mime_type},
+            headers=headers,
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert set(body.keys()) == {"upload_url", "expires_in"}
+        assert body["expires_in"] == AVATAR_UPLOAD_URL_EXPIRES_IN
+        assert (
+            body["upload_url"]
+            == f"https://fake-storage.local/upload/avatars/{user_id}/update.{ext}"
+            f"?ct={mime_type}&exp={AVATAR_UPLOAD_URL_EXPIRES_IN}"
+        )
+
+
+@pytest.mark.asyncio
+async def test_avatar_complete_upload_validation_and_staging_flow(
+    client: AsyncClient, db_session: AsyncSession, fake_storage
+):
+    # Chưa đăng nhập -> 401
+    assert (
+        await client.post(
+            f"{USER_PREFIX}/me/avatar/complete-upload",
+            json={"mime_type": "image/jpeg"},
+        )
+    ).status_code == 401
+
+    headers, user_id = await register_and_login(client, db_session, USER_1_DATA)
+    update_jpg = f"avatars/{user_id}/update.jpg"
+    current_jpg = f"avatars/{user_id}/current.jpg"
+    update_png = f"avatars/{user_id}/update.png"
+    current_png = f"avatars/{user_id}/current.png"
+
+    # Không nhận path từ client / mime_type sai -> 422
+    assert (
+        await client.post(
+            f"{USER_PREFIX}/me/avatar/complete-upload",
+            json={"mime_type": "image/jpeg", "storage_path": update_jpg},
+            headers=headers,
+        )
+    ).status_code == 422
+    assert (
+        await client.post(
+            f"{USER_PREFIX}/me/avatar/complete-upload",
+            json={"mime_type": "image/svg+xml"},
+            headers=headers,
+        )
+    ).status_code == 422
+
+    # File staging chưa tồn tại -> 409
+    assert (
+        await client.post(
+            f"{USER_PREFIX}/me/avatar/complete-upload",
+            json={"mime_type": "image/jpeg"},
+            headers=headers,
+        )
+    ).status_code == 409
+
+    # File staging rỗng -> 422
+    fake_storage.files.add(update_jpg)
+    fake_storage.file_sizes[update_jpg] = 0
+    assert (
+        await client.post(
+            f"{USER_PREFIX}/me/avatar/complete-upload",
+            json={"mime_type": "image/jpeg"},
+            headers=headers,
+        )
+    ).status_code == 422
+
+    # File staging vượt dung lượng tối đa -> 413
+    fake_storage.file_sizes[update_jpg] = AVATAR_MAX_SIZE_BYTES + 1
+    assert (
+        await client.post(
+            f"{USER_PREFIX}/me/avatar/complete-upload",
+            json={"mime_type": "image/jpeg"},
+            headers=headers,
+        )
+    ).status_code == 413
+
+    # Upload lần 1 (jpg) hợp lệ -> copy update.jpg -> current.jpg, xóa update.jpg, lưu current.jpg
+    fake_storage.file_sizes[update_jpg] = 1024
+    res_first = await client.post(
+        f"{USER_PREFIX}/me/avatar/complete-upload",
+        json={"mime_type": "image/jpeg"},
+        headers=headers,
+    )
+    assert res_first.status_code == 200
+    assert (
+        res_first.json()["avatar_url"]
+        == f"https://fake-storage.local/download/{current_jpg}"
+        f"?exp={AVATAR_DOWNLOAD_URL_EXPIRES_IN}"
+    )
+    assert current_jpg in fake_storage.files
+    assert update_jpg not in fake_storage.files
+    assert (update_jpg, current_jpg) in fake_storage.copied_files
+
+    user = await db_session.get(User, UUID(user_id))
+    assert user.avatar_url == current_jpg
+
+    # Đổi sang png -> copy update.png -> current.png, xóa current.jpg cũ và update.png
+    fake_storage.files.add(update_png)
+    fake_storage.file_sizes[update_png] = 2048
+    res_second = await client.post(
+        f"{USER_PREFIX}/me/avatar/complete-upload",
+        json={"mime_type": "image/png"},
+        headers=headers,
+    )
+    assert res_second.status_code == 200
+    assert (
+        res_second.json()["avatar_url"]
+        == f"https://fake-storage.local/download/{current_png}"
+        f"?exp={AVATAR_DOWNLOAD_URL_EXPIRES_IN}"
+    )
+    assert current_png in fake_storage.files
+    assert current_jpg not in fake_storage.files
+    assert update_png not in fake_storage.files
+
+    await db_session.refresh(user)
+    assert user.avatar_url == current_png
+
+    # Upload lại cùng định dạng png -> không xóa current.png, chỉ xóa update.png
+    fake_storage.files.add(update_png)
+    fake_storage.file_sizes[update_png] = 4096
+    fake_storage.deleted_keys.clear()
+    res_same_ext = await client.post(
+        f"{USER_PREFIX}/me/avatar/complete-upload",
+        json={"mime_type": "image/png"},
+        headers=headers,
+    )
+    assert res_same_ext.status_code == 200
+    assert current_png in fake_storage.files
+    assert update_png not in fake_storage.files
+    assert fake_storage.deleted_keys == [update_png]
+
+
+@pytest.mark.asyncio
+async def test_avatar_complete_upload_ignores_cleanup_storage_error(
+    client: AsyncClient, db_session: AsyncSession, fake_storage
+):
+    headers, user_id = await register_and_login(client, db_session, USER_1_DATA)
+    update_jpg = f"avatars/{user_id}/update.jpg"
+    current_jpg = f"avatars/{user_id}/current.jpg"
+
+    fake_storage.files.add(update_jpg)
+    fake_storage.file_sizes[update_jpg] = 1024
+    fake_storage.fail_delete_keys = [update_jpg]
+
+    res = await client.post(
+        f"{USER_PREFIX}/me/avatar/complete-upload",
+        json={"mime_type": "image/jpeg"},
+        headers=headers,
+    )
+    assert res.status_code == 200
+    assert current_jpg in fake_storage.files
+    user = await db_session.get(User, UUID(user_id))
+    assert user.avatar_url == current_jpg
+
+
+@pytest.mark.asyncio
+async def test_get_user_avatar_download_url(
+    client: AsyncClient, db_session: AsyncSession, fake_storage
+):
+    headers, user_id = await register_and_login(client, db_session, USER_1_DATA)
+
+    # User chưa có avatar -> 404
+    assert (
+        await client.get(f"{USER_PREFIX}/{user_id}/avatar/download-url")
+    ).status_code == 404
+
+    # User không tồn tại -> 404
+    assert (
+        await client.get(f"{USER_PREFIX}/{uuid4()}/avatar/download-url")
+    ).status_code == 404
+
+    # Avatar nội bộ (avatars/...) -> trả signed URL kèm expires_in
+    update_jpg = f"avatars/{user_id}/update.jpg"
+    current_jpg = f"avatars/{user_id}/current.jpg"
+    fake_storage.files.add(update_jpg)
+    fake_storage.file_sizes[update_jpg] = 1024
+    assert (
+        await client.post(
+            f"{USER_PREFIX}/me/avatar/complete-upload",
+            json={"mime_type": "image/jpeg"},
+            headers=headers,
+        )
+    ).status_code == 200
+
+    res_signed = await client.get(f"{USER_PREFIX}/{user_id}/avatar/download-url")
+    assert res_signed.status_code == 200
+    assert res_signed.json() == {
+        "download_url": (
+            f"https://fake-storage.local/download/{current_jpg}"
+            f"?exp={AVATAR_DOWNLOAD_URL_EXPIRES_IN}"
+        ),
+        "expires_in": AVATAR_DOWNLOAD_URL_EXPIRES_IN,
+    }
+
+    # Avatar URL bên ngoài -> trả nguyên URL, expires_in = None
+    user = await db_session.get(User, UUID(user_id))
+    user.avatar_url = "https://cdn.example.com/avatar.jpg"
+    await db_session.commit()
+
+    res_external = await client.get(f"{USER_PREFIX}/{user_id}/avatar/download-url")
+    assert res_external.status_code == 200
+    assert res_external.json() == {
+        "download_url": "https://cdn.example.com/avatar.jpg",
+        "expires_in": None,
+    }

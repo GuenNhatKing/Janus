@@ -37,6 +37,7 @@ class FakeStorageService:
         self.fail_presign: bool = False
         self.fail_delete_keys: list[str] = []
         self.deleted_keys: list[str] = []
+        self.copied_files: list[tuple[str, str]] = []
 
     async def generate_presigned_upload_url(
         self, key: str, content_type: str, expires_in: int
@@ -54,6 +55,36 @@ class FakeStorageService:
         if self.fail_presign:
             raise RuntimeError("Storage presign error")
         return f"https://fake-storage.local/download/{key}?exp={expires_in}"
+
+    async def generate_presigned_download_urls(
+        self, keys: list[str], expires_in: int = 3600
+    ) -> dict[str, str]:
+        if not keys:
+            return {}
+        if self.fail_presign:
+            raise RuntimeError("Storage presign error")
+        return {
+            key: f"https://fake-storage.local/download/{key}?exp={expires_in}"
+            for key in dict.fromkeys(keys)
+        }
+
+    async def copy_file(self, source_key: str, destination_key: str) -> None:
+        if source_key not in self.files:
+            raise StorageError(f"Object not found: {source_key}")
+        self.files.add(destination_key)
+        if source_key in self.file_sizes:
+            self.file_sizes[destination_key] = self.file_sizes[source_key]
+        if source_key in self.file_contents:
+            self.file_contents[destination_key] = self.file_contents[source_key]
+        self.copied_files.append((source_key, destination_key))
+
+    async def delete_file(self, key: str) -> None:
+        if key in self.fail_delete_keys:
+            raise StorageError(f"Failed to delete object: {key}")
+        self.deleted_keys.append(key)
+        self.files.discard(key)
+        self.file_sizes.pop(key, None)
+        self.file_contents.pop(key, None)
 
     async def download_bytes(self, key: str) -> bytes:
         if key not in self.file_contents:
@@ -547,6 +578,7 @@ def fake_storage() -> Generator[FakeStorageService, None, None]:
     storage.file_contents.clear()
     storage.deleted_keys.clear()
     storage.fail_delete_keys.clear()
+    storage.copied_files.clear()
 
 
 @pytest_asyncio.fixture
