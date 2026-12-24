@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
-import { Film, Search, Sparkles, Upload, Users } from 'lucide-react'
+import { ChevronDown, ChevronUp, Film, Search, Sparkles, Upload, Users } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import { cn } from '@/lib/cn'
@@ -161,6 +161,34 @@ function HomeFeedPage() {
     return () => container.removeEventListener('scroll', onScroll)
   }, [effectiveView, verticalItems.length])
 
+  const scrollToSlide = useCallback(
+    (targetIndex: number) => {
+      const container = containerRef.current
+      if (!container) return
+      const clamped = Math.max(0, Math.min(verticalItems.length - 1, targetIndex))
+      const slides = container.querySelectorAll('article')
+      slides[clamped]?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    },
+    [verticalItems.length],
+  )
+
+  useEffect(() => {
+    if (effectiveView !== 'video' || verticalItems.length === 0) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      const tag = (event.target as HTMLElement | null)?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      if (event.key === 'ArrowDown') {
+        event.preventDefault()
+        scrollToSlide(activeIndex + 1)
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault()
+        scrollToSlide(activeIndex - 1)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [effectiveView, verticalItems.length, activeIndex, scrollToSlide])
+
   function submitSearch(event: FormEvent): void {
     event.preventDefault()
     const clean = searchInput.trim()
@@ -211,27 +239,50 @@ function HomeFeedPage() {
     }
 
     return (
-      <div
-        ref={containerRef}
-        className="h-[calc(100dvh-124px)] w-full snap-y snap-mandatory overflow-y-auto bg-canvas lg:h-[calc(100dvh-60px)]"
-      >
-        {verticalItems.map((item: VideoFeedItem | VideoResponse, idx) => {
-          const feedItem = 'playback_url' in item ? (item as VideoFeedItem) : null
-          return (
-            <VideoSlide
-              key={item.id}
-              video={item}
-              owner={feedItem?.owner}
-              labels={feedItem?.labels}
-              playbackUrl={feedItem?.playback_url}
-              isActive={idx === activeIndex}
-              isNext={idx === activeIndex + 1}
-              initialLiked={likedIdsQuery.data?.has(item.id) ?? false}
-              initialBookmarked={bookmarkedIdsQuery.data?.has(item.id) ?? false}
-              initialFollowing={followingsQuery.data?.has(item.owner_id) ?? false}
-            />
-          )
-        })}
+      <div className="relative h-[calc(100dvh-124px)] w-full lg:h-[calc(100dvh-60px)]">
+        <div
+          ref={containerRef}
+          className="no-scrollbar h-full w-full snap-y snap-mandatory overflow-y-auto bg-canvas"
+        >
+          {verticalItems.map((item: VideoFeedItem | VideoResponse, idx) => {
+            const feedItem = 'playback_url' in item ? (item as VideoFeedItem) : null
+            return (
+              <VideoSlide
+                key={item.id}
+                video={item}
+                owner={feedItem?.owner}
+                labels={feedItem?.labels}
+                playbackUrl={feedItem?.playback_url}
+                isActive={idx === activeIndex}
+                isNext={idx === activeIndex + 1}
+                initialLiked={likedIdsQuery.data?.has(item.id) ?? false}
+                initialBookmarked={bookmarkedIdsQuery.data?.has(item.id) ?? false}
+                initialFollowing={followingsQuery.data?.has(item.owner_id) ?? false}
+              />
+            )
+          })}
+        </div>
+
+        <div className="fixed right-5 top-1/2 z-20 hidden -translate-y-1/2 flex-col gap-3 md:flex">
+          <button
+            type="button"
+            disabled={activeIndex <= 0}
+            onClick={() => scrollToSlide(activeIndex - 1)}
+            aria-label="Video trước"
+            className="grid size-11 place-items-center rounded-full border border-border-subtle bg-surface-1/90 text-primary shadow-lg backdrop-blur-xs transition-all hover:border-border-strong hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-35"
+          >
+            <ChevronUp className="size-5" />
+          </button>
+          <button
+            type="button"
+            disabled={activeIndex >= verticalItems.length - 1}
+            onClick={() => scrollToSlide(activeIndex + 1)}
+            aria-label="Video tiếp theo"
+            className="grid size-11 place-items-center rounded-full border border-border-subtle bg-surface-1/90 text-primary shadow-lg backdrop-blur-xs transition-all hover:border-border-strong hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-35"
+          >
+            <ChevronDown className="size-5" />
+          </button>
+        </div>
       </div>
     )
   }
