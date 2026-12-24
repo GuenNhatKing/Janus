@@ -6,6 +6,7 @@
 
 - **Người dùng & Xã hội:** Đăng ký/xác thực Email OTP, quản lý hồ sơ, theo dõi người dùng, thích/lưu video, bình luận 2 cấp và gửi báo cáo hoặc khiếu nại.
 - **Upload & Phát Video HLS:** Tải video trực tiếp lên Object Storage, tự động tạo thumbnail, chuyển mã HLS đa độ phân giải và phát video có bảo vệ bằng token.
+- **Feed cá nhân hóa & Tracking:** Ghi nhận hành vi xem/tương tác (`VIEW`, `LIKE`, `COMMENT`, `FOLLOW`) qua Redis/Lua script, flush định kỳ vào PostgreSQL và xếp hạng feed cá nhân hóa theo sở thích, xu hướng và video mới nhất.
 - **Kiểm duyệt AI tự động:** Phân tích song song nội dung nhạy cảm (NSFW) và bạo lực (Violence) trên background workers để tự động xuất bản, chuyển hậu kiểm hoặc từ chối video kèm mốc thời gian bằng chứng.
 - **Hậu kiểm & Quản trị (RBAC):** Hàng đợi kiểm duyệt video/bình luận/report/appeal và cảnh cáo/đình chỉ người dùng cho **Moderator**; thống kê dashboard, quản lý tài khoản, nhãn, background jobs và nhật ký hệ thống cho **Admin**.
 

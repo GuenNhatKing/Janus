@@ -11,10 +11,11 @@ Backend của nền tảng chia sẻ video **Janus**, cung cấp RESTful API cho
 3. [Cấu hình môi trường & Model Checkpoints](#3-cấu-hình-môi-trường--model-checkpoints)
 4. [Cài đặt & Khởi chạy Local](#4-cài-đặt--khởi-chạy-local)
 5. [Phân quyền (RBAC) & Quy ước API Contract](#5-phân-quyền-rbac--quy-ước-api-contract)
-6. [Danh mục API Endpoints (79 routes)](#6-danh-mục-api-endpoints-79-routes)
+6. [Danh mục API Endpoints (81 routes)](#6-danh-mục-api-endpoints-81-routes)
 7. [Luồng Upload, Transcoding HLS & Playback](#7-luồng-upload-transcoding-hls--playback)
 8. [Pipeline Kiểm duyệt Video bằng AI](#8-pipeline-kiểm-duyệt-video-bằng-ai)
-9. [Kiểm thử & Quy chuẩn Mã nguồn](#9-kiểm-thử--quy-chuẩn-mã-nguồn)
+9. [Feed cá nhân hóa & Tracking hành vi](#9-feed-cá-nhân-hóa--tracking-hành-vi)
+10. [Kiểm thử & Quy chuẩn Mã nguồn](#10-kiểm-thử--quy-chuẩn-mã-nguồn)
 
 ---
 
@@ -52,7 +53,7 @@ Mọi tác vụ nền (gửi email OTP/cảnh báo, transcode video, chạy AI m
 
 | Tiến trình | Entrypoint | Redis Queue | Trách nhiệm |
 | --- | --- | --- | --- |
-| `dispatcher` | `arq worker.WorkerSettings` | `janus:outbox:queue` | Quét định kỳ bảng `outbox_events` (`PENDING`) và đẩy job sang queue đích. |
+| `dispatcher` | `arq worker.WorkerSettings` | `janus:outbox:queue` | Quét định kỳ bảng `outbox_events` (`PENDING`) và đẩy job sang queue đích; đồng thời chạy cron flush tracking events về PostgreSQL (`flush_video_tracking_events`) và decay điểm trending hằng ngày (`decay_video_trending_labels`). |
 | `email-worker` | `arq email_worker.EmailWorkerSettings` | `arq:queue` | Gửi email mã OTP xác thực tài khoản và thông báo cảnh cáo/đình chỉ từ Moderator. |
 | `video-worker` | `arq video_worker.VideoWorkerSettings` | `janus:video:queue` | Tải video gốc, đọc metadata qua FFprobe, trích xuất thumbnail, encode HLS và khởi tạo 2 job AI moderation. |
 | `nsfw-worker` | `arq nsfw_worker.NSFWWorkerSettings` | `janus:nsfw:queue` | Nạp model `ResNet50FCN` khi khởi động và phân tích nội dung nhạy cảm (NSFW). |
@@ -84,9 +85,9 @@ backend/
 │   ├── nsfw_worker.py        # NSFW AI moderation ARQ worker
 │   └── violence_worker.py    # Violence AI moderation ARQ worker
 ├── tests/
-│   ├── api/v1/               # Bộ test tích hợp toàn bộ 79 HTTP endpoints & API contracts
-│   ├── services/             # Bộ test state machine cho AIModerationService
-│   └── conftest.py           # Fixtures dùng chung (in-memory SQLite, FakeStorageService, AsyncClient)
+│   ├── api/v1/               # Bộ test tích hợp toàn bộ 81 HTTP endpoints, API contracts & tracking/feed
+│   ├── services/             # Bộ test AIModerationService và tracking/feed pipeline
+│   └── conftest.py           # Fixtures dùng chung (in-memory SQLite, FakeStorageService, FakeRedisClient, AsyncClient)
 ├── CODING_STYLE.md           # Quy chuẩn lập trình của Backend
 ├── Dockerfile                # Multi-stage Docker build (uv + python:3.11-slim + ffmpeg)
 └── pyproject.toml            # Khai báo dependencies, cấu hình pytest & ruff
@@ -216,7 +217,7 @@ PYTHONPATH=src uv run python scripts/super_admin.py
 
 ---
 
-## 6. Danh mục API Endpoints (79 routes)
+## 6. Danh mục API Endpoints (81 routes)
 
 - **Healthcheck:** `GET /health` -> `{"status": "ok"}`
 - **Base URL cho các nhóm dưới đây:** `/api/v1`
@@ -243,10 +244,11 @@ PYTHONPATH=src uv run python scripts/super_admin.py
 - `GET /users/{user_id}/videos` — `Search`, `Filter` (`status`, `visibility`), `Pagination` (khách chỉ thấy `PUBLIC` + `PUBLISHED`; chủ tài khoản thấy toàn bộ video chưa xóa của mình).
 - `GET /users/{user_id}/followings` — `Pagination`; danh sách đang theo dõi.
 - `GET /users/{user_id}/followers` — `Pagination`; danh sách người theo dõi.
-- `PUT /users/{user_id}/follow` — `Auth`; theo dõi người dùng (idempotent `204`).
+- `PUT /users/{user_id}/follow` — `Auth`; theo dõi người dùng (idempotent `204`), tùy chọn body `{"source_video_id": "<uuid>"}` để ghi nhận tracking `FOLLOW` (nếu bỏ trống sẽ tự dò video gần nhất của tác giả trong `user:seen:{user_id}`).
 - `DELETE /users/{user_id}/follow` — `Auth`; bỏ theo dõi người dùng (idempotent `204`).
 
-### 6.3. Videos (`/api/v1/videos`) — 19 endpoints
+### 6.3. Videos (`/api/v1/videos`) — 21 endpoints
+- `GET /videos/feed` — `Auth`; lấy feed video cá nhân hóa (`limit` từ `1..20`, mặc định `10`), trả kèm `owner`, `labels`, `playback_url` (Playback JWT) và `playback_expires_in`.
 - `GET /videos/` — `Search`, `Filter` (`status`, `visibility`, `owner_id`), `Pagination`.
 - `POST /videos/` — `Auth`; khởi tạo bản ghi video (`UPLOADING`) và nhận presigned upload URL.
 - `POST /videos/{video_id}/upload-url` — `Auth`, `Owner`; cấp lại presigned upload URL khi video vẫn đang `UPLOADING`.
@@ -256,6 +258,7 @@ PYTHONPATH=src uv run python scripts/super_admin.py
 - `DELETE /videos/{video_id}` — `Auth`, `Owner`; xóa file trên storage (`raw/` & `hls/`) và soft-delete video.
 - `GET /videos/{video_id}/playback` — Cấp `playback_url` kèm Playback JWT ngắn hạn.
 - `GET /videos/{video_id}/hls/{playlist_path}` — Xác thực query `token`, trả HLS playlist (`application/vnd.apple.mpegurl`) đã được rewrite URL sang endpoint HLS con hoặc presigned download URL.
+- `POST /videos/{video_id}/view` — `Auth`; ghi nhận phiên xem video (`event_id`, `watch_time`, `replay_count`), dedup theo `event_id` và trả `{"accepted", "qualified_view"}` (`qualified_view` khi `watch_time >= 30%` thời lượng video).
 - `POST /videos/{video_id}/thumbnail/upload-url` — `Auth`, `Owner`; lấy presigned URL upload ảnh bìa tùy chỉnh (khi video đã `PUBLISHED`).
 - `PUT /videos/{video_id}/labels` — `Auth`, `Owner`; thay thế danh sách nhãn của video.
 - `PUT /videos/{video_id}/like` & `DELETE /videos/{video_id}/like` — `Auth`; thích / bỏ thích video (idempotent).
@@ -375,12 +378,49 @@ Mỗi nhánh lưu 1 dòng trong `ai_moderations` (`ALLOW`, `REVIEW`, `BLOCK`, ho
 
 ---
 
-## 9. Kiểm thử & Quy chuẩn Mã nguồn
+## 9. Feed cá nhân hóa & Tracking hành vi
 
-Bộ kiểm thử tự động gồm **85 test cases** chạy độc lập trên SQLite in-memory và `FakeStorageService` (không yêu cầu bật PostgreSQL, Redis hay S3 khi chạy unit/API tests):
+Hệ thống ghi nhận tương tác người dùng bất đồng bộ bằng Redis + Lua script nguyên tử để tránh nghẽn PostgreSQL khi có lưu lượng xem lớn, đồng thời phục vụ xếp hạng feed thời gian thực.
 
-- `tests/api/v1/`: Bao phủ **100% (79/79) HTTP operations**, xác thực phân quyền 4 vai trò, kiểm tra khớp schema OpenAPI, exact-key DTO contract và chuẩn định dạng lỗi cho Frontend (`test_api_contracts.py`).
-- `tests/services/test_ai_moderation_pipeline.py`: Kiểm tra ma trận hợp nhất trạng thái AI moderation, lưu trữ evidence, xử lý lỗi và tính idempotent khi nhận message trùng.
+### 9.1. Sự kiện tracking & Trọng số điểm
+
+| Hành động (`VideoTrackingActionType`) | Nguồn phát sinh | Điểm sở thích / xu hướng | Ghi chú |
+| --- | --- | --- | --- |
+| `VIEW` | `POST /api/v1/videos/{video_id}/view` | `1 + replay_count` *(khi qualified)* | Qualified khi `watch_time >= 30%` `video_duration_ms`; luôn ghi vào `user:seen:{user_id}`. |
+| `LIKE` | `PUT /api/v1/videos/{video_id}/like` | `3` | Ghi sau khi commit DB; lỗi Redis được log và bỏ qua. |
+| `COMMENT` | `POST /api/v1/videos/{video_id}/comments` | `5` | Ghi sau khi commit DB; lỗi Redis được log và bỏ qua. |
+| `FOLLOW` | `PUT /api/v1/users/{user_id}/follow` | `8` | Ưu tiên `source_video_id` từ request body, nếu không có sẽ tự tìm video gần nhất của tác giả trong `user:seen:{user_id}`. |
+
+### 9.2. Chỉ mục Redis & Đồng bộ dữ liệu
+
+- **Deduplication & Hàng đợi:** `tracking:dedup:{event_id}` (TTL 1 giờ), `tracking:events` (queue ghi nhận), `tracking:processing` (hàng đợi tạm hỗ trợ crash recovery khi flush).
+- **Lịch sử & Hồ sơ người dùng:** `user:seen:{user_id}` (Sorted Set, tối đa `200` video, TTL 3 ngày), `user:labels:{user_id}` (Sorted Set điểm sở thích theo nhãn, TTL 30 ngày).
+- **Chỉ mục video & Xu hướng:** `video:stats:{video_id}` (Hash chứa `view`, `like`, `comment`, `follow`, `replay`, `owner_id`, `published_at`, `created_at`, `duration`, `labels`), `videos:latest` (tối đa `100`), `label:videos:{label_id}` (tối đa `50`), `trending:labels`.
+- **Đồng bộ lifecycle:** `VideoFeedIndexService` cập nhật hoặc gỡ video/nhãn khỏi Redis khi video được xuất bản qua AI/Moderation/Appeal, đổi `visibility`, đổi `labels`, bị xóa bởi Owner/Admin, hoặc khi Admin xóa nhãn.
+- **Background Cron (`worker.py`):**
+  - `flush_video_tracking_events` (mỗi phút): Chuyển batch tối đa `500` event từ `tracking:events` sang `tracking:processing`, bỏ qua event lỗi, insert chống trùng (`ON CONFLICT DO NOTHING` theo `event_id`) vào bảng `video_tracking_logs` và cộng dồn `Video.view_count` cho các `VIEW` hợp lệ mới.
+  - `decay_video_trending_labels` (00:00 hằng ngày): Nhân điểm `trending:labels` với `0.9` và xóa nhãn có điểm `< 0.1`.
+
+### 9.3. Thuật toán chọn & xếp hạng feed (`VideoFeedService`)
+
+1. Lấy ứng viên chưa nằm trong `user:seen:{user_id}` từ 3 nguồn: `interest` (theo top nhãn của user), `trending` (theo `trending:labels`), và `latest` (theo `videos:latest`).
+2. Chấm điểm: `score = 0.6 * interest_score + 0.4 * popularity_score` (cả hai chuẩn hóa bằng `log1p`, `engagement` giảm dần theo tuổi video `0.9 ** age_days`).
+3. Phân bổ tỷ lệ mặc định `50%` interest / `30%` trending / `20%` latest (tự bù từ nguồn khác nếu thiếu), trộn xen kẽ (interleave), sau đó lọc lại quyền hiển thị thực tế trong PostgreSQL (`get_feed_rows`) và cấp Playback JWT ngắn hạn cho từng item.
+
+---
+
+## 10. Kiểm thử & Quy chuẩn Mã nguồn
+
+Bộ kiểm thử tự động gồm **95 test cases** chạy độc lập trên SQLite in-memory, `FakeStorageService` và `FakeRedisClient` (không yêu cầu bật PostgreSQL, Redis hay S3 khi chạy unit/API tests):
+
+- **`tests/api/v1/`** — Bao phủ **100% (81/81) HTTP operations**, xác thực phân quyền 4 vai trò (`USER`, `MODERATOR`, `ADMIN`, `SUPER_ADMIN`) và toàn bộ luồng nghiệp vụ:
+  - `helpers.py`: Gom các tiện ích dùng chung như đăng ký/đăng nhập, tạo video, `set_user_role`, `set_video_status`, `publish_video`.
+  - `test_api_contracts.py`: Contract test cho `/health`, tổng số operations trong `/openapi.json`, định dạng lỗi chuẩn (`AppException` & `422`) và so khớp tập keys thực tế với Pydantic DTO schemas (bao gồm `VideoViewResponse`, `VideoFeedResponse`).
+  - `test_video_tracking_feed.py`: Kiểm thử `POST /videos/{video_id}/view` (validate, phân quyền, qualified/unqualified view, dedup), tracking từ `like`/`comment`/`follow` (cả `source_video_id` tường minh lẫn auto-resolve từ `user:seen`), `GET /videos/feed` (cold start, cá nhân hóa, loại video đã xem/private, kiểm tra playback token) và đồng bộ feed index khi đổi label/visibility hoặc xóa.
+  - Các file còn lại (`test_auth.py`, `test_user*.py`, `test_video*.py`, `test_comment.py`, `test_label.py`, `test_moderation_*.py`, `test_admin_*.py`) kiểm tra đầy đủ CRUD, phân trang, ràng buộc nghiệp vụ và RBAC.
+- **`tests/services/`** — Kiểm thử chuyên sâu logic service & pipeline nền:
+  - `test_ai_moderation_pipeline.py`: Ma trận hợp nhất trạng thái AI moderation (NSFW & Violence), lưu trữ evidence, xử lý lỗi và tính idempotent khi nhận message trùng.
+  - `test_video_tracking_pipeline.py`: Kiểm thử `VideoFeedIndexService` (trim index, giữ counter bằng `hsetnx`, remove label/video, nuốt `RedisError`), `VideoTrackingService` (giới hạn `user:seen`, `find_recent_video_by_owner`, hành vi lỗi Redis), `VideoTrackingFlushService` (crash recovery từ `tracking:processing`, bỏ qua event hỏng, dedup `event_id`, cộng `Video.view_count`), `decay_trending_labels` và các helper xếp hạng của `VideoFeedService`.
 
 ```bash
 cd backend
