@@ -4,7 +4,6 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.core.constants import URL_MAX_LENGTH
 from app.core.validator import ValidDisplayName, ValidUsername
 
 
@@ -43,7 +42,6 @@ class UserUpdateRequest(BaseModel):
     username: ValidUsername = Field(default=None, validate_default=False)
     display_name: ValidDisplayName = Field(default=None, validate_default=False)
     bio: str | None = None
-    avatar_url: str | None = Field(default=None, max_length=URL_MAX_LENGTH)
 
 
 class UserPublicResponse(BaseModel):

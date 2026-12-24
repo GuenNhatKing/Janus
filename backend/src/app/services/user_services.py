@@ -235,18 +235,6 @@ class UserService:
         if not update_data:
             return user
 
-        avatar_url = update_data.get("avatar_url")
-        if avatar_url is not None and avatar_url.startswith("avatars/"):
-            if not self._is_owned_avatar_path(user.id, avatar_url):
-                raise InvalidAvatarPathException()
-            size_bytes = await self.storage_service.get_file_size(avatar_url)
-            if size_bytes is None:
-                raise AvatarUploadNotCompletedException()
-            if size_bytes == 0:
-                raise AvatarUploadEmptyException()
-            if size_bytes > AVATAR_MAX_SIZE_BYTES:
-                raise AvatarTooLargeException()
-
         username = update_data.get("username")
         if username is not None and await self.user_repo.exists(
             [
@@ -256,7 +244,6 @@ class UserService:
         ):
             raise UsernameAlreadyExistsException()
 
-        previous_avatar_path = user.avatar_url
         try:
             await self.user_repo.update(user, update_data)
             await self.db.commit()
@@ -271,21 +258,6 @@ class UserService:
         except Exception:
             await self.db.rollback()
             raise
-
-        if (
-            previous_avatar_path is not None
-            and previous_avatar_path != user.avatar_url
-            and self._is_owned_avatar_path(user.id, previous_avatar_path)
-        ):
-            try:
-                await self.storage_service.delete_file(previous_avatar_path)
-            except StorageError:
-                logger.warning(
-                    "Không thể xóa avatar cũ của user %s: %s",
-                    user.id,
-                    previous_avatar_path,
-                    exc_info=True,
-                )
 
         return user
 
