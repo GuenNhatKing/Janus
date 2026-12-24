@@ -59,7 +59,11 @@ export function FormField({
 }
 
 const CONTROL_BASE =
-  'w-full rounded-lg border border-border-subtle bg-surface-2 text-sm text-primary placeholder:text-muted outline-none transition-colors focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:opacity-60 disabled:cursor-not-allowed'
+  'rounded-lg border border-border-subtle bg-surface-2 text-sm text-primary placeholder:text-muted outline-none transition-colors focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:opacity-60 disabled:cursor-not-allowed'
+
+function hasUnprefixedClass(className: string | undefined, prefix: string): boolean {
+  return Boolean(className && new RegExp(`(?:^|\\s)${prefix}`).test(className))
+}
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   hasError?: boolean
@@ -68,7 +72,14 @@ export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
 export function Input({ hasError, className, ...props }: InputProps) {
   return (
     <input
-      className={cn(CONTROL_BASE, 'h-10 px-3.5', hasError && 'border-danger focus:border-danger focus:ring-danger/20', className)}
+      className={cn(
+        CONTROL_BASE,
+        !hasUnprefixedClass(className, 'w-') && 'w-full',
+        !hasUnprefixedClass(className, 'h-') && 'h-10',
+        'px-3.5',
+        hasError && 'border-danger focus:border-danger focus:ring-danger/20',
+        className,
+      )}
       {...props}
     />
   )
@@ -82,7 +93,13 @@ export function Textarea({ hasError, className, rows = 3, ...props }: TextareaPr
   return (
     <textarea
       rows={rows}
-      className={cn(CONTROL_BASE, 'px-3.5 py-2.5 leading-relaxed resize-y', hasError && 'border-danger focus:border-danger focus:ring-danger/20', className)}
+      className={cn(
+        CONTROL_BASE,
+        !hasUnprefixedClass(className, 'w-') && 'w-full',
+        'px-3.5 py-2.5 leading-relaxed resize-y',
+        hasError && 'border-danger focus:border-danger focus:ring-danger/20',
+        className,
+      )}
       {...props}
     />
   )
@@ -95,7 +112,14 @@ export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
 export function Select({ hasError, className, children, ...props }: SelectProps) {
   return (
     <select
-      className={cn(CONTROL_BASE, 'h-10 px-3 pr-8', hasError && 'border-danger focus:border-danger focus:ring-danger/20', className)}
+      className={cn(
+        CONTROL_BASE,
+        !hasUnprefixedClass(className, 'w-') && 'w-full',
+        !hasUnprefixedClass(className, 'h-') && 'h-10',
+        'px-3 pr-8',
+        hasError && 'border-danger focus:border-danger focus:ring-danger/20',
+        className,
+      )}
       {...props}
     >
       {children}
