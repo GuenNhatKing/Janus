@@ -13,6 +13,7 @@ from app.models.user import User
 from app.schemas.auth import UserResponse
 from app.schemas.user import (
     AvatarDownloadResponse,
+    AvatarUploadCompleteRequest,
     AvatarUploadRequest,
     AvatarUploadResponse,
     UserFollowRequest,
@@ -147,10 +148,14 @@ async def create_avatar_upload_url(
     summary="Xác nhận tải avatar hoàn tất",
 )
 async def complete_avatar_upload(
+    payload: AvatarUploadCompleteRequest,
     current_user: Annotated[User, Depends(get_current_active_user)],
     user_service: Annotated[UserService, Depends(get_user_service)],
 ) -> UserResponse:
-    user = await user_service.complete_avatar_upload(user=current_user)
+    user = await user_service.complete_avatar_upload(
+        user=current_user,
+        mime_type=payload.mime_type,
+    )
     return await _get_user_response(user, user_service)
 
 

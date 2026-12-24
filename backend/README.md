@@ -241,8 +241,8 @@ PYTHONPATH=src uv run python scripts/super_admin.py
 - `GET /users/` — `Search`, `Pagination`; tìm kiếm người dùng đang hoạt động.
 - `GET /users/me` — `Auth`; thông tin chi tiết tài khoản hiện tại (bao gồm email, role).
 - `PATCH /users/me` — `Auth`; cập nhật `username`, `display_name`, `bio`.
-- `POST /users/me/avatar/upload-url` — `Auth`; lấy presigned PUT URL cho `avatars/{user_id}/update.{ext}` (JPEG/PNG/WebP, tối đa 5 MiB).
-- `POST /users/me/avatar/complete-upload` — `Auth`; xác nhận upload, copy `update.{ext}` thành `current.{ext}` và không nhận path từ client.
+- `POST /users/me/avatar/upload-url` — `Auth`; nhận `mime_type`, lấy presigned PUT URL cho `avatars/{user_id}/update.{ext}` (JPEG/PNG/WebP, tối đa 5 MiB).
+- `POST /users/me/avatar/complete-upload` — `Auth`; nhận lại `mime_type`, kiểm tra file staging, copy `update.{ext}` thành `current.{ext}` và trả `avatar_url` đã ký.
 - `GET /users/me/liked-videos` — `Auth`, `Pagination`; danh sách video đã thích còn hiển thị hợp lệ.
 - `GET /users/me/bookmarks` — `Auth`, `Pagination`; danh sách video đã lưu.
 - `GET /users/me/reports` — `Auth`, `Pagination`; danh sách báo cáo video đã gửi.

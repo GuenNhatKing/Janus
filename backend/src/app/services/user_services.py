@@ -83,36 +83,23 @@ class UserService:
         user: User,
         payload: AvatarUploadRequest,
     ) -> AvatarUploadResponse:
-        locked_user = await self.user_repo.get_by_id_for_update(user.id)
-        if (
-            locked_user is None
-            or not locked_user.is_active
-            or locked_user.deleted_at is not None
-        ):
-            raise UserNotFoundException()
-
         extension = AVATAR_MIME_TYPES[payload.mime_type]
-        storage_path = f"avatars/{locked_user.id}/update.{extension}"
-
-        try:
-            upload_url = await self.storage_service.generate_presigned_upload_url(
-                key=storage_path,
-                content_type=payload.mime_type,
-                expires_in=AVATAR_UPLOAD_URL_EXPIRES_IN,
-            )
-            locked_user.pending_avatar_path = storage_path
-            await self.db.commit()
-        except Exception:
-            await self.db.rollback()
-            raise
-
+        update_path = f"avatars/{user.id}/update.{extension}"
+        upload_url = await self.storage_service.generate_presigned_upload_url(
+            key=update_path,
+            content_type=payload.mime_type,
+            expires_in=AVATAR_UPLOAD_URL_EXPIRES_IN,
+        )
         return AvatarUploadResponse(
             upload_url=upload_url,
-            storage_path=storage_path,
             expires_in=AVATAR_UPLOAD_URL_EXPIRES_IN,
         )
 
-    async def complete_avatar_upload(self, user: User) -> User:
+    async def complete_avatar_upload(
+        self,
+        user: User,
+        mime_type: str,
+    ) -> User:
         locked_user = await self.user_repo.get_by_id_for_update(user.id)
         if (
             locked_user is None
@@ -121,9 +108,9 @@ class UserService:
         ):
             raise UserNotFoundException()
 
-        update_path = locked_user.pending_avatar_path
-        if update_path is None:
-            raise AvatarUploadNotCompletedException()
+        extension = AVATAR_MIME_TYPES[mime_type]
+        update_path = f"avatars/{locked_user.id}/update.{extension}"
+        current_path = f"avatars/{locked_user.id}/current.{extension}"
 
         size_bytes = await self.storage_service.get_file_size(update_path)
         if size_bytes is None:
@@ -133,7 +120,6 @@ class UserService:
         if size_bytes > AVATAR_MAX_SIZE_BYTES:
             raise AvatarTooLargeException()
 
-        current_path = update_path.replace("/update.", "/current.", 1)
         await self.storage_service.copy_file(
             source_key=update_path,
             destination_key=current_path,
@@ -142,7 +128,6 @@ class UserService:
         previous_avatar_path = locked_user.avatar_url
         try:
             locked_user.avatar_url = current_path
-            locked_user.pending_avatar_path = None
             await self.db.commit()
             await self.db.refresh(locked_user)
         except Exception:

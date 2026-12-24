@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.validator import ValidDisplayName, ValidUsername
 
@@ -21,8 +21,13 @@ class AvatarUploadRequest(BaseModel):
 
 class AvatarUploadResponse(BaseModel):
     upload_url: str
-    storage_path: str
     expires_in: int
+
+
+class AvatarUploadCompleteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mime_type: Literal["image/jpeg", "image/png", "image/webp"]
 
 
 class AvatarDownloadResponse(BaseModel):
