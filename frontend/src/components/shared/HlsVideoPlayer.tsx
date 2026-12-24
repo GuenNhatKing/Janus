@@ -10,6 +10,7 @@ export interface HlsVideoPlayerProps {
   autoPlay?: boolean
   loop?: boolean
   initialTime?: number
+  seekRequest?: { time: number; seq: number } | null
   muted?: boolean
   onMutedChange?: (muted: boolean) => void
   controls?: boolean
@@ -24,6 +25,7 @@ export function HlsVideoPlayer({
   autoPlay = false,
   loop = false,
   initialTime,
+  seekRequest,
   muted: mutedProp,
   onMutedChange,
   controls = true,
@@ -193,6 +195,15 @@ export function HlsVideoPlayer({
       }
     }
   }, [autoPlay, src])
+
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video || !seekRequest) return
+    const next = Math.max(0, seekRequest.time)
+    const clamped = video.duration > 0 ? Math.min(video.duration, next) : next
+    video.currentTime = clamped
+    setCurrentTime(clamped)
+  }, [seekRequest])
 
   useEffect(() => {
     const onFullscreenChange = () => setFullscreen(Boolean(document.fullscreenElement))

@@ -1,4 +1,6 @@
 import type {
+  AIModerationCategory,
+  AIModerationStatus,
   AppealStatus,
   ModerationStatus,
   ReportStatus,
@@ -31,6 +33,25 @@ export interface ModerationReviewResponse {
   status: ModerationStatus
   reject_reason: string | null
   created_at: string
+}
+
+export interface ModerationAIEvidenceResponse {
+  id: string
+  start_time_ms: number
+  end_time_ms: number
+  max_score: number | string
+}
+
+export interface ModerationAIResultResponse {
+  id: string
+  category: AIModerationCategory
+  status: AIModerationStatus
+  model_version: string
+  max_score: number | string | null
+  review_threshold: number | string
+  block_threshold: number | string
+  created_at: string
+  evidences: ModerationAIEvidenceResponse[]
 }
 
 export interface ModerationVideoInfoResponse {

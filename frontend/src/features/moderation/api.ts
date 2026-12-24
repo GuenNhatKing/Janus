@@ -10,6 +10,7 @@ import type {
   VideoVisibility,
 } from '@/lib/enum-labels'
 import type {
+  ModerationAIResultResponse,
   ModerationAppealResponse,
   ModerationCommentResponse,
   ModerationReportResponse,
@@ -23,6 +24,7 @@ export const modKeys = {
   all: ['moderation'] as const,
   videos: (params: Record<string, unknown>) => ['moderation', 'videos', params] as const,
   reviews: (videoId: string) => ['moderation', 'reviews', videoId] as const,
+  aiModerations: (videoId: string) => ['moderation', 'ai-moderations', videoId] as const,
   comments: (params: Record<string, unknown>) => ['moderation', 'comments', params] as const,
   reports: (params: Record<string, unknown>) => ['moderation', 'reports', params] as const,
   appeals: (params: Record<string, unknown>) => ['moderation', 'appeals', params] as const,
@@ -40,6 +42,9 @@ export const moderationApi = {
   },
   releaseVideo(videoId: string) {
     return apiPost<ModerationVideoResponse>(`/mod/videos/${videoId}/release`)
+  },
+  getAIModerations(videoId: string) {
+    return apiGet<ModerationAIResultResponse[]>(`/mod/videos/${videoId}/ai-moderations`)
   },
   getReviews(videoId: string, params: PaginationParams = {}) {
     return apiGet<PaginatedResponse<ModerationReviewResponse>>(

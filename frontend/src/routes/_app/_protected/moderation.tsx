@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Navigate, useNavigate } from '@tanstack/react-router'
-import { Check, Eye, Hand, RotateCcw, Search, Trash2, UserCheck, X } from 'lucide-react'
+import { Check, Eye, Hand, Play, RotateCcw, Search, ShieldAlert, Trash2, UserCheck, X } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import { getErrorMessage } from '@/lib/api-error'
 import {
+  AI_STATUS_META,
   APPEAL_STATUS_META,
   AppealDecisionStatus,
   AppealStatus,
@@ -68,6 +69,13 @@ export const Route = createFileRoute('/_app/_protected/moderation')({
   component: ModerationPage,
 })
 
+function formatScore(value: number | string | null | undefined): string {
+  if (value === null || value === undefined) return '—'
+  const num = Number(value)
+  if (!Number.isFinite(num)) return String(value)
+  return `${(num * 100).toFixed(1)}%`
+}
+
 function ModVideoPreviewModal({
   video,
   onClose,
@@ -75,6 +83,7 @@ function ModVideoPreviewModal({
   video: ModerationVideoResponse | null
   onClose: () => void
 }) {
+  const [seekRequest, setSeekRequest] = useState<{ time: number; seq: number } | null>(null)
   // Backend allows MODERATOR/ADMIN/SUPER_ADMIN to request playback URL for PENDING_REVIEW videos (including PRIVATE).
   const playbackQuery = useVideoPlayback(video?.id, Boolean(video))
   const reviewsQuery = useQuery({
@@ -82,6 +91,17 @@ function ModVideoPreviewModal({
     queryFn: () => moderationApi.getReviews(video!.id, { page: 1, page_size: 20 }),
     enabled: Boolean(video),
   })
+  const aiModerationsQuery = useQuery({
+    queryKey: modKeys.aiModerations(video?.id ?? ''),
+    queryFn: () => moderationApi.getAIModerations(video!.id),
+    enabled: Boolean(video),
+  })
+
+  const aiResults = aiModerationsQuery.data ?? []
+
+  function handleSeekToMs(ms: number): void {
+    setSeekRequest((prev) => ({ time: Math.max(0, ms) / 1000, seq: (prev?.seq ?? 0) + 1 }))
+  }
 
   return (
     <Modal
@@ -105,8 +125,128 @@ function ModVideoPreviewModal({
             <HlsVideoPlayer
               src={playbackQuery.data?.playback_url}
               thumbnailUrl={video?.thumbnail_url}
+              seekRequest={seekRequest}
               onNeedRefreshUrl={() => void playbackQuery.refetch()}
             />
+          )}
+        </div>
+
+        <div className="space-y-3 rounded-xl border border-border-subtle bg-surface-2 p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="flex items-center gap-1.5 text-xs font-semibold text-secondary">
+              <ShieldAlert className="size-3.5 text-accent" />
+              Kết quả & bằng chứng từ mô hình AI
+            </h3>
+            {aiResults.length > 0 && (
+              <span className="text-[11px] text-muted">{aiResults.length} mô hình</span>
+            )}
+          </div>
+
+          {aiModerationsQuery.isLoading ? (
+            <p className="text-xs text-muted">Đang tải kết quả kiểm duyệt AI…</p>
+          ) : aiModerationsQuery.isError ? (
+            <AlertBanner>
+              {getErrorMessage(aiModerationsQuery.error, 'Không thể tải kết quả kiểm duyệt AI.')}
+            </AlertBanner>
+          ) : aiResults.length === 0 ? (
+            <p className="text-xs text-muted">Chưa có kết quả từ mô hình AI cho video này.</p>
+          ) : (
+            <div className="space-y-3">
+              {aiResults.map((result) => {
+                const scoreNum = result.max_score !== null ? Number(result.max_score) : null
+                const reviewPct = Math.max(0, Math.min(100, Number(result.review_threshold) * 100))
+                const blockPct = Math.max(0, Math.min(100, Number(result.block_threshold) * 100))
+                const scorePct = scoreNum !== null && Number.isFinite(scoreNum) ? Math.max(0, Math.min(100, scoreNum * 100)) : 0
+                const barTone =
+                  result.status === 'BLOCK'
+                    ? 'bg-danger'
+                    : result.status === 'REVIEW'
+                      ? 'bg-warning'
+                      : result.status === 'ALLOW'
+                        ? 'bg-success'
+                        : 'bg-brand'
+
+                return (
+                  <div
+                    key={result.id}
+                    className="space-y-2.5 rounded-lg border border-border-subtle bg-surface-1 p-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge tone="neutral">{result.category}</Badge>
+                        <StatusBadge meta={AI_STATUS_META[result.status]} dot={false} />
+                        <span className="text-[11px] text-muted font-mono">{result.model_version}</span>
+                      </div>
+                      <span className="text-[11px] text-muted tabular-nums">
+                        {formatDateTime(result.created_at)}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="text-secondary">
+                          Điểm cao nhất:{' '}
+                          <span className="font-semibold text-primary tabular-nums">
+                            {formatScore(result.max_score)}
+                          </span>
+                        </span>
+                        <span className="text-[11px] text-muted tabular-nums">
+                          Ngưỡng hậu kiểm: {formatScore(result.review_threshold)} · Ngưỡng chặn:{' '}
+                          {formatScore(result.block_threshold)}
+                        </span>
+                      </div>
+                      <div className="relative h-2 w-full overflow-hidden rounded-full bg-surface-3">
+                        {scoreNum !== null && (
+                          <div
+                            className={`h-full rounded-full transition-all ${barTone}`}
+                            style={{ width: `${scorePct}%` }}
+                          />
+                        )}
+                        <div
+                          className="absolute inset-y-0 w-0.5 bg-warning"
+                          style={{ left: `${reviewPct}%` }}
+                          title={`Ngưỡng hậu kiểm: ${formatScore(result.review_threshold)}`}
+                        />
+                        <div
+                          className="absolute inset-y-0 w-0.5 bg-danger"
+                          style={{ left: `${blockPct}%` }}
+                          title={`Ngưỡng chặn: ${formatScore(result.block_threshold)}`}
+                        />
+                      </div>
+                    </div>
+
+                    {result.evidences.length > 0 ? (
+                      <div className="space-y-1.5 pt-1">
+                        <p className="text-[11px] font-medium text-secondary">
+                          Bằng chứng theo mốc thời gian ({result.evidences.length})
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {result.evidences.map((evidence) => (
+                            <button
+                              key={evidence.id}
+                              type="button"
+                              onClick={() => handleSeekToMs(evidence.start_time_ms)}
+                              className="inline-flex items-center gap-1.5 rounded-md border border-border-subtle bg-surface-2 px-2 py-1 text-[11px] text-primary transition-colors hover:border-brand hover:bg-surface-3"
+                              title="Bấm để tua video tới đoạn này"
+                            >
+                              <Play className="size-3 text-brand" />
+                              <span className="tabular-nums font-medium">
+                                {formatDurationMs(evidence.start_time_ms)} – {formatDurationMs(evidence.end_time_ms)}
+                              </span>
+                              <span className="text-muted tabular-nums">
+                                ({formatScore(evidence.max_score)})
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-muted">Không ghi nhận đoạn thời gian bằng chứng nào.</p>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
           )}
         </div>
 
