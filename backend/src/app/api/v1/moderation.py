@@ -17,6 +17,7 @@ from app.core.enums import (
 from app.core.messages import ModerationMessage
 from app.models.user import User
 from app.schemas.moderation import (
+    ModerationAIResultResponse,
     ModerationAppealListResponse,
     ModerationAppealResponse,
     ModerationAppealUpdateRequest,
@@ -39,6 +40,7 @@ from app.schemas.moderation import (
 )
 from app.schemas.video import VideoMessageResponse
 from app.services.moderation_services import ModerationService
+
 
 async def _sign_moderation_user_avatars(
     users: list[ModerationUserResponse | ModerationTargetUserResponse],
@@ -191,6 +193,24 @@ async def release_moderation_video(
         moderation_service,
     )
     return response
+
+
+@router.get(
+    "/{video_id}/ai-moderations",
+    response_model=list[ModerationAIResultResponse],
+    status_code=status.HTTP_200_OK,
+    summary="Lấy kết quả kiểm duyệt AI và bằng chứng theo mốc thời gian",
+)
+async def get_moderation_ai_results(
+    video_id: UUID,
+    moderation_service: Annotated[
+        ModerationService,
+        Depends(get_moderation_service),
+    ],
+    current_user: Annotated[User, Depends(get_current_moderator_or_admin)],
+) -> list[ModerationAIResultResponse]:
+    results = await moderation_service.get_ai_moderations(video_id)
+    return [ModerationAIResultResponse.model_validate(item) for item in results]
 
 
 @router.get(

@@ -5,9 +5,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import EMAIL_MODERATION_ACTION_TASK
 from app.core.enums import (
+    AppealStatus,
     AuditAction,
     AuditTargetType,
-    AppealStatus,
     ModerationStatus,
     OutboxEventStatus,
     ReportStatus,
@@ -25,10 +25,10 @@ from app.core.exceptions import (
     ModerationClaimPermissionException,
     ModerationVideoAlreadyReviewedException,
     ModeratorCannotReviewOwnRejectionException,
-    VideoAppealAlreadyDecidedException,
-    VideoAppealNotFoundException,
     PermissionDeniedException,
     UserNotFoundException,
+    VideoAppealAlreadyDecidedException,
+    VideoAppealNotFoundException,
     VideoCommentNotFoundException,
     VideoNotFoundException,
     VideoNotPendingReviewException,
@@ -36,6 +36,7 @@ from app.core.exceptions import (
     VideoReportNotFoundException,
 )
 from app.core.messages import ModerationMessage, UserEnforcementMessage
+from app.models.ai_moderation import AIModeration
 from app.models.moderation_review import ModerationReview
 from app.models.user import User
 from app.models.user_moderation_action import UserModerationAction
@@ -43,6 +44,7 @@ from app.models.video import Video
 from app.models.video_appeal import VideoAppeal
 from app.models.video_comment import VideoComment
 from app.models.video_report import VideoReport
+from app.repositories.ai_moderation import AIModerationRepository
 from app.repositories.audit_log import AuditLogRepository
 from app.repositories.base import Page
 from app.repositories.moderation_review import ModerationReviewRepository
@@ -59,8 +61,8 @@ from app.schemas.moderation import (
     ModerationAppealUpdateRequest,
     ModerationReportUpdateRequest,
     ModerationReviewCreateRequest,
-    UserModerationWarningCreateRequest,
     UserModerationSuspensionCreateRequest,
+    UserModerationWarningCreateRequest,
 )
 from app.services.avatar_services import (
     get_avatar_download_urls as get_signed_avatar_download_urls,
@@ -84,6 +86,7 @@ class ModerationService:
         )
         self.video_repo = VideoRepository(db)
         self.video_label_repo = VideoLabelRepository(db)
+        self.ai_moderation_repo = AIModerationRepository(db)
         self.review_repo = ModerationReviewRepository(db)
         self.comment_repo = VideoCommentRepository(db)
         self.comment_report_repo = VideoCommentReportRepository(db)
@@ -533,6 +536,13 @@ class ModerationService:
             page=page,
             page_size=page_size,
         )
+
+    async def get_ai_moderations(
+        self,
+        video_id: UUID,
+    ) -> list[AIModeration]:
+        await self.get_video(video_id)
+        return await self.ai_moderation_repo.get_by_video_with_evidences(video_id)
 
 
     async def _get_enforcement_target(

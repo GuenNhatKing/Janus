@@ -2,6 +2,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.core.enums import AIModerationCategory
 from app.models.ai_moderation import AIModeration
@@ -11,6 +12,26 @@ from app.repositories.base import BaseRepository
 class AIModerationRepository(BaseRepository[AIModeration]):
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(db, AIModeration)
+
+    async def get_by_video_with_evidences(
+        self,
+        video_id: UUID,
+    ) -> list[AIModeration]:
+        stmt = (
+            select(AIModeration)
+            .options(selectinload(AIModeration.evidences))
+            .where(AIModeration.video_id == video_id)
+            .order_by(
+                AIModeration.category,
+                AIModeration.created_at.desc(),
+                AIModeration.id.desc(),
+            )
+        )
+        result = await self.db.execute(stmt)
+        moderations = list(result.scalars().all())
+        for moderation in moderations:
+            moderation.evidences.sort(key=lambda e: (e.start_time_ms, str(e.id)))
+        return moderations
 
     async def get_by_video_for_update(
         self,
