@@ -48,6 +48,7 @@ class UserMessage(str, Enum):
     CANNOT_FOLLOW_SELF = "Bạn không thể theo dõi chính mình"
     INVALID_AVATAR_PATH = "Đường dẫn avatar không hợp lệ"
     AVATAR_UPLOAD_NOT_COMPLETED = "Không tìm thấy avatar đã tải lên"
+    AVATAR_NOT_FOUND = "Người dùng chưa có avatar"
     AVATAR_UPLOAD_EMPTY = "Avatar tải lên không được để trống"
     AVATAR_TOO_LARGE = "Avatar vượt quá dung lượng tối đa 5 MiB"
 

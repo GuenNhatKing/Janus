@@ -1,18 +1,13 @@
 import json
 import math
 import random
-import re
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.constants import (
-    AVATAR_DOWNLOAD_URL_EXPIRES_IN,
-    AVATAR_STORAGE_PATH_PATTERN,
-    PLAYBACK_TOKEN_EXPIRE_SECONDS,
-)
+from app.core.constants import PLAYBACK_TOKEN_EXPIRE_SECONDS
 from app.core.security import create_playback_token
 from app.models.label import Label
 from app.models.user import User
@@ -24,6 +19,7 @@ from app.schemas.video_tracking import (
     VideoFeedOwnerResponse,
     VideoFeedResponse,
 )
+from app.services.avatar_services import get_avatar_download_urls
 from app.services.redis_services import RedisService
 from app.services.storage_services import StorageService
 
@@ -249,18 +245,17 @@ class VideoFeedService:
             elif label is not None:
                 item[2].append(label)
 
-        avatar_paths = list(
-            dict.fromkeys(
-                owner.avatar_url
-                for _, owner, _ in rows_by_video.values()
-                if owner.avatar_url is not None
-                and re.fullmatch(AVATAR_STORAGE_PATH_PATTERN, owner.avatar_url)
-            )
-        )
-        signed_avatar_urls = (
-            await self.storage_service.generate_presigned_download_urls(
-                keys=avatar_paths,
-                expires_in=AVATAR_DOWNLOAD_URL_EXPIRES_IN,
+        avatar_urls = [
+            owner.avatar_url for _, owner, _ in rows_by_video.values()
+        ]
+        signed_avatar_urls = dict(
+            zip(
+                avatar_urls,
+                await get_avatar_download_urls(
+                    storage_service=self.storage_service,
+                    avatar_urls=avatar_urls,
+                ),
+                strict=True,
             )
         )
 

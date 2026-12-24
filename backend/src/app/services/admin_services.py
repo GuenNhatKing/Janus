@@ -1,4 +1,3 @@
-import re
 from dataclasses import asdict
 from datetime import datetime, timezone
 from uuid import UUID
@@ -14,11 +13,7 @@ from app.ai.violence.constants import (
     MODEL_VERSION as VIOLENCE_MODEL_VERSION,
     VIOLENCE_MODERATION_TASK,
 )
-from app.core.constants import (
-    AVATAR_DOWNLOAD_URL_EXPIRES_IN,
-    AVATAR_STORAGE_PATH_PATTERN,
-    VIDEO_PROCESSING_TASK,
-)
+from app.core.constants import VIDEO_PROCESSING_TASK
 from app.core.enums import (
     AIModerationCategory,
     AIModerationStatus,
@@ -63,6 +58,9 @@ from app.repositories.video_comment_report import VideoCommentReportRepository
 from app.repositories.video_job import VideoJobRepository
 from app.repositories.video_report import VideoReportRepository
 from app.schemas.admin import AdminUserUpdateRequest
+from app.services.avatar_services import (
+    get_avatar_download_urls as get_signed_avatar_download_urls,
+)
 from app.services.redis_services import RedisService
 from app.services.storage_services import StorageService
 from app.services.video_tracking_services import VideoFeedIndexService
@@ -109,22 +107,10 @@ class AdminService:
         self,
         avatar_urls: list[str | None],
     ) -> list[str | None]:
-        storage_paths = list(
-            dict.fromkeys(
-                avatar_url
-                for avatar_url in avatar_urls
-                if avatar_url is not None
-                and re.fullmatch(AVATAR_STORAGE_PATH_PATTERN, avatar_url)
-            )
+        return await get_signed_avatar_download_urls(
+            storage_service=self.storage_service,
+            avatar_urls=avatar_urls,
         )
-        signed_urls = await self.storage_service.generate_presigned_download_urls(
-            keys=storage_paths,
-            expires_in=AVATAR_DOWNLOAD_URL_EXPIRES_IN,
-        )
-        return [
-            signed_urls.get(avatar_url, avatar_url) if avatar_url is not None else None
-            for avatar_url in avatar_urls
-        ]
 
     async def get_dashboard_stats(self) -> dict[str, object]:
         return {

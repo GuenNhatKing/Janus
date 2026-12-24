@@ -1,14 +1,9 @@
-import re
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.constants import (
-    AVATAR_DOWNLOAD_URL_EXPIRES_IN,
-    AVATAR_STORAGE_PATH_PATTERN,
-    EMAIL_MODERATION_ACTION_TASK,
-)
+from app.core.constants import EMAIL_MODERATION_ACTION_TASK
 from app.core.enums import (
     AuditAction,
     AuditTargetType,
@@ -67,6 +62,9 @@ from app.schemas.moderation import (
     UserModerationWarningCreateRequest,
     UserModerationSuspensionCreateRequest,
 )
+from app.services.avatar_services import (
+    get_avatar_download_urls as get_signed_avatar_download_urls,
+)
 from app.services.redis_services import RedisService
 from app.services.storage_services import StorageService
 from app.services.video_tracking_services import VideoFeedIndexService
@@ -100,22 +98,10 @@ class ModerationService:
         self,
         avatar_urls: list[str | None],
     ) -> list[str | None]:
-        storage_paths = list(
-            dict.fromkeys(
-                avatar_url
-                for avatar_url in avatar_urls
-                if avatar_url is not None
-                and re.fullmatch(AVATAR_STORAGE_PATH_PATTERN, avatar_url)
-            )
+        return await get_signed_avatar_download_urls(
+            storage_service=self.storage_service,
+            avatar_urls=avatar_urls,
         )
-        signed_urls = await self.storage_service.generate_presigned_download_urls(
-            keys=storage_paths,
-            expires_in=AVATAR_DOWNLOAD_URL_EXPIRES_IN,
-        )
-        return [
-            signed_urls.get(avatar_url, avatar_url) if avatar_url is not None else None
-            for avatar_url in avatar_urls
-        ]
 
     async def _sync_feed_index(self, video_id: UUID) -> None:
         if self.feed_index_service is None:

@@ -157,6 +157,11 @@ class AvatarUploadNotCompletedException(AppException):
         super().__init__(UserMessage.AVATAR_UPLOAD_NOT_COMPLETED.value, 409)
 
 
+class AvatarNotFoundException(AppException):
+    def __init__(self) -> None:
+        super().__init__(UserMessage.AVATAR_NOT_FOUND.value, 404)
+
+
 class AvatarUploadEmptyException(AppException):
     def __init__(self) -> None:
         super().__init__(UserMessage.AVATAR_UPLOAD_EMPTY.value, 422)

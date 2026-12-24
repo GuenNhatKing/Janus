@@ -237,7 +237,7 @@ PYTHONPATH=src uv run python scripts/super_admin.py
 - `POST /auth/refresh` — Xoay vòng (rotation) Refresh Token; tự động khóa cả token family nếu phát hiện reuse attack.
 - `POST /auth/change-password` — `Auth`; đổi mật khẩu và vô hiệu hóa toàn bộ token cũ thông qua `token_version`.
 
-### 6.2. Users (`/api/v1/users`) — 13 endpoints
+### 6.2. Users (`/api/v1/users`) — 14 endpoints
 - `GET /users/` — `Search`, `Pagination`; tìm kiếm người dùng đang hoạt động.
 - `GET /users/me` — `Auth`; thông tin chi tiết tài khoản hiện tại (bao gồm email, role).
 - `PATCH /users/me` — `Auth`; cập nhật `username`, `display_name`, `bio`, `avatar_url`.
@@ -246,6 +246,7 @@ PYTHONPATH=src uv run python scripts/super_admin.py
 - `GET /users/me/reports` — `Auth`, `Pagination`; danh sách báo cáo video đã gửi.
 - `GET /users/me/appeals` — `Auth`, `Pagination`; danh sách khiếu nại video đã gửi.
 - `GET /users/{user_id}` — Thông tin hồ sơ công khai của người dùng (ẩn email).
+- `GET /users/{user_id}/avatar/download-url` — URL tải avatar (presigned khi lưu trên Object Storage).
 - `GET /users/{user_id}/videos` — `Search`, `Filter` (`status`, `visibility`), `Pagination` (khách chỉ thấy `PUBLIC` + `PUBLISHED`; chủ tài khoản thấy toàn bộ video chưa xóa của mình).
 - `GET /users/{user_id}/followings` — `Pagination`; danh sách đang theo dõi.
 - `GET /users/{user_id}/followers` — `Pagination`; danh sách người theo dõi.

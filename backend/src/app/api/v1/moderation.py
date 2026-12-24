@@ -1,8 +1,7 @@
-from typing import Annotated, TypeVar
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, status
-from pydantic import BaseModel
 
 from app.core.dependencies import (
     get_current_moderator,
@@ -30,6 +29,7 @@ from app.schemas.moderation import (
     ModerationReviewListResponse,
     ModerationReviewResponse,
     ModerationTargetUserResponse,
+    ModerationUserResponse,
     ModerationVideoListResponse,
     ModerationVideoResponse,
     UserModerationActionResponse,
@@ -40,35 +40,15 @@ from app.schemas.moderation import (
 from app.schemas.video import VideoMessageResponse
 from app.services.moderation_services import ModerationService
 
-ResponseModel = TypeVar("ResponseModel", bound=BaseModel)
-
-
-async def _sign_response_avatar_urls(
-    response: ResponseModel,
+async def _sign_moderation_user_avatars(
+    users: list[ModerationUserResponse | ModerationTargetUserResponse],
     moderation_service: ModerationService,
-) -> ResponseModel:
-    avatar_responses: list[BaseModel] = []
-
-    def collect(value: object) -> None:
-        if isinstance(value, BaseModel):
-            if "avatar_url" in type(value).model_fields:
-                avatar_responses.append(value)
-            for field_name in type(value).model_fields:
-                collect(getattr(value, field_name))
-        elif isinstance(value, (list, tuple)):
-            for item in value:
-                collect(item)
-
-    collect(response)
-    if not avatar_responses:
-        return response
-
+) -> None:
     avatar_urls = await moderation_service.get_avatar_download_urls(
-        [getattr(item, "avatar_url") for item in avatar_responses]
+        [user.avatar_url for user in users]
     )
-    for item, avatar_url in zip(avatar_responses, avatar_urls, strict=True):
-        setattr(item, "avatar_url", avatar_url)
-    return response
+    for user, avatar_url in zip(users, avatar_urls, strict=True):
+        user.avatar_url = avatar_url
 
 
 router = APIRouter(
@@ -114,7 +94,16 @@ async def get_moderation_videos(
         page_size=result.page_size,
         total_pages=result.total_pages,
     )
-    return await _sign_response_avatar_urls(response, moderation_service)
+    await _sign_moderation_user_avatars(
+        [
+            user
+            for item in response.items
+            for user in (item.owner, item.claimed_by)
+            if user is not None
+        ],
+        moderation_service,
+    )
+    return response
 
 
 @router.get(
@@ -133,7 +122,15 @@ async def get_moderation_video(
 ) -> ModerationVideoResponse:
     video = await moderation_service.get_video(video_id)
     response = ModerationVideoResponse.model_validate(video)
-    return await _sign_response_avatar_urls(response, moderation_service)
+    await _sign_moderation_user_avatars(
+        [
+            user
+            for user in (response.owner, response.claimed_by)
+            if user is not None
+        ],
+        moderation_service,
+    )
+    return response
 
 
 @router.post(
@@ -155,7 +152,15 @@ async def claim_moderation_video(
         moderator=current_moderator,
     )
     response = ModerationVideoResponse.model_validate(video)
-    return await _sign_response_avatar_urls(response, moderation_service)
+    await _sign_moderation_user_avatars(
+        [
+            user
+            for user in (response.owner, response.claimed_by)
+            if user is not None
+        ],
+        moderation_service,
+    )
+    return response
 
 
 @router.post(
@@ -177,7 +182,15 @@ async def release_moderation_video(
         moderator=current_moderator,
     )
     response = ModerationVideoResponse.model_validate(video)
-    return await _sign_response_avatar_urls(response, moderation_service)
+    await _sign_moderation_user_avatars(
+        [
+            user
+            for user in (response.owner, response.claimed_by)
+            if user is not None
+        ],
+        moderation_service,
+    )
+    return response
 
 
 @router.get(
@@ -211,7 +224,15 @@ async def get_moderation_reviews(
         page_size=result.page_size,
         total_pages=result.total_pages,
     )
-    return await _sign_response_avatar_urls(response, moderation_service)
+    await _sign_moderation_user_avatars(
+        [
+            review.moderator
+            for review in response.items
+            if review.moderator is not None
+        ],
+        moderation_service,
+    )
+    return response
 
 
 @router.post(
@@ -235,7 +256,11 @@ async def create_moderation_review(
         payload=payload,
     )
     response = ModerationReviewResponse.model_validate(review)
-    return await _sign_response_avatar_urls(response, moderation_service)
+    await _sign_moderation_user_avatars(
+        [response.moderator] if response.moderator is not None else [],
+        moderation_service,
+    )
+    return response
 
 
 comment_moderation_router = APIRouter(
@@ -286,7 +311,22 @@ async def get_moderation_comments(
         page_size=result.page_size,
         total_pages=result.total_pages,
     )
-    return await _sign_response_avatar_urls(response, moderation_service)
+    await _sign_moderation_user_avatars(
+        [
+            user
+            for comment in response.items
+            for user in (
+                [comment.author]
+                + [
+                    report.reporter
+                    for report in comment.reports
+                    if report.reporter is not None
+                ]
+            )
+        ],
+        moderation_service,
+    )
+    return response
 
 
 @comment_moderation_router.delete(
@@ -356,7 +396,16 @@ async def get_moderation_reports(
         page_size=result.page_size,
         total_pages=result.total_pages,
     )
-    return await _sign_response_avatar_urls(response, moderation_service)
+    await _sign_moderation_user_avatars(
+        [
+            user
+            for report in response.items
+            for user in (report.reporter, report.video.owner)
+            if user is not None
+        ],
+        moderation_service,
+    )
+    return response
 
 
 @report_moderation_router.get(
@@ -375,7 +424,15 @@ async def get_moderation_report(
 ) -> ModerationReportResponse:
     report = await moderation_service.get_report(report_id)
     response = ModerationReportResponse.model_validate(report)
-    return await _sign_response_avatar_urls(response, moderation_service)
+    await _sign_moderation_user_avatars(
+        [
+            user
+            for user in (response.reporter, response.video.owner)
+            if user is not None
+        ],
+        moderation_service,
+    )
+    return response
 
 
 @report_moderation_router.patch(
@@ -399,7 +456,15 @@ async def update_moderation_report(
         payload=payload,
     )
     response = ModerationReportResponse.model_validate(report)
-    return await _sign_response_avatar_urls(response, moderation_service)
+    await _sign_moderation_user_avatars(
+        [
+            user
+            for user in (response.reporter, response.video.owner)
+            if user is not None
+        ],
+        moderation_service,
+    )
+    return response
 
 
 appeal_moderation_router = APIRouter(
@@ -448,7 +513,16 @@ async def get_moderation_appeals(
         page_size=result.page_size,
         total_pages=result.total_pages,
     )
-    return await _sign_response_avatar_urls(response, moderation_service)
+    await _sign_moderation_user_avatars(
+        [
+            user
+            for appeal in response.items
+            for user in (appeal.appellant, appeal.moderator, appeal.video.owner)
+            if user is not None
+        ],
+        moderation_service,
+    )
+    return response
 
 
 @appeal_moderation_router.get(
@@ -467,7 +541,19 @@ async def get_moderation_appeal(
 ) -> ModerationAppealResponse:
     appeal = await moderation_service.get_appeal(appeal_id)
     response = ModerationAppealResponse.model_validate(appeal)
-    return await _sign_response_avatar_urls(response, moderation_service)
+    await _sign_moderation_user_avatars(
+        [
+            user
+            for user in (
+                response.appellant,
+                response.moderator,
+                response.video.owner,
+            )
+            if user is not None
+        ],
+        moderation_service,
+    )
+    return response
 
 
 @appeal_moderation_router.patch(
@@ -491,7 +577,19 @@ async def update_moderation_appeal(
         payload=payload,
     )
     response = ModerationAppealResponse.model_validate(appeal)
-    return await _sign_response_avatar_urls(response, moderation_service)
+    await _sign_moderation_user_avatars(
+        [
+            user
+            for user in (
+                response.appellant,
+                response.moderator,
+                response.video.owner,
+            )
+            if user is not None
+        ],
+        moderation_service,
+    )
+    return response
 
 
 
@@ -533,7 +631,16 @@ async def get_moderation_user_history(
         page_size=result.page_size,
         total_pages=result.total_pages,
     )
-    return await _sign_response_avatar_urls(response, moderation_service)
+    await _sign_moderation_user_avatars(
+        [response.user]
+        + [
+            action.moderator
+            for action in response.items
+            if action.moderator is not None
+        ],
+        moderation_service,
+    )
+    return response
 
 
 @user_moderation_router.post(
@@ -557,7 +664,11 @@ async def create_user_warning(
         payload=payload,
     )
     response = UserModerationActionResponse.model_validate(action)
-    return await _sign_response_avatar_urls(response, moderation_service)
+    await _sign_moderation_user_avatars(
+        [response.moderator] if response.moderator is not None else [],
+        moderation_service,
+    )
+    return response
 
 
 @user_moderation_router.post(
@@ -581,4 +692,8 @@ async def suspend_user(
         payload=payload,
     )
     response = UserModerationActionResponse.model_validate(action)
-    return await _sign_response_avatar_urls(response, moderation_service)
+    await _sign_moderation_user_avatars(
+        [response.moderator] if response.moderator is not None else [],
+        moderation_service,
+    )
+    return response

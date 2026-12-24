@@ -12,6 +12,7 @@ from app.core.enums import VideoStatus, VideoVisibility
 from app.models.user import User
 from app.schemas.auth import UserResponse
 from app.schemas.user import (
+    AvatarDownloadResponse,
     AvatarUploadCompleteRequest,
     AvatarUploadRequest,
     AvatarUploadResponse,
@@ -379,6 +380,19 @@ async def get_user_videos(
         page_size=result.page_size,
         total_pages=result.total_pages,
     )
+
+
+@router.get(
+    "/{user_id}/avatar/download-url",
+    response_model=AvatarDownloadResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Lấy URL tải avatar của người dùng",
+)
+async def get_user_avatar_download_url(
+    user_id: UUID,
+    user_service: Annotated[UserService, Depends(get_user_service)],
+) -> AvatarDownloadResponse:
+    return await user_service.get_avatar_download_response(user_id)
 
 
 @router.get(

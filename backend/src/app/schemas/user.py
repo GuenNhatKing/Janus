@@ -26,6 +26,11 @@ class AvatarUploadResponse(BaseModel):
     expires_in: int
 
 
+class AvatarDownloadResponse(BaseModel):
+    download_url: str
+    expires_in: int | None
+
+
 class AvatarUploadCompleteRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
