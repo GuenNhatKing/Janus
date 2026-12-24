@@ -19,6 +19,7 @@ from helpers import (
     make_user_data,
     register_and_login,
     register_user,
+    set_user_role,
 )
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -34,7 +35,6 @@ from app.core.enums import (
     VideoViolationType,
 )
 from app.models.moderation_review import ModerationReview
-from app.models.user import User
 from app.models.video import Video
 from app.models.video_job import VideoJob
 from app.schemas.admin import (
@@ -64,6 +64,12 @@ from app.schemas.video import (
     VideoUploadCompleteResponse,
     VideoUploadResponse,
 )
+from app.schemas.video_tracking import (
+    VideoFeedItemResponse,
+    VideoFeedOwnerResponse,
+    VideoFeedResponse,
+    VideoViewResponse,
+)
 
 PAGINATION_KEYS = {"items", "total", "page", "page_size", "total_pages"}
 
@@ -90,13 +96,6 @@ def assert_validation_error(body: dict) -> None:
         assert isinstance(item["type"], str)
 
 
-async def set_user_role(db_session: AsyncSession, user_id: str, role: UserRole) -> User:
-    user = await db_session.get(User, UUID(user_id))
-    user.role = role
-    await db_session.commit()
-    return user
-
-
 @pytest.mark.asyncio
 async def test_health_and_openapi_schema_contract(client: AsyncClient):
     res_health = await client.get("/health")
@@ -116,7 +115,7 @@ async def test_health_and_openapi_schema_contract(client: AsyncClient):
         for method in path_item
         if method.lower() in {"get", "post", "put", "patch", "delete"}
     )
-    assert total_operations == 79
+    assert total_operations == 81
 
 
 @pytest.mark.asyncio
@@ -220,6 +219,7 @@ async def test_core_dto_response_contracts(
     video.status = VideoStatus.PUBLISHED
     video.published_at = datetime.now(timezone.utc)
     video.hls_master_path = f"hls/{video_id}/master.m3u8"
+    video.video_duration_ms = 10_000
     await db_session.commit()
 
     thumb_body = (
@@ -235,6 +235,31 @@ async def test_core_dto_response_contracts(
     video_list = (await client.get(f"{VIDEO_PREFIX}/")).json()
     assert set(video_list.keys()) == set(VideoListResponse.model_fields.keys())
     assert set(video_list["items"][0].keys()) == set(VideoResponse.model_fields.keys())
+
+    view_body = (
+        await client.post(
+            f"{VIDEO_PREFIX}/{video_id}/view",
+            json={
+                "event_id": str(uuid4()),
+                "watch_time": 5_000,
+                "replay_count": 0,
+            },
+            headers=other_headers,
+        )
+    ).json()
+    assert set(view_body.keys()) == set(VideoViewResponse.model_fields.keys())
+
+    feed_body = (
+        await client.get(f"{VIDEO_PREFIX}/feed", headers=other_headers)
+    ).json()
+    assert set(feed_body.keys()) == set(VideoFeedResponse.model_fields.keys())
+    if feed_body["items"]:
+        assert set(feed_body["items"][0].keys()) == set(
+            VideoFeedItemResponse.model_fields.keys()
+        )
+        assert set(feed_body["items"][0]["owner"].keys()) == set(
+            VideoFeedOwnerResponse.model_fields.keys()
+        )
 
     comment_body = (
         await client.post(

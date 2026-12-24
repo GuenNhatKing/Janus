@@ -11,6 +11,8 @@ from helpers import (
     create_video_id,
     make_user_data,
     register_and_login,
+    set_user_role,
+    set_video_status,
 )
 from httpx import AsyncClient
 from sqlalchemy import select
@@ -33,24 +35,6 @@ SUPER_ADMIN_DATA = make_user_data("superadmin", "super@example.com", "Super Admi
 MOD_DATA = make_user_data("moduser", "mod@example.com", "Mod User")
 USER_1_DATA = make_user_data("userone", "user1@example.com", "User One")
 USER_2_DATA = make_user_data("usertwo", "user2@example.com", "User Two")
-
-
-async def set_user_role(db_session: AsyncSession, user_id: str, role: UserRole) -> User:
-    user = await db_session.get(User, UUID(user_id))
-    user.role = role
-    await db_session.commit()
-    return user
-
-
-async def set_video_status(
-    db_session: AsyncSession, video_id: UUID, status: VideoStatus
-) -> Video:
-    video = await db_session.get(Video, video_id)
-    video.status = status
-    if status == VideoStatus.PUBLISHED:
-        video.published_at = datetime.now(timezone.utc)
-    await db_session.commit()
-    return video
 
 
 @pytest.mark.asyncio

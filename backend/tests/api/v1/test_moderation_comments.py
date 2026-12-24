@@ -1,4 +1,3 @@
-from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 import pytest
@@ -8,7 +7,9 @@ from helpers import (
     VIDEO_PREFIX,
     create_video_id,
     make_user_data,
+    publish_video,
     register_and_login,
+    set_user_role,
 )
 from httpx import AsyncClient
 from sqlalchemy import select
@@ -17,12 +18,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.enums import (
     ReportStatus,
     UserRole,
-    VideoStatus,
     VideoViolationType,
     VideoVisibility,
 )
-from app.models.user import User
-from app.models.video import Video
 from app.models.video_comment import VideoComment
 from app.models.video_comment_report import VideoCommentReport
 
@@ -32,21 +30,6 @@ REPORTER_DATA = make_user_data("reporter", "reporter@example.com", "Reporter Use
 MOD_DATA = make_user_data("moduser", "mod@example.com", "Mod User")
 ADMIN_DATA = make_user_data("adminuser", "admin@example.com", "Admin User")
 SUPER_ADMIN_DATA = make_user_data("superadmin", "super@example.com", "Super Admin")
-
-
-async def set_user_role(db_session: AsyncSession, user_id: str, role: UserRole) -> User:
-    user = await db_session.get(User, UUID(user_id))
-    user.role = role
-    await db_session.commit()
-    return user
-
-
-async def publish_video(db_session: AsyncSession, video_id: UUID) -> Video:
-    video = await db_session.get(Video, video_id)
-    video.status = VideoStatus.PUBLISHED
-    video.published_at = datetime.now(timezone.utc)
-    await db_session.commit()
-    return video
 
 
 @pytest.mark.asyncio

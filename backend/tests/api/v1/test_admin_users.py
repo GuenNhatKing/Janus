@@ -6,6 +6,7 @@ from helpers import (
     USER_PREFIX,
     make_user_data,
     register_and_login,
+    set_user_role,
 )
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,13 +19,6 @@ ADMIN_1_DATA = make_user_data("adminone", "admin1@example.com", "Admin One")
 ADMIN_2_DATA = make_user_data("admintwo", "admin2@example.com", "Admin Two")
 MOD_DATA = make_user_data("moduser", "mod@example.com", "Mod User")
 NORMAL_USER_DATA = make_user_data("normaluser", "normal@example.com", "Normal User")
-
-
-async def set_user_role(db_session: AsyncSession, user_id: str, role: UserRole) -> User:
-    user = await db_session.get(User, UUID(user_id))
-    user.role = role
-    await db_session.commit()
-    return user
 
 
 @pytest.mark.asyncio

@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from uuid import UUID
 
 from httpx import AsyncClient, Response
@@ -5,8 +6,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import EMAIL_VERIFICATION_OTP_TASK
-from app.core.enums import VideoVisibility
+from app.core.enums import UserRole, VideoStatus, VideoVisibility
 from app.models.outbox_event import OutboxEvent
+from app.models.user import User
+from app.models.video import Video
 
 AUTH_PREFIX = "/api/v1/auth"
 USER_PREFIX = "/api/v1/users"
@@ -148,3 +151,34 @@ async def create_video_id(
     res = await create_video(client, headers, make_video_payload(**payload_overrides))
     assert res.status_code == 201
     return UUID(res.json()["video_id"])
+
+
+async def set_user_role(
+    db_session: AsyncSession,
+    user_id: str | UUID,
+    role: UserRole,
+) -> User:
+    target_id = UUID(user_id) if isinstance(user_id, str) else user_id
+    user = await db_session.get(User, target_id)
+    assert user is not None
+    user.role = role
+    await db_session.commit()
+    return user
+
+
+async def set_video_status(
+    db_session: AsyncSession,
+    video_id: UUID,
+    status: VideoStatus,
+) -> Video:
+    video = await db_session.get(Video, video_id)
+    assert video is not None
+    video.status = status
+    if status == VideoStatus.PUBLISHED:
+        video.published_at = datetime.now(timezone.utc)
+    await db_session.commit()
+    return video
+
+
+async def publish_video(db_session: AsyncSession, video_id: UUID) -> Video:
+    return await set_video_status(db_session, video_id, VideoStatus.PUBLISHED)

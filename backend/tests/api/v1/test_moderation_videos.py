@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from helpers import (
@@ -7,6 +7,8 @@ from helpers import (
     create_video_id,
     make_user_data,
     register_and_login,
+    set_user_role,
+    set_video_status,
 )
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,7 +19,6 @@ from app.core.enums import (
     VideoStatus,
     VideoVisibility,
 )
-from app.models.user import User
 from app.models.video import Video
 
 OWNER_DATA = make_user_data("owneruser", "owner@example.com", "Owner User")
@@ -25,22 +26,6 @@ MOD_1_DATA = make_user_data("modone", "mod1@example.com", "Mod One")
 MOD_2_DATA = make_user_data("modtwo", "mod2@example.com", "Mod Two")
 ADMIN_DATA = make_user_data("adminuser", "admin@example.com", "Admin User")
 SUPER_ADMIN_DATA = make_user_data("superadmin", "super@example.com", "Super Admin")
-
-
-async def set_user_role(db_session: AsyncSession, user_id: str, role: UserRole) -> User:
-    user = await db_session.get(User, UUID(user_id))
-    user.role = role
-    await db_session.commit()
-    return user
-
-
-async def set_video_status(
-    db_session: AsyncSession, video_id: UUID, status: VideoStatus
-) -> Video:
-    video = await db_session.get(Video, video_id)
-    video.status = status
-    await db_session.commit()
-    return video
 
 
 @pytest.mark.asyncio
