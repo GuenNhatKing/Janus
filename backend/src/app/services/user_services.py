@@ -18,8 +18,8 @@ from app.core.exceptions import (
     AvatarUploadNotCompletedException,
     StorageError,
     UserCannotFollowSelfException,
-    UserNotFoundException,
     UsernameAlreadyExistsException,
+    UserNotFoundException,
     VideoNotFoundException,
 )
 from app.models.user import User
@@ -47,7 +47,6 @@ from app.services.avatar_services import (
 from app.services.redis_services import RedisService
 from app.services.storage_services import StorageService
 from app.services.video_tracking_services import VideoTrackingService
-
 
 AVATAR_MIME_TYPES = {
     "image/jpeg": "jpg",

@@ -5,14 +5,10 @@ from uuid import UUID
 from sqlalchemy import delete, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.nsfw.constants import (
-    MODEL_VERSION as NSFW_MODEL_VERSION,
-    NSFW_MODERATION_TASK,
-)
-from app.ai.violence.constants import (
-    MODEL_VERSION as VIOLENCE_MODEL_VERSION,
-    VIOLENCE_MODERATION_TASK,
-)
+from app.ai.nsfw.constants import MODEL_VERSION as NSFW_MODEL_VERSION
+from app.ai.nsfw.constants import NSFW_MODERATION_TASK
+from app.ai.violence.constants import MODEL_VERSION as VIOLENCE_MODEL_VERSION
+from app.ai.violence.constants import VIOLENCE_MODERATION_TASK
 from app.core.constants import VIDEO_PROCESSING_TASK
 from app.core.enums import (
     AIModerationCategory,
@@ -64,7 +60,6 @@ from app.services.avatar_services import (
 from app.services.redis_services import RedisService
 from app.services.storage_services import StorageService
 from app.services.video_tracking_services import VideoFeedIndexService
-
 
 AI_JOB_CONFIG = {
     JobName.NSFW_MODERATING: (

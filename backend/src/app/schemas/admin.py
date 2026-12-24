@@ -1,16 +1,16 @@
 from datetime import datetime
-from typing import Any
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.enums import (
-    AuditAction,
-    AuditTargetType,
     AdminAssignableRole,
     AIModerationCategory,
     AIModerationStatus,
+    AuditAction,
+    AuditTargetType,
     JobName,
     JobStatus,
     UserRole,

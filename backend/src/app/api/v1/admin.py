@@ -20,8 +20,6 @@ from app.core.messages import AdminMessage, VideoMessage
 from app.models.user import User
 from app.schemas.admin import (
     AdminDashboardStatsResponse,
-    AuditLogListResponse,
-    AuditLogResponse,
     AdminJobAIModerationResponse,
     AdminJobDetailResponse,
     AdminJobListResponse,
@@ -31,6 +29,8 @@ from app.schemas.admin import (
     AdminUserListResponse,
     AdminUserResponse,
     AdminUserUpdateRequest,
+    AuditLogListResponse,
+    AuditLogResponse,
 )
 from app.schemas.label import LabelCreateRequest, LabelUpdateRequest
 from app.schemas.video import LabelResponse, VideoMessageResponse
