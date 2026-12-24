@@ -237,10 +237,12 @@ PYTHONPATH=src uv run python scripts/super_admin.py
 - `POST /auth/refresh` — Xoay vòng (rotation) Refresh Token; tự động khóa cả token family nếu phát hiện reuse attack.
 - `POST /auth/change-password` — `Auth`; đổi mật khẩu và vô hiệu hóa toàn bộ token cũ thông qua `token_version`.
 
-### 6.2. Users (`/api/v1/users`) — 14 endpoints
+### 6.2. Users (`/api/v1/users`) — 16 endpoints
 - `GET /users/` — `Search`, `Pagination`; tìm kiếm người dùng đang hoạt động.
 - `GET /users/me` — `Auth`; thông tin chi tiết tài khoản hiện tại (bao gồm email, role).
 - `PATCH /users/me` — `Auth`; cập nhật `username`, `display_name`, `bio`, `avatar_url`.
+- `POST /users/me/avatar/upload-url` — `Auth`; lấy presigned PUT URL để tải avatar lên (JPEG/PNG/WebP, tối đa 5 MiB).
+- `POST /users/me/avatar/complete-upload` — `Auth`; xác nhận upload, lưu storage path và trả `avatar_url` đã ký.
 - `GET /users/me/liked-videos` — `Auth`, `Pagination`; danh sách video đã thích còn hiển thị hợp lệ.
 - `GET /users/me/bookmarks` — `Auth`, `Pagination`; danh sách video đã lưu.
 - `GET /users/me/reports` — `Auth`, `Pagination`; danh sách báo cáo video đã gửi.
@@ -419,7 +421,7 @@ Hệ thống ghi nhận tương tác người dùng bất đồng bộ bằng Re
 
 Bộ kiểm thử tự động gồm **102 test cases** chạy độc lập trên SQLite in-memory (dùng `@compiles(VECTOR, "sqlite")` trả `"TEXT"` trong `conftest.py`), `FakeStorageService` và `FakeRedisClient` (không yêu cầu bật PostgreSQL, Redis hay S3 khi chạy unit/API tests):
 
-- **`tests/api/v1/`** — Bao phủ **100% (81/81) HTTP operations**, xác thực phân quyền 4 vai trò (`USER`, `MODERATOR`, `ADMIN`, `SUPER_ADMIN`) và toàn bộ luồng nghiệp vụ:
+- **`tests/api/v1/`** — Bao phủ **81/82 HTTP operations**, xác thực phân quyền 4 vai trò (`USER`, `MODERATOR`, `ADMIN`, `SUPER_ADMIN`) và toàn bộ luồng nghiệp vụ:
   - `helpers.py`: Gom các tiện ích dùng chung như đăng ký/đăng nhập, tạo video, `set_user_role`, `set_video_status`, `publish_video`.
   - `test_api_contracts.py`: Contract test cho `/health`, tổng số operations trong `/openapi.json`, định dạng lỗi chuẩn (`AppException` & `422`) và so khớp tập keys thực tế với Pydantic DTO schemas (bao gồm `VideoViewResponse`, `VideoFeedResponse`).
   - `test_video_tracking_feed.py`: Kiểm thử `POST /videos/{video_id}/view` (validate, phân quyền, qualified/unqualified view, dedup), tracking từ `like`/`comment`/`follow` (cả `source_video_id` tường minh lẫn auto-resolve từ `user:seen`), `GET /videos/feed` (cold start, cá nhân hóa, loại video đã xem/private, kiểm tra playback token) và đồng bộ feed index khi đổi label/visibility hoặc xóa.
