@@ -78,7 +78,8 @@ class VideoEmbeddingService:
             return await asyncio.to_thread(_encode_query, query)
         except Exception:
             logger.warning(
-                "Could not create semantic query embedding; falling back to keyword search",
+                "Could not create semantic query embedding; "
+                "falling back to keyword search",
                 exc_info=True,
             )
             return None

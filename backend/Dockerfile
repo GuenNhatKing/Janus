@@ -6,14 +6,13 @@ COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /uvx /bin/
 
 WORKDIR /app
 
-COPY pyproject.toml uv.lock embedding-requirements.txt ./
+COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
     uv sync --frozen --no-dev --no-install-project
 
 COPY . .
 RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
-    uv sync --frozen --no-dev \
-    && uv pip install --python /app/.venv/bin/python -r embedding-requirements.txt
+    uv sync --frozen --no-dev
 
 FROM python:3.11-slim AS runtime
 
