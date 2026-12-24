@@ -163,6 +163,14 @@ class VideoService:
         if not is_owner and not is_public:
             raise VideoNotFoundException()
 
+    @staticmethod
+    def _is_moderator_or_admin(user: User | None) -> bool:
+        return user is not None and user.role in {
+            UserRole.MODERATOR,
+            UserRole.ADMIN,
+            UserRole.SUPER_ADMIN,
+        }
+
     async def _get_owned_video(self, video_id: UUID, owner_id: UUID) -> Video:
         video = await self.video_repo.get_by_id(video_id)
         if video is None or video.deleted_at is not None:
@@ -368,7 +376,18 @@ class VideoService:
         if video is None or video.deleted_at is not None:
             raise VideoNotFoundException()
 
-        self._ensure_video_is_visible(video, current_user)
+        is_owner = current_user is not None and video.owner_id == current_user.id
+        is_public = (
+            video.visibility == VideoVisibility.PUBLIC
+            and video.status == VideoStatus.PUBLISHED
+        )
+        is_moderator = (
+            video.status == VideoStatus.PENDING_REVIEW
+            and self._is_moderator_or_admin(current_user)
+        )
+        if not is_owner and not is_public and not is_moderator:
+            raise VideoNotFoundException()
+
         expected_master_path = f"hls/{video.id}/master.m3u8"
         if video.hls_master_path != expected_master_path:
             raise VideoPlaybackNotReadyException()
@@ -462,7 +481,17 @@ class VideoService:
             video.visibility == VideoVisibility.PUBLIC
             and video.status == VideoStatus.PUBLISHED
         )
-        if not is_owner and not is_public:
+        playback_user = None
+        if token_user_id is not None and video.status == VideoStatus.PENDING_REVIEW:
+            playback_user = await self.user_repo.get_by_id(token_user_id)
+        is_moderator = (
+            playback_user is not None
+            and playback_user.deleted_at is None
+            and playback_user.is_active
+            and playback_user.is_email_verified
+            and self._is_moderator_or_admin(playback_user)
+        )
+        if not is_owner and not is_public and not is_moderator:
             raise VideoNotFoundException()
         if video.hls_master_path != f"hls/{video.id}/master.m3u8":
             raise VideoPlaybackNotReadyException()
