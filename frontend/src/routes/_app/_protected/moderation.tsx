@@ -542,10 +542,7 @@ function ModerationPage() {
     <div className="mx-auto w-full max-w-[1440px] space-y-5 px-4 py-6 lg:px-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <span className="text-[11px] font-bold uppercase tracking-widest text-accent">
-            Không gian hậu kiểm
-          </span>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-primary">Kiểm duyệt nội dung</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-primary">Kiểm duyệt nội dung</h1>
         </div>
         <Tabs
           value={tab}
