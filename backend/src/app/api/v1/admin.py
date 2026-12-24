@@ -43,6 +43,21 @@ router = APIRouter(
 )
 
 
+async def _get_admin_user_responses(
+    users: list[User],
+    admin_service: AdminService,
+) -> list[AdminUserResponse]:
+    avatar_urls = await admin_service.get_avatar_download_urls(
+        [user.avatar_url for user in users]
+    )
+    return [
+        AdminUserResponse.model_validate(user).model_copy(
+            update={"avatar_url": avatar_url}
+        )
+        for user, avatar_url in zip(users, avatar_urls, strict=True)
+    ]
+
+
 
 @router.get(
     "/dashboard/stats",
@@ -121,7 +136,7 @@ async def get_admin_users(
         is_active=is_active,
     )
     return AdminUserListResponse(
-        items=[AdminUserResponse.model_validate(user) for user in result.items],
+        items=await _get_admin_user_responses(result.items, admin_service),
         total=result.total,
         page=result.page,
         page_size=result.page_size,
@@ -141,7 +156,7 @@ async def get_admin_user(
     current_admin: Annotated[User, Depends(get_current_admin)],
 ) -> AdminUserResponse:
     user = await admin_service.get_user(user_id=user_id, actor=current_admin)
-    return AdminUserResponse.model_validate(user)
+    return (await _get_admin_user_responses([user], admin_service))[0]
 
 
 @router.patch(
@@ -161,7 +176,7 @@ async def update_admin_user(
         actor=current_admin,
         payload=payload,
     )
-    return AdminUserResponse.model_validate(user)
+    return (await _get_admin_user_responses([user], admin_service))[0]
 
 
 @router.delete(

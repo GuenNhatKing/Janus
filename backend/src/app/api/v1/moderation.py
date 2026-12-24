@@ -1,7 +1,8 @@
-from typing import Annotated
+from typing import Annotated, TypeVar
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, status
+from pydantic import BaseModel
 
 from app.core.dependencies import (
     get_current_moderator,
@@ -39,6 +40,37 @@ from app.schemas.moderation import (
 from app.schemas.video import VideoMessageResponse
 from app.services.moderation_services import ModerationService
 
+ResponseModel = TypeVar("ResponseModel", bound=BaseModel)
+
+
+async def _sign_response_avatar_urls(
+    response: ResponseModel,
+    moderation_service: ModerationService,
+) -> ResponseModel:
+    avatar_responses: list[BaseModel] = []
+
+    def collect(value: object) -> None:
+        if isinstance(value, BaseModel):
+            if "avatar_url" in type(value).model_fields:
+                avatar_responses.append(value)
+            for field_name in type(value).model_fields:
+                collect(getattr(value, field_name))
+        elif isinstance(value, (list, tuple)):
+            for item in value:
+                collect(item)
+
+    collect(response)
+    if not avatar_responses:
+        return response
+
+    avatar_urls = await moderation_service.get_avatar_download_urls(
+        [getattr(item, "avatar_url") for item in avatar_responses]
+    )
+    for item, avatar_url in zip(avatar_responses, avatar_urls, strict=True):
+        setattr(item, "avatar_url", avatar_url)
+    return response
+
+
 router = APIRouter(
     prefix="/mod/videos",
     tags=["Moderation"],
@@ -72,7 +104,7 @@ async def get_moderation_videos(
         owner_id=owner_id,
         visibility=visibility,
     )
-    return ModerationVideoListResponse(
+    response = ModerationVideoListResponse(
         items=[
             ModerationVideoResponse.model_validate(video)
             for video in result.items
@@ -82,6 +114,7 @@ async def get_moderation_videos(
         page_size=result.page_size,
         total_pages=result.total_pages,
     )
+    return await _sign_response_avatar_urls(response, moderation_service)
 
 
 @router.get(
@@ -99,7 +132,8 @@ async def get_moderation_video(
     current_user: Annotated[User, Depends(get_current_moderator_or_admin)],
 ) -> ModerationVideoResponse:
     video = await moderation_service.get_video(video_id)
-    return ModerationVideoResponse.model_validate(video)
+    response = ModerationVideoResponse.model_validate(video)
+    return await _sign_response_avatar_urls(response, moderation_service)
 
 
 @router.post(
@@ -120,7 +154,8 @@ async def claim_moderation_video(
         video_id=video_id,
         moderator=current_moderator,
     )
-    return ModerationVideoResponse.model_validate(video)
+    response = ModerationVideoResponse.model_validate(video)
+    return await _sign_response_avatar_urls(response, moderation_service)
 
 
 @router.post(
@@ -141,7 +176,8 @@ async def release_moderation_video(
         video_id=video_id,
         moderator=current_moderator,
     )
-    return ModerationVideoResponse.model_validate(video)
+    response = ModerationVideoResponse.model_validate(video)
+    return await _sign_response_avatar_urls(response, moderation_service)
 
 
 @router.get(
@@ -165,7 +201,7 @@ async def get_moderation_reviews(
         page=page,
         page_size=page_size,
     )
-    return ModerationReviewListResponse(
+    response = ModerationReviewListResponse(
         items=[
             ModerationReviewResponse.model_validate(review)
             for review in result.items
@@ -175,6 +211,7 @@ async def get_moderation_reviews(
         page_size=result.page_size,
         total_pages=result.total_pages,
     )
+    return await _sign_response_avatar_urls(response, moderation_service)
 
 
 @router.post(
@@ -197,7 +234,8 @@ async def create_moderation_review(
         moderator=current_moderator,
         payload=payload,
     )
-    return ModerationReviewResponse.model_validate(review)
+    response = ModerationReviewResponse.model_validate(review)
+    return await _sign_response_avatar_urls(response, moderation_service)
 
 
 comment_moderation_router = APIRouter(
@@ -238,7 +276,7 @@ async def get_moderation_comments(
         video_id=video_id,
         author_id=author_id,
     )
-    return ModerationCommentListResponse(
+    response = ModerationCommentListResponse(
         items=[
             ModerationCommentResponse.model_validate(comment)
             for comment in result.items
@@ -248,6 +286,7 @@ async def get_moderation_comments(
         page_size=result.page_size,
         total_pages=result.total_pages,
     )
+    return await _sign_response_avatar_urls(response, moderation_service)
 
 
 @comment_moderation_router.delete(
@@ -307,7 +346,7 @@ async def get_moderation_reports(
         video_id=video_id,
         reporter_id=reporter_id,
     )
-    return ModerationReportListResponse(
+    response = ModerationReportListResponse(
         items=[
             ModerationReportResponse.model_validate(report)
             for report in result.items
@@ -317,6 +356,7 @@ async def get_moderation_reports(
         page_size=result.page_size,
         total_pages=result.total_pages,
     )
+    return await _sign_response_avatar_urls(response, moderation_service)
 
 
 @report_moderation_router.get(
@@ -334,7 +374,8 @@ async def get_moderation_report(
     current_user: Annotated[User, Depends(get_current_moderator_or_admin)],
 ) -> ModerationReportResponse:
     report = await moderation_service.get_report(report_id)
-    return ModerationReportResponse.model_validate(report)
+    response = ModerationReportResponse.model_validate(report)
+    return await _sign_response_avatar_urls(response, moderation_service)
 
 
 @report_moderation_router.patch(
@@ -357,7 +398,8 @@ async def update_moderation_report(
         moderator=current_moderator,
         payload=payload,
     )
-    return ModerationReportResponse.model_validate(report)
+    response = ModerationReportResponse.model_validate(report)
+    return await _sign_response_avatar_urls(response, moderation_service)
 
 
 appeal_moderation_router = APIRouter(
@@ -396,7 +438,7 @@ async def get_moderation_appeals(
         appellant_id=appellant_id,
         moderator_id=moderator_id,
     )
-    return ModerationAppealListResponse(
+    response = ModerationAppealListResponse(
         items=[
             ModerationAppealResponse.model_validate(appeal)
             for appeal in result.items
@@ -406,6 +448,7 @@ async def get_moderation_appeals(
         page_size=result.page_size,
         total_pages=result.total_pages,
     )
+    return await _sign_response_avatar_urls(response, moderation_service)
 
 
 @appeal_moderation_router.get(
@@ -423,7 +466,8 @@ async def get_moderation_appeal(
     current_user: Annotated[User, Depends(get_current_moderator_or_admin)],
 ) -> ModerationAppealResponse:
     appeal = await moderation_service.get_appeal(appeal_id)
-    return ModerationAppealResponse.model_validate(appeal)
+    response = ModerationAppealResponse.model_validate(appeal)
+    return await _sign_response_avatar_urls(response, moderation_service)
 
 
 @appeal_moderation_router.patch(
@@ -446,7 +490,8 @@ async def update_moderation_appeal(
         moderator=current_moderator,
         payload=payload,
     )
-    return ModerationAppealResponse.model_validate(appeal)
+    response = ModerationAppealResponse.model_validate(appeal)
+    return await _sign_response_avatar_urls(response, moderation_service)
 
 
 
@@ -477,7 +522,7 @@ async def get_moderation_user_history(
         page=page,
         page_size=page_size,
     )
-    return UserModerationHistoryResponse(
+    response = UserModerationHistoryResponse(
         user=ModerationTargetUserResponse.model_validate(user),
         items=[
             UserModerationActionResponse.model_validate(action)
@@ -488,6 +533,7 @@ async def get_moderation_user_history(
         page_size=result.page_size,
         total_pages=result.total_pages,
     )
+    return await _sign_response_avatar_urls(response, moderation_service)
 
 
 @user_moderation_router.post(
@@ -510,7 +556,8 @@ async def create_user_warning(
         moderator=current_moderator,
         payload=payload,
     )
-    return UserModerationActionResponse.model_validate(action)
+    response = UserModerationActionResponse.model_validate(action)
+    return await _sign_response_avatar_urls(response, moderation_service)
 
 
 @user_moderation_router.post(
@@ -533,4 +580,5 @@ async def suspend_user(
         moderator=current_moderator,
         payload=payload,
     )
-    return UserModerationActionResponse.model_validate(action)
+    response = UserModerationActionResponse.model_validate(action)
+    return await _sign_response_avatar_urls(response, moderation_service)

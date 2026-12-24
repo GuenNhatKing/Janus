@@ -88,9 +88,10 @@ def get_video_service(
 
 def get_moderation_service(
     db: Annotated[AsyncSession, Depends(get_db)],
+    storage_service: Annotated[StorageService, Depends(get_storage_service)],
     redis_service: Annotated[RedisService, Depends(get_redis_service)],
 ) -> ModerationService:
-    return ModerationService(db, redis_service)
+    return ModerationService(db, storage_service, redis_service)
 
 
 def get_video_feed_service(
