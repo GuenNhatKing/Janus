@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { ChevronDown, Flag, Heart, MessageCircle, Pencil, Send, Trash2 } from 'lucide-react'
+import { ChevronDown, Flag, Heart, MessageCircle, Pencil, Send, Trash2, X } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { cn } from '@/lib/cn'
 import { getErrorMessage } from '@/lib/api-error'
@@ -10,7 +10,7 @@ import { useAuth } from '@/features/auth/AuthContext'
 import { usePublicUser } from '@/features/users/hooks'
 import { ReportDialog } from '@/features/videos/components/ReportDialog'
 import { Avatar, AuthPromptModal } from '@/components/shared'
-import { AlertBanner, Button, ConfirmDialog, Drawer, Input, Pagination, Spinner, useToast } from '@/components/ui'
+import { AlertBanner, Button, ConfirmDialog, Drawer, IconButton, Input, Pagination, Spinner, useToast } from '@/components/ui'
 import { commentsApi } from '../api'
 import type { VideoCommentResponse } from '../types'
 
@@ -255,12 +255,14 @@ export function CommentDrawer({
   videoId,
   allowComments = true,
   commentCount = 0,
+  variant = 'drawer',
   onClose,
 }: {
   open: boolean
   videoId: string
   allowComments?: boolean
   commentCount?: number
+  variant?: 'drawer' | 'panel'
   onClose: () => void
 }) {
   const { isAuthenticated } = useAuth()
@@ -304,84 +306,124 @@ export function CommentDrawer({
     createMutation.mutate(clean)
   }
 
+  const subtitle = `${commentsQuery.data?.total ?? commentCount} bình luận`
+
+  const footerContent = allowComments ? (
+    <form onSubmit={handleSubmit} className="space-y-2">
+      {replyTo && (
+        <div className="flex items-center justify-between rounded-lg bg-surface-2 px-3 py-1.5 text-xs text-secondary">
+          <span className="truncate">Đang trả lời: “{replyTo.content}”</span>
+          <button
+            type="button"
+            onClick={() => setReplyTo(null)}
+            className="ml-2 shrink-0 font-medium text-brand-hover hover:underline"
+          >
+            Hủy
+          </button>
+        </div>
+      )}
+      <div className="flex items-center gap-2">
+        <Input
+          value={content}
+          onChange={(event) => setContent(event.target.value)}
+          placeholder={isAuthenticated ? 'Viết bình luận của bạn…' : 'Đăng nhập để bình luận…'}
+          disabled={!isAuthenticated || createMutation.isPending}
+        />
+        <Button
+          type="submit"
+          disabled={!content.trim()}
+          isLoading={createMutation.isPending}
+          aria-label="Gửi bình luận"
+        >
+          <Send className="size-4" />
+        </Button>
+      </div>
+    </form>
+  ) : (
+    <p className="text-center text-xs text-muted">Tác giả đã tắt bình luận cho video này.</p>
+  )
+
+  const bodyContent = (
+    <>
+      {commentsQuery.isError && (
+        <AlertBanner className="mb-3">
+          {getErrorMessage(commentsQuery.error, 'Không tải được bình luận.')}
+        </AlertBanner>
+      )}
+
+      {commentsQuery.isLoading ? (
+        <div className="flex justify-center py-10">
+          <Spinner label="Đang tải bình luận…" />
+        </div>
+      ) : (commentsQuery.data?.items ?? []).length === 0 ? (
+        <div className="py-12 text-center">
+          <p className="text-sm font-medium text-secondary">Chưa có bình luận nào</p>
+          <p className="mt-1 text-xs text-muted">Hãy là người đầu tiên chia sẻ cảm nghĩ.</p>
+        </div>
+      ) : (
+        <div className="space-y-5">
+          {(commentsQuery.data?.items ?? []).map((comment) => (
+            <CommentRow
+              key={comment.id}
+              comment={comment}
+              videoId={videoId}
+              onReply={(target) => setReplyTo(target)}
+              onAuthRequired={() => setAuthPrompt(true)}
+            />
+          ))}
+          <Pagination
+            page={commentsQuery.data?.page ?? 1}
+            totalPages={commentsQuery.data?.total_pages ?? 1}
+            onPageChange={setPage}
+            className="border-t-0 px-0 pt-2"
+          />
+        </div>
+      )}
+    </>
+  )
+
+  if (variant === 'panel') {
+    if (!open) return null
+    return (
+      <>
+        <div
+          className="flex h-full w-full flex-col bg-surface-1"
+          role="region"
+          aria-label="Bình luận"
+        >
+          <div className="flex items-start justify-between gap-3 border-b border-border-subtle px-5 py-4">
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold text-primary">Bình luận</h2>
+              <p className="mt-0.5 truncate text-xs text-secondary">{subtitle}</p>
+            </div>
+            <IconButton onClick={onClose} aria-label="Đóng bình luận">
+              <X className="size-4" />
+            </IconButton>
+          </div>
+          <div className="flex-1 overflow-y-auto px-5 py-4">{bodyContent}</div>
+          <div className="border-t border-border-subtle px-5 py-3.5">{footerContent}</div>
+        </div>
+
+        <AuthPromptModal
+          open={authPrompt}
+          onClose={() => setAuthPrompt(false)}
+          actionLabel="bình luận và tương tác"
+        />
+      </>
+    )
+  }
+
   return (
     <>
       <Drawer
         open={open}
         title="Bình luận"
-        subtitle={`${commentsQuery.data?.total ?? commentCount} bình luận`}
+        subtitle={subtitle}
+        backdrop="none"
         onClose={onClose}
-        footer={
-          allowComments ? (
-            <form onSubmit={handleSubmit} className="space-y-2">
-              {replyTo && (
-                <div className="flex items-center justify-between rounded-lg bg-surface-2 px-3 py-1.5 text-xs text-secondary">
-                  <span className="truncate">Đang trả lời: “{replyTo.content}”</span>
-                  <button
-                    type="button"
-                    onClick={() => setReplyTo(null)}
-                    className="ml-2 shrink-0 font-medium text-brand-hover hover:underline"
-                  >
-                    Hủy
-                  </button>
-                </div>
-              )}
-              <div className="flex items-center gap-2">
-                <Input
-                  value={content}
-                  onChange={(event) => setContent(event.target.value)}
-                  placeholder={isAuthenticated ? 'Viết bình luận của bạn…' : 'Đăng nhập để bình luận…'}
-                  disabled={!isAuthenticated || createMutation.isPending}
-                />
-                <Button
-                  type="submit"
-                  disabled={!content.trim()}
-                  isLoading={createMutation.isPending}
-                  aria-label="Gửi bình luận"
-                >
-                  <Send className="size-4" />
-                </Button>
-              </div>
-            </form>
-          ) : (
-            <p className="text-center text-xs text-muted">Tác giả đã tắt bình luận cho video này.</p>
-          )
-        }
+        footer={footerContent}
       >
-        {commentsQuery.isError && (
-          <AlertBanner className="mb-3">
-            {getErrorMessage(commentsQuery.error, 'Không tải được bình luận.')}
-          </AlertBanner>
-        )}
-
-        {commentsQuery.isLoading ? (
-          <div className="flex justify-center py-10">
-            <Spinner label="Đang tải bình luận…" />
-          </div>
-        ) : (commentsQuery.data?.items ?? []).length === 0 ? (
-          <div className="py-12 text-center">
-            <p className="text-sm font-medium text-secondary">Chưa có bình luận nào</p>
-            <p className="mt-1 text-xs text-muted">Hãy là người đầu tiên chia sẻ cảm nghĩ.</p>
-          </div>
-        ) : (
-          <div className="space-y-5">
-            {(commentsQuery.data?.items ?? []).map((comment) => (
-              <CommentRow
-                key={comment.id}
-                comment={comment}
-                videoId={videoId}
-                onReply={(target) => setReplyTo(target)}
-                onAuthRequired={() => setAuthPrompt(true)}
-              />
-            ))}
-            <Pagination
-              page={commentsQuery.data?.page ?? 1}
-              totalPages={commentsQuery.data?.total_pages ?? 1}
-              onPageChange={setPage}
-              className="border-t-0 px-0 pt-2"
-            />
-          </div>
-        )}
+        {bodyContent}
       </Drawer>
 
       <AuthPromptModal

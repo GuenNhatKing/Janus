@@ -61,7 +61,13 @@ export function MainLayout({ children }: { children: ReactNode }) {
   const searchStr = location.searchStr ?? ''
   const isHome = pathname === '/'
   const searchParams = new URLSearchParams(searchStr)
-  const feedView = searchParams.get('view') === 'grid' ? 'grid' : 'video'
+  const currentQ = searchParams.get('q') || undefined
+  const feedView =
+    searchParams.get('view') === 'video'
+      ? 'video'
+      : currentQ || searchParams.get('view') === 'grid'
+        ? 'grid'
+        : 'video'
 
   const navItems: NavLinkItem[] = (
     [
@@ -121,14 +127,14 @@ export function MainLayout({ children }: { children: ReactNode }) {
   }
 
   function changeFeedView(next: 'video' | 'grid'): void {
-    const currentQ = searchParams.get('q') || undefined
-    const currentMode = searchParams.get('mode') === 'hybrid' ? 'hybrid' : undefined
+    const qParam = searchParams.get('q') || undefined
+    const modeParam = searchParams.get('mode') === 'hybrid' ? 'hybrid' : undefined
     void navigate({
       to: '/',
       search: {
-        q: currentQ,
-        mode: currentMode,
-        view: next === 'grid' ? 'grid' : undefined,
+        q: qParam,
+        mode: modeParam,
+        view: next === 'grid' ? 'grid' : qParam ? 'video' : undefined,
       },
       replace: true,
     })

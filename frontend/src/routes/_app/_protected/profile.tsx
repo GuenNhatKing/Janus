@@ -399,7 +399,17 @@ function ProfilePage() {
                       void navigate(
                         tab === ProfileTab.VIDEOS
                           ? { to: '/videos/$videoId/edit', params: { videoId: video.id } }
-                          : { to: '/videos/$videoId', params: { videoId: video.id } },
+                          : tab === ProfileTab.BOOKMARKS
+                            ? {
+                                to: '/',
+                                search: {
+                                  source: 'bookmarks',
+                                  view: 'video',
+                                  videoId: video.id,
+                                  page,
+                                },
+                              }
+                            : { to: '/videos/$videoId', params: { videoId: video.id } },
                       )
                     }
                   />

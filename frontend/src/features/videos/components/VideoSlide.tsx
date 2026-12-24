@@ -26,6 +26,8 @@ export function VideoSlide({
   initialLiked = false,
   initialBookmarked = false,
   initialFollowing = false,
+  commentsOpen = false,
+  onToggleComments,
 }: {
   video: VideoResponse
   owner?: VideoFeedOwner
@@ -36,6 +38,8 @@ export function VideoSlide({
   initialLiked?: boolean
   initialBookmarked?: boolean
   initialFollowing?: boolean
+  commentsOpen?: boolean
+  onToggleComments?: () => void
 }) {
   const { user, isAuthenticated } = useAuth()
   const queryClient = useQueryClient()
@@ -301,9 +305,11 @@ export function VideoSlide({
           </ActionButton>
 
           <ActionButton
+            active={onToggleComments ? commentsOpen : commentOpen}
+            activeClass="text-brand bg-brand-soft border-brand/30"
             label={formatCompactNumber(video.comment_count)}
-            ariaLabel="Mở bình luận"
-            onClick={() => setCommentOpen(true)}
+            ariaLabel={commentsOpen ? 'Đóng bình luận' : 'Mở bình luận'}
+            onClick={() => (onToggleComments ? onToggleComments() : setCommentOpen(true))}
           >
             <MessageCircle className="size-5" />
           </ActionButton>
@@ -346,13 +352,15 @@ export function VideoSlide({
         </div>
       </div>
 
-      <CommentDrawer
-        open={commentOpen}
-        videoId={video.id}
-        allowComments={video.allow_comments}
-        commentCount={video.comment_count}
-        onClose={() => setCommentOpen(false)}
-      />
+      {!onToggleComments && (
+        <CommentDrawer
+          open={commentOpen}
+          videoId={video.id}
+          allowComments={video.allow_comments}
+          commentCount={video.comment_count}
+          onClose={() => setCommentOpen(false)}
+        />
+      )}
 
       <ReportDialog
         open={reportOpen}

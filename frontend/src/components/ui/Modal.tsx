@@ -130,6 +130,7 @@ export function Drawer({
   title,
   subtitle,
   onClose,
+  backdrop = 'blur',
   footer,
   children,
 }: {
@@ -137,6 +138,7 @@ export function Drawer({
   title: string
   subtitle?: string
   onClose: () => void
+  backdrop?: 'blur' | 'none'
   footer?: ReactNode
   children: ReactNode
 }) {
@@ -158,7 +160,10 @@ export function Drawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/65 backdrop-blur-xs"
+      className={cn(
+        'fixed inset-0 z-50 flex justify-end',
+        backdrop === 'blur' ? 'bg-black/65 backdrop-blur-xs' : 'bg-transparent',
+      )}
       role="dialog"
       aria-modal="true"
       aria-label={title}
