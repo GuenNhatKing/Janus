@@ -9,6 +9,7 @@ from sqlalchemy import and_, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.constants import PLAYBACK_TOKEN_EXPIRE_SECONDS, VIDEO_PROCESSING_TASK
 from app.core.enums import (
     AppealStatus,
@@ -605,6 +606,7 @@ class VideoService:
                         conditions=conditions,
                         search_pattern=search_pattern,
                         query_embedding=query_embedding,
+                        max_cosine_distance=settings.embedding_max_cosine_distance,
                     )
 
             conditions.append(keyword_match)

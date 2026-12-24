@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, case, func, or_, select
+from sqlalchemy import ColumnElement, and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -84,12 +84,17 @@ class VideoRepository(BaseRepository[Video]):
         conditions: Sequence[ColumnElement[bool]],
         search_pattern: str,
         query_embedding: list[float],
+        max_cosine_distance: float | None = None,
     ) -> Page[Video]:
         keyword_match = or_(
             Video.caption.ilike(search_pattern),
             Video.description.ilike(search_pattern),
         )
-        candidates = or_(keyword_match, VideoEmbedding.video_id.is_not(None))
+        distance = VideoEmbedding.embedding.cosine_distance(query_embedding)
+        semantic_match: ColumnElement[bool] = VideoEmbedding.video_id.is_not(None)
+        if max_cosine_distance is not None:
+            semantic_match = and_(semantic_match, distance <= max_cosine_distance)
+        candidates = or_(keyword_match, semantic_match)
         total_stmt = (
             select(func.count(Video.id))
             .select_from(Video)
@@ -98,7 +103,6 @@ class VideoRepository(BaseRepository[Video]):
         )
         total = (await self.db.execute(total_stmt)).scalar_one()
         total_pages = (total + page_size - 1) // page_size
-        distance = VideoEmbedding.embedding.cosine_distance(query_embedding)
         items_stmt = (
             select(Video)
             .outerjoin(VideoEmbedding, VideoEmbedding.video_id == Video.id)

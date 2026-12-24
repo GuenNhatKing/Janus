@@ -270,6 +270,12 @@ async def test_list_videos_search_modes_and_fallback(
     assert [v.id for v in hy_page.items] == [matching_video.id]
     service.embedding_service.encode_query.assert_awaited_once_with("piano")
     service.video_repo.get_with_hybrid_search.assert_awaited_once()
+    assert (
+        service.video_repo.get_with_hybrid_search.await_args.kwargs[
+            "max_cosine_distance"
+        ]
+        == video_embedding_services.settings.embedding_max_cosine_distance
+    )
 
     # hybrid mode falls back to keyword search when encode_query returns None
     service.embedding_service.encode_query = AsyncMock(return_value=None)
