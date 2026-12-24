@@ -21,6 +21,7 @@ export function VideoSlide({
   labels = [],
   playbackUrl: initialPlaybackUrl,
   isActive,
+  isNext = false,
   initialLiked = false,
   initialBookmarked = false,
   initialFollowing = false,
@@ -30,6 +31,7 @@ export function VideoSlide({
   labels?: LabelResponse[]
   playbackUrl?: string
   isActive: boolean
+  isNext?: boolean
   initialLiked?: boolean
   initialBookmarked?: boolean
   initialFollowing?: boolean
@@ -39,11 +41,12 @@ export function VideoSlide({
   const { likeMutation, bookmarkMutation } = useVideoReactions()
   const followMutation = useFollowMutation(user?.id)
 
+  const shouldPreload = isActive || isNext
   const needsOwnerFetch = !initialOwner
   const ownerQuery = usePublicUser(needsOwnerFetch ? video.owner_id : null)
   const owner = initialOwner ?? ownerQuery.data
 
-  const playbackQuery = useVideoPlayback(video.id, isActive && !initialPlaybackUrl)
+  const playbackQuery = useVideoPlayback(video.id, shouldPreload && !initialPlaybackUrl)
   const resolvedPlaybackUrl = initialPlaybackUrl ?? playbackQuery.data?.playback_url ?? null
 
   const [likedOverride, setLikedOverride] = useState<boolean | null>(null)
@@ -68,16 +71,6 @@ export function VideoSlide({
     sent: false,
   })
 
-  useEffect(() => {
-    watchRef.current = {
-      eventId: crypto.randomUUID(),
-      maxTimeMs: 0,
-      replays: 0,
-      lastTime: 0,
-      sent: false,
-    }
-  }, [video.id, isActive])
-
   const flushView = useCallback(async () => {
     if (!isAuthenticated || !video.video_duration_ms) return
     const state = watchRef.current
@@ -94,11 +87,20 @@ export function VideoSlide({
     }
   }, [isAuthenticated, video.id, video.video_duration_ms])
 
+  // Start a fresh watch session when becoming active, and flush it in cleanup before resetting.
   useEffect(() => {
-    if (!isActive) {
+    if (!isActive) return
+    watchRef.current = {
+      eventId: crypto.randomUUID(),
+      maxTimeMs: 0,
+      replays: 0,
+      lastTime: 0,
+      sent: false,
+    }
+    return () => {
       void flushView()
     }
-  }, [isActive, flushView])
+  }, [video.id, isActive, flushView])
 
   const handleProgress = useCallback(
     ({ currentTime, duration, ended }: { currentTime: number; duration: number; ended: boolean }) => {
@@ -180,7 +182,7 @@ export function VideoSlide({
       <div className="relative flex h-full w-full max-w-[560px] items-center justify-center gap-3 sm:gap-4">
         <div className="relative h-full w-full overflow-hidden rounded-2xl border border-border-subtle bg-stage shadow-2xl">
           <HlsVideoPlayer
-            src={isActive ? resolvedPlaybackUrl : null}
+            src={shouldPreload ? resolvedPlaybackUrl : null}
             thumbnailPath={video.thumbnail_path}
             autoPlay={isActive}
             loop

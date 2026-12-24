@@ -1,7 +1,7 @@
-import { useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { Film, Search, Sparkles, Upload, Users } from 'lucide-react'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import { cn } from '@/lib/cn'
 import { getErrorMessage } from '@/lib/api-error'
@@ -45,11 +45,24 @@ function HomeFeedPage() {
   const bookmarkedIdsQuery = useBookmarkedVideoIds(isAuthenticated)
   const followingsQuery = useMyFollowingsIds(user?.id)
 
+  const [feedItems, setFeedItems] = useState<VideoFeedItem[]>([])
+  const [feedLoadingMore, setFeedLoadingMore] = useState(false)
+  const [feedHasMore, setFeedHasMore] = useState(true)
+  const loadingMoreRef = useRef(false)
+
   const feedQuery = useQuery({
     queryKey: videoKeys.feed,
-    queryFn: () => videosApi.getFeed(15),
+    queryFn: () => videosApi.getFeed(10),
     enabled: !q && effectiveView === 'video' && isAuthenticated && !authLoading,
     staleTime: 60_000,
+  })
+
+  const guestVerticalQuery = useInfiniteQuery({
+    queryKey: ['videos', 'vertical-guest'] as const,
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) => videosApi.list({ page: pageParam, page_size: 12 }),
+    getNextPageParam: (lastPage) => (lastPage.page < lastPage.total_pages ? lastPage.page + 1 : undefined),
+    enabled: !q && effectiveView === 'video' && !isAuthenticated && !authLoading,
   })
 
   const publicVideosQuery = useQuery({
@@ -61,7 +74,7 @@ function HomeFeedPage() {
         search: q,
         search_mode: q ? mode : 'keyword',
       }),
-    enabled: Boolean(q) || effectiveView === 'grid' || (!isAuthenticated && !authLoading),
+    enabled: Boolean(q) || effectiveView === 'grid',
   })
 
   const usersSearchQuery = useQuery({
@@ -70,9 +83,59 @@ function HomeFeedPage() {
     enabled: Boolean(q) && tab === 'users',
   })
 
-  const verticalItems = isAuthenticated
-    ? (feedQuery.data?.items ?? [])
-    : (publicVideosQuery.data?.items ?? [])
+  const verticalItems: Array<VideoFeedItem | VideoResponse> = isAuthenticated
+    ? feedItems.length > 0
+      ? feedItems
+      : (feedQuery.data?.items ?? [])
+    : (guestVerticalQuery.data?.pages.flatMap((p) => p.items) ?? [])
+
+  const loadMoreAuthFeed = useCallback(async () => {
+    if (loadingMoreRef.current || !feedHasMore) return
+    loadingMoreRef.current = true
+    setFeedLoadingMore(true)
+    try {
+      const next = await videosApi.getFeed(10)
+      if (!next.items.length) {
+        setFeedHasMore(false)
+        return
+      }
+      setFeedItems((prev) => {
+        const base = prev.length > 0 ? prev : (feedQuery.data?.items ?? [])
+        const seen = new Set(base.map((item) => item.id))
+        const unique = next.items.filter((item) => !seen.has(item.id))
+        if (unique.length === 0) {
+          setFeedHasMore(false)
+          return base
+        }
+        return [...base, ...unique]
+      })
+    } finally {
+      loadingMoreRef.current = false
+      setFeedLoadingMore(false)
+    }
+  }, [feedHasMore, feedQuery.data?.items])
+
+  useEffect(() => {
+    if (effectiveView !== 'video' || verticalItems.length === 0) return
+    if (activeIndex < verticalItems.length - 3) return
+    if (isAuthenticated) {
+      if (feedHasMore && !feedLoadingMore && feedQuery.data) {
+        void loadMoreAuthFeed()
+      }
+    } else if (guestVerticalQuery.hasNextPage && !guestVerticalQuery.isFetchingNextPage) {
+      void guestVerticalQuery.fetchNextPage()
+    }
+  }, [
+    activeIndex,
+    effectiveView,
+    verticalItems.length,
+    isAuthenticated,
+    feedHasMore,
+    feedLoadingMore,
+    feedQuery.data,
+    loadMoreAuthFeed,
+    guestVerticalQuery,
+  ])
 
   useEffect(() => {
     if (effectiveView !== 'video') return
@@ -109,8 +172,8 @@ function HomeFeedPage() {
   }
 
   if (effectiveView === 'video') {
-    const isLoading = authLoading || (isAuthenticated ? feedQuery.isLoading : publicVideosQuery.isLoading)
-    const activeError = isAuthenticated ? feedQuery.error : publicVideosQuery.error
+    const isLoading = authLoading || (isAuthenticated ? feedQuery.isLoading : guestVerticalQuery.isLoading)
+    const activeError = isAuthenticated ? feedQuery.error : guestVerticalQuery.error
 
     if (isLoading) return <PageLoader label="Đang tải luồng video…" />
 
@@ -120,7 +183,7 @@ function HomeFeedPage() {
           <AlertBanner>{getErrorMessage(activeError, 'Không tải được danh sách video.')}</AlertBanner>
           <Button
             variant="ghost"
-            onClick={() => (isAuthenticated ? feedQuery.refetch() : publicVideosQuery.refetch())}
+            onClick={() => (isAuthenticated ? feedQuery.refetch() : guestVerticalQuery.refetch())}
           >
             Thử lại
           </Button>
@@ -162,6 +225,7 @@ function HomeFeedPage() {
               labels={feedItem?.labels}
               playbackUrl={feedItem?.playback_url}
               isActive={idx === activeIndex}
+              isNext={idx === activeIndex + 1}
               initialLiked={likedIdsQuery.data?.has(item.id) ?? false}
               initialBookmarked={bookmarkedIdsQuery.data?.has(item.id) ?? false}
               initialFollowing={followingsQuery.data?.has(item.owner_id) ?? false}

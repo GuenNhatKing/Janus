@@ -32,18 +32,37 @@ export function HlsVideoPlayer({
 }: HlsVideoPlayerProps) {
   const wrapperRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
+  const autoPlayRef = useRef(autoPlay)
+  const mutedRef = useRef(mutedProp ?? autoPlay)
+  const readyRef = useRef(false)
+  const onNeedRefreshRef = useRef(onNeedRefreshUrl)
+
   const [internalMuted, setInternalMuted] = useState(mutedProp ?? autoPlay)
   const [playing, setPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
   const [volume, setVolume] = useState(0.7)
-  const [error, setError] = useState<string | null>(null)
+  const [errorState, setErrorState] = useState<{ src: string; message: string } | null>(null)
   const [fullscreen, setFullscreen] = useState(false)
 
   const muted = mutedProp ?? internalMuted
   const poster = resolveThumbnailUrl(thumbnailPath) ?? undefined
+  const error = errorState && errorState.src === src ? errorState.message : null
+
+  useEffect(() => {
+    autoPlayRef.current = autoPlay
+  }, [autoPlay])
+
+  useEffect(() => {
+    mutedRef.current = muted
+  }, [muted])
+
+  useEffect(() => {
+    onNeedRefreshRef.current = onNeedRefreshUrl
+  }, [onNeedRefreshUrl])
 
   function setMuted(next: boolean): void {
+    mutedRef.current = next
     setInternalMuted(next)
     onMutedChange?.(next)
     if (videoRef.current) videoRef.current.muted = next
@@ -55,16 +74,20 @@ export function HlsVideoPlayer({
 
     let hls: Hls | null = null
     let refreshed = false
-    setError(null)
-    setCurrentTime(0)
+    let networkRetries = 0
+    readyRef.current = false
 
-    const tryPlay = () => {
-      if (!autoPlay) return
-      video.muted = muted
+    const tryPlayIfActive = () => {
+      if (!autoPlayRef.current) return
+      video.muted = mutedRef.current
       video.play().catch(() => {
         if (!video.muted) {
-          setMuted(true)
+          mutedRef.current = true
+          setInternalMuted(true)
+          video.muted = true
           video.play().catch(() => setPlaying(false))
+        } else {
+          setPlaying(false)
         }
       })
     }
@@ -73,34 +96,65 @@ export function HlsVideoPlayer({
       hls = new Hls({
         enableWorker: true,
         lowLatencyMode: false,
+        maxBufferLength: 15,
       })
       hls.loadSource(src)
       hls.attachMedia(video)
-      hls.on(Hls.Events.MANIFEST_PARSED, tryPlay)
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        readyRef.current = true
+        tryPlayIfActive()
+      })
       hls.on(Hls.Events.ERROR, (_event, data) => {
         if (!data.fatal) return
-        if (data.response?.code === 401 && onNeedRefreshUrl && !refreshed) {
+
+        const httpCode = data.response?.code ?? 0
+        if (httpCode === 401 && onNeedRefreshRef.current && !refreshed) {
           refreshed = true
-          onNeedRefreshUrl()
+          onNeedRefreshRef.current()
           return
         }
+
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-          hls?.startLoad()
-        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-          hls?.recoverMediaError()
-        } else {
-          setError('Không thể phát video HLS.')
+          if (httpCode === 403 || httpCode === 404) {
+            setErrorState({ src, message: `Không tải được dữ liệu video (HTTP ${httpCode}).` })
+            hls?.destroy()
+            return
+          }
+          if (networkRetries < 2) {
+            networkRetries += 1
+            hls?.startLoad()
+            return
+          }
+          const detail = httpCode > 0 ? `HTTP ${httpCode}` : 'lỗi mạng hoặc CORS từ bộ nhớ'
+          setErrorState({ src, message: `Không thể phát video HLS (${detail}).` })
+          return
         }
+
+        if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+          hls?.recoverMediaError()
+          return
+        }
+
+        setErrorState({ src, message: 'Không thể phát video HLS.' })
       })
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
       video.src = src
-      video.addEventListener('loadedmetadata', tryPlay, { once: true })
+      const onLoaded = () => {
+        readyRef.current = true
+        tryPlayIfActive()
+      }
+      const onNativeError = () => {
+        setErrorState({ src, message: 'Không thể phát video HLS.' })
+      }
+      video.addEventListener('loadedmetadata', onLoaded, { once: true })
+      video.addEventListener('error', onNativeError, { once: true })
     } else {
-      setError('Trình duyệt không hỗ trợ phát HLS.')
+      setErrorState({ src, message: 'Trình duyệt không hỗ trợ phát HLS.' })
     }
 
     // Destroy Hls instance on slide switch/unmount to release MSE buffers.
     return () => {
+      readyRef.current = false
       if (hls) {
         hls.destroy()
       } else {
@@ -108,7 +162,6 @@ export function HlsVideoPlayer({
         video.load()
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src])
 
   useEffect(() => {
@@ -122,9 +175,15 @@ export function HlsVideoPlayer({
     const video = videoRef.current
     if (!video || !src) return
     if (autoPlay) {
-      video.play().catch(() => {})
+      if (readyRef.current) {
+        video.muted = mutedRef.current
+        video.play().catch(() => {})
+      }
     } else {
       video.pause()
+      if (video.currentTime > 0) {
+        video.currentTime = 0
+      }
     }
   }, [autoPlay, src])
 
@@ -175,6 +234,7 @@ export function HlsVideoPlayer({
         loop={loop}
         playsInline
         muted={muted}
+        preload={autoPlay ? 'auto' : 'metadata'}
         onClick={togglePlay}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
