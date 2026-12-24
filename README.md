@@ -15,16 +15,35 @@
 
 ```text
 Janus/
-├── backend/       # FastAPI REST API, AI pipelines, ARQ workers, Alembic & Pytest
-├── frontend/      # Ứng dụng Web Next.js
-└── compose.yaml   # Cấu hình Docker Compose cho toàn hệ thống
+├── backend/              # FastAPI REST API, AI pipelines, ARQ workers, Alembic & Pytest
+├── frontend/             # Ứng dụng Web Next.js
+├── compose.yaml          # Khởi chạy toàn bộ hệ thống (include web + workers)
+├── compose.web.yaml      # Nhóm Web (redis, backend, frontend)
+└── compose.workers.yaml  # Nhóm Workers (dispatcher, email, video, nsfw, violence, embedding)
 ```
 
 ## Khởi chạy nhanh
 
+Chạy toàn bộ hệ thống:
+
 ```bash
 docker compose up --build -d
 ```
+
+Chạy tách riêng 2 nhóm:
+
+```bash
+# Nhóm Web (redis, backend, frontend)
+docker compose -f compose.web.yaml up --build -d
+
+# Nhóm Workers (cùng máy, tự kết nối redis://redis:6379)
+docker compose -f compose.workers.yaml up --build -d
+
+# Nhóm Workers trỏ tới Redis ở máy/server khác
+REDIS_URL=redis://<redis-host>:6379 docker compose -f compose.workers.yaml up --build -d
+```
+
+> Khi chạy workers ở máy khác, mở bind Redis ở máy chạy web bằng `REDIS_BIND_ADDRESS=0.0.0.0 docker compose -f compose.web.yaml up -d` (nhớ giới hạn firewall/network nội bộ).
 
 - **Frontend:** http://localhost:3000
 - **Backend Swagger UI:** http://localhost:8000/docs
