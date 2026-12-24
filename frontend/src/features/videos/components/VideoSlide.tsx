@@ -183,7 +183,7 @@ export function VideoSlide({
         <div className="relative h-full w-full overflow-hidden rounded-2xl border border-border-subtle bg-stage shadow-2xl">
           <HlsVideoPlayer
             src={shouldPreload ? resolvedPlaybackUrl : null}
-            thumbnailPath={video.thumbnail_path}
+            thumbnailUrl={video.thumbnail_url}
             autoPlay={isActive}
             loop
             onPlaybackProgress={handleProgress}

@@ -3,13 +3,12 @@ import { useState } from 'react'
 import { cn } from '@/lib/cn'
 import { VIDEO_STATUS_META, VideoStatus, VideoVisibility } from '@/lib/enum-labels'
 import { formatCompactNumber, formatDurationMs } from '@/lib/format'
-import { resolveThumbnailUrl } from '@/lib/storage-url'
 import { StatusBadge } from '@/components/ui'
 
 export interface ThumbnailVideoData {
   id: string
   caption: string | null
-  thumbnail_path: string | null
+  thumbnail_url: string | null
   video_duration_ms: number | null
   view_count: number
   status: VideoStatus
@@ -30,7 +29,7 @@ export function VideoThumbnailCard({
   className?: string
 }) {
   const [imgFailed, setImgFailed] = useState(false)
-  const thumbnailUrl = resolveThumbnailUrl(video.thumbnail_path)
+  const thumbnailUrl = video.thumbnail_url
   const showImage = Boolean(thumbnailUrl) && !imgFailed
 
   return (

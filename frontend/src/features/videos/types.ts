@@ -4,7 +4,7 @@ import type { LabelResponse } from '@/features/labels/types'
 export interface VideoResponse {
   id: string
   owner_id: string
-  thumbnail_path: string | null
+  thumbnail_url: string | null
   hls_master_path: string | null
   mime_type: string
   size_bytes: number | null

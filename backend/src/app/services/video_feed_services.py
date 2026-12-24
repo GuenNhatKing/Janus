@@ -22,7 +22,6 @@ from app.schemas.video_tracking import (
 from app.services.avatar_services import get_avatar_download_urls
 from app.services.redis_services import RedisService
 from app.services.storage_services import StorageService
-from app.services.thumbnail_services import get_thumbnail_download_urls
 
 MAX_CANDIDATES_PER_SOURCE = {
     "interest": 50,
@@ -259,19 +258,6 @@ class VideoFeedService:
                 strict=True,
             )
         )
-        thumbnail_paths = [
-            video.thumbnail_path for video, _, _ in rows_by_video.values()
-        ]
-        signed_thumbnail_urls = dict(
-            zip(
-                thumbnail_paths,
-                await get_thumbnail_download_urls(
-                    storage_service=self.storage_service,
-                    thumbnail_paths=thumbnail_paths,
-                ),
-                strict=True,
-            )
-        )
 
         items: list[VideoFeedItemResponse] = []
         for video_id in video_ids:
@@ -288,14 +274,9 @@ class VideoFeedService:
                 f"/api/v1/videos/{video.id}/hls/master.m3u8?"
                 f"{urlencode({'token': token})}"
             )
-            video_response = VideoResponse.model_validate(video).model_copy(
-                update={
-                    "thumbnail_url": signed_thumbnail_urls.get(video.thumbnail_path)
-                }
-            )
             items.append(
                 VideoFeedItemResponse(
-                    **video_response.model_dump(),
+                    **VideoResponse.model_validate(video).model_dump(),
                     owner=VideoFeedOwnerResponse(
                         id=owner.id,
                         username=owner.username,

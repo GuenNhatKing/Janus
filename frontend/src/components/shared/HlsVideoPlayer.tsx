@@ -3,11 +3,10 @@ import { AlertCircle, Maximize2, Minimize2, Pause, Play, Volume2, VolumeX } from
 import { useEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/cn'
 import { formatDurationSeconds } from '@/lib/format'
-import { resolveThumbnailUrl } from '@/lib/storage-url'
 
 export interface HlsVideoPlayerProps {
   src: string | null | undefined
-  thumbnailPath?: string | null
+  thumbnailUrl?: string | null
   autoPlay?: boolean
   loop?: boolean
   muted?: boolean
@@ -20,7 +19,7 @@ export interface HlsVideoPlayerProps {
 
 export function HlsVideoPlayer({
   src,
-  thumbnailPath,
+  thumbnailUrl,
   autoPlay = false,
   loop = false,
   muted: mutedProp,
@@ -46,7 +45,7 @@ export function HlsVideoPlayer({
   const [fullscreen, setFullscreen] = useState(false)
 
   const muted = mutedProp ?? internalMuted
-  const poster = resolveThumbnailUrl(thumbnailPath) ?? undefined
+  const poster = thumbnailUrl ?? undefined
   const error = errorState && errorState.src === src ? errorState.message : null
 
   useEffect(() => {

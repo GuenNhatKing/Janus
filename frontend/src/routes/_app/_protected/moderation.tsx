@@ -104,7 +104,7 @@ function ModVideoPreviewModal({
           ) : (
             <HlsVideoPlayer
               src={playbackQuery.data?.playback_url}
-              thumbnailPath={video?.thumbnail_path}
+              thumbnailUrl={video?.thumbnail_url}
               onNeedRefreshUrl={() => void playbackQuery.refetch()}
             />
           )}

@@ -248,7 +248,7 @@ function EditVideoPage() {
             <CardHeader title="Xem trước video" />
             <div className="aspect-video bg-stage">
               {playbackQuery.data?.playback_url ? (
-                <HlsVideoPlayer src={playbackQuery.data.playback_url} thumbnailPath={video.thumbnail_path} />
+                <HlsVideoPlayer src={playbackQuery.data.playback_url} thumbnailUrl={video.thumbnail_url} />
               ) : (
                 <div className="flex size-full items-center justify-center p-4 text-center text-xs text-muted">
                   Luồng phát HLS chưa sẵn sàng.

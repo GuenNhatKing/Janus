@@ -7,7 +7,6 @@ from app.core.dependencies import (
     get_current_moderator,
     get_current_moderator_or_admin,
     get_moderation_service,
-    get_storage_service,
 )
 from app.core.enums import (
     AppealStatus,
@@ -39,9 +38,7 @@ from app.schemas.moderation import (
     UserModerationWarningCreateRequest,
 )
 from app.schemas.video import VideoMessageResponse
-from app.api.v1.video_responses import get_video_response, get_video_responses
 from app.services.moderation_services import ModerationService
-from app.services.storage_services import StorageService
 
 async def _sign_moderation_user_avatars(
     users: list[ModerationUserResponse | ModerationTargetUserResponse],
@@ -72,7 +69,6 @@ async def get_moderation_videos(
         Depends(get_moderation_service),
     ],
     current_user: Annotated[User, Depends(get_current_moderator_or_admin)],
-    storage_service: Annotated[StorageService, Depends(get_storage_service)],
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
     search: Annotated[str | None, Query(max_length=300)] = None,
@@ -89,11 +85,10 @@ async def get_moderation_videos(
         visibility=visibility,
     )
     response = ModerationVideoListResponse(
-        items=await get_video_responses(
-            result.items,
-            ModerationVideoResponse,
-            storage_service,
-        ),
+        items=[
+            ModerationVideoResponse.model_validate(video)
+            for video in result.items
+        ],
         total=result.total,
         page=result.page,
         page_size=result.page_size,
@@ -124,10 +119,9 @@ async def get_moderation_video(
         Depends(get_moderation_service),
     ],
     current_user: Annotated[User, Depends(get_current_moderator_or_admin)],
-    storage_service: Annotated[StorageService, Depends(get_storage_service)],
 ) -> ModerationVideoResponse:
     video = await moderation_service.get_video(video_id)
-    response = await get_video_response(video, ModerationVideoResponse, storage_service)
+    response = ModerationVideoResponse.model_validate(video)
     await _sign_moderation_user_avatars(
         [
             user
@@ -152,13 +146,12 @@ async def claim_moderation_video(
         ModerationService,
         Depends(get_moderation_service),
     ],
-    storage_service: Annotated[StorageService, Depends(get_storage_service)],
 ) -> ModerationVideoResponse:
     video = await moderation_service.claim_video(
         video_id=video_id,
         moderator=current_moderator,
     )
-    response = await get_video_response(video, ModerationVideoResponse, storage_service)
+    response = ModerationVideoResponse.model_validate(video)
     await _sign_moderation_user_avatars(
         [
             user
@@ -183,13 +176,12 @@ async def release_moderation_video(
         ModerationService,
         Depends(get_moderation_service),
     ],
-    storage_service: Annotated[StorageService, Depends(get_storage_service)],
 ) -> ModerationVideoResponse:
     video = await moderation_service.release_video(
         video_id=video_id,
         moderator=current_moderator,
     )
-    response = await get_video_response(video, ModerationVideoResponse, storage_service)
+    response = ModerationVideoResponse.model_validate(video)
     await _sign_moderation_user_avatars(
         [
             user
