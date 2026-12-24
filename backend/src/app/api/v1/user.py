@@ -6,6 +6,7 @@ from fastapi import APIRouter, Body, Depends, Query, status
 from app.core.dependencies import (
     get_current_active_user,
     get_optional_current_active_user,
+    get_storage_service,
     get_user_service,
 )
 from app.core.enums import VideoStatus, VideoVisibility
@@ -29,6 +30,8 @@ from app.schemas.video import (
     VideoReportResponse,
     VideoResponse,
 )
+from app.api.v1.video_responses import get_video_responses
+from app.services.storage_services import StorageService
 from app.services.user_services import UserService
 
 router = APIRouter(
@@ -168,6 +171,7 @@ async def complete_avatar_upload(
 async def get_my_liked_videos(
     current_user: Annotated[User, Depends(get_current_active_user)],
     user_service: Annotated[UserService, Depends(get_user_service)],
+    storage_service: Annotated[StorageService, Depends(get_storage_service)],
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> VideoListResponse:
@@ -177,7 +181,7 @@ async def get_my_liked_videos(
         page_size=page_size,
     )
     return VideoListResponse(
-        items=[VideoResponse.model_validate(video) for video in result.items],
+        items=await get_video_responses(result.items, VideoResponse, storage_service),
         total=result.total,
         page=result.page,
         page_size=result.page_size,
@@ -194,6 +198,7 @@ async def get_my_liked_videos(
 async def get_my_bookmarks(
     current_user: Annotated[User, Depends(get_current_active_user)],
     user_service: Annotated[UserService, Depends(get_user_service)],
+    storage_service: Annotated[StorageService, Depends(get_storage_service)],
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> VideoListResponse:
@@ -203,7 +208,7 @@ async def get_my_bookmarks(
         page_size=page_size,
     )
     return VideoListResponse(
-        items=[VideoResponse.model_validate(video) for video in result.items],
+        items=await get_video_responses(result.items, VideoResponse, storage_service),
         total=result.total,
         page=result.page,
         page_size=result.page_size,
@@ -356,6 +361,7 @@ async def get_user_videos(
     user_id: UUID,
     user_service: Annotated[UserService, Depends(get_user_service)],
     current_user: Annotated[User | None, Depends(get_optional_current_active_user)],
+    storage_service: Annotated[StorageService, Depends(get_storage_service)],
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
     search: Annotated[str | None, Query(max_length=300)] = None,
@@ -374,7 +380,7 @@ async def get_user_videos(
         visibility=visibility_filter,
     )
     return VideoListResponse(
-        items=[VideoResponse.model_validate(video) for video in result.items],
+        items=await get_video_responses(result.items, VideoResponse, storage_service),
         total=result.total,
         page=result.page,
         page_size=result.page_size,

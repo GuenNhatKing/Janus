@@ -110,7 +110,7 @@ class VideoResponse(BaseModel):
 
     id: UUID
     owner_id: UUID
-    thumbnail_path: str | None
+    thumbnail_url: str | None = None
     hls_master_path: str | None
     mime_type: str
     size_bytes: int | None
