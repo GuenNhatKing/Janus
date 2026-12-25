@@ -78,9 +78,19 @@ function formatScore(value: number | string | null | undefined): string {
 
 function ModVideoPreviewModal({
   video,
+  canWrite,
+  claimedByMe,
+  isReviewPending,
+  onApprove,
+  onReject,
   onClose,
 }: {
   video: ModerationVideoResponse | null
+  canWrite: boolean
+  claimedByMe: boolean
+  isReviewPending: boolean
+  onApprove: (video: ModerationVideoResponse) => void
+  onReject: (video: ModerationVideoResponse) => void
   onClose: () => void
 }) {
   const [seekRequest, setSeekRequest] = useState<{ time: number; seq: number } | null>(null)
@@ -267,6 +277,43 @@ function ModVideoPreviewModal({
             </ul>
           </div>
         )}
+
+        {video && canWrite && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-4">
+            {claimedByMe ? (
+              <>
+                <span className="text-xs text-muted">
+                  Sau khi xem video và kết quả AI, chọn quyết định kiểm duyệt:
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    leftIcon={<X className="size-3.5" />}
+                    disabled={isReviewPending}
+                    onClick={() => onReject(video)}
+                  >
+                    Từ chối
+                  </Button>
+                  <Button
+                    size="sm"
+                    leftIcon={<Check className="size-3.5" />}
+                    isLoading={isReviewPending}
+                    onClick={() => onApprove(video)}
+                  >
+                    Duyệt
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <span className="text-xs text-muted">
+                {video.claimed_by
+                  ? `Video đang được @${video.claimed_by.username} nhận duyệt.`
+                  : 'Nhận duyệt video trong hàng đợi để mở thao tác Duyệt / Từ chối.'}
+              </span>
+            )}
+          </div>
+        )}
       </div>
     </Modal>
   )
@@ -364,6 +411,7 @@ function ModerationPage() {
       moderationApi.createReview(videoId, { status, reject_reason }),
     onSuccess: () => {
       toast.success('Đã lưu quyết định kiểm duyệt.')
+      setPreviewVideo(null)
       setRejectTarget(null)
       rejectForm.reset()
       void queryClient.invalidateQueries({ queryKey: ['moderation', 'videos'] })
@@ -500,37 +548,14 @@ function ModerationPage() {
               </Button>
             )}
             {canWrite && claimedByMe && (
-              <>
-                <Button
-                  size="sm"
-                  leftIcon={<Check className="size-3.5" />}
-                  isLoading={reviewMutation.isPending}
-                  onClick={() =>
-                    reviewMutation.mutate({ videoId: row.id, status: ModerationStatus.APPROVE })
-                  }
-                >
-                  Duyệt
-                </Button>
-                <Button
-                  size="sm"
-                  variant="danger"
-                  leftIcon={<X className="size-3.5" />}
-                  onClick={() => {
-                    rejectForm.reset()
-                    setRejectTarget(row)
-                  }}
-                >
-                  Từ chối
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  leftIcon={<RotateCcw className="size-3.5" />}
-                  onClick={() => releaseMutation.mutate(row.id)}
-                >
-                  Nhả
-                </Button>
-              </>
+              <Button
+                size="sm"
+                variant="ghost"
+                leftIcon={<RotateCcw className="size-3.5" />}
+                onClick={() => releaseMutation.mutate(row.id)}
+              >
+                Nhả
+              </Button>
             )}
           </div>
         )
@@ -843,7 +868,21 @@ function ModerationPage() {
         </Card>
       )}
 
-      <ModVideoPreviewModal video={previewVideo} onClose={() => setPreviewVideo(null)} />
+      <ModVideoPreviewModal
+        video={previewVideo}
+        canWrite={canWrite}
+        claimedByMe={Boolean(previewVideo && previewVideo.claimed_by?.id === user.id)}
+        isReviewPending={reviewMutation.isPending}
+        onApprove={(video) =>
+          reviewMutation.mutate({ videoId: video.id, status: ModerationStatus.APPROVE })
+        }
+        onReject={(video) => {
+          setPreviewVideo(null)
+          rejectForm.reset()
+          setRejectTarget(video)
+        }}
+        onClose={() => setPreviewVideo(null)}
+      />
 
       <Modal open={Boolean(rejectTarget)} title="Từ chối video" onClose={() => setRejectTarget(null)}>
         <form onSubmit={handleRejectSubmit} className="space-y-4">
