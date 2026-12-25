@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from uuid import UUID
 
 from sqlalchemy import case, func, select
@@ -58,9 +58,19 @@ class AuditLogRepository(BaseRepository[AuditLog]):
         if target_id is not None:
             conditions.append(AuditLog.target_id == target_id)
         if from_date is not None:
-            conditions.append(AuditLog.created_at >= from_date)
+            normalized_from = (
+                from_date.replace(tzinfo=timezone.utc)
+                if from_date.tzinfo is None
+                else from_date.astimezone(timezone.utc)
+            )
+            conditions.append(AuditLog.created_at >= normalized_from)
         if to_date is not None:
-            conditions.append(AuditLog.created_at <= to_date)
+            normalized_to = (
+                to_date.replace(tzinfo=timezone.utc)
+                if to_date.tzinfo is None
+                else to_date.astimezone(timezone.utc)
+            )
+            conditions.append(AuditLog.created_at <= normalized_to)
 
         total = await self.count(conditions)
         total_pages = (total + page_size - 1) // page_size

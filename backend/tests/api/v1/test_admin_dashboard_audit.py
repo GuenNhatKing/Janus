@@ -267,6 +267,27 @@ async def test_admin_audit_logs_filters_and_pagination(
     assert res_old.status_code == 200
     assert [i["id"] for i in res_old.json()["items"]] == [str(first_log_id)]
 
+    # Naive ISO (không kèm offset) được hiểu là UTC
+    naive_from = (now - timedelta(days=1)).replace(tzinfo=None).isoformat()
+    res_naive = await client.get(
+        f"{ADMIN_PREFIX}/audit-logs",
+        params={"from_date": naive_from},
+        headers=admin_headers,
+    )
+    assert res_naive.status_code == 200
+    assert res_naive.json()["total"] == 2
+
+    # ISO có offset +07:00 được quy đổi đúng về UTC
+    vn_tz = timezone(timedelta(hours=7))
+    vn_to = (now - timedelta(days=2)).astimezone(vn_tz).isoformat()
+    res_vn_tz = await client.get(
+        f"{ADMIN_PREFIX}/audit-logs",
+        params={"to_date": vn_to},
+        headers=admin_headers,
+    )
+    assert res_vn_tz.status_code == 200
+    assert [i["id"] for i in res_vn_tz.json()["items"]] == [str(first_log_id)]
+
     # Phân trang & validation query params
     res_page = await client.get(
         f"{ADMIN_PREFIX}/audit-logs",

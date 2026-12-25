@@ -1,4 +1,5 @@
 import { isAxiosError } from 'axios'
+import { formatDateTime } from './format'
 
 export interface NormalizedApiError {
   status: number
@@ -22,6 +23,16 @@ function parseRetryAfter(value: unknown): number | null {
   return null
 }
 
+const UTC_DATETIME_PATTERN = /(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2}) UTC/g
+
+function localizeUtcTimestamps(message: string): string {
+  return message.replace(UTC_DATETIME_PATTERN, (match, day, month, year, hour, minute) => {
+    const iso = `${year}-${month}-${day}T${hour}:${minute}:00Z`
+    const formatted = formatDateTime(iso)
+    return formatted === '—' ? match : formatted
+  })
+}
+
 export function normalizeApiError(error: unknown, fallback = 'Đã xảy ra lỗi. Vui lòng thử lại.'): NormalizedApiError {
   if (isAxiosError(error)) {
     const status = error.response?.status ?? 0
@@ -32,7 +43,7 @@ export function normalizeApiError(error: unknown, fallback = 'Đã xảy ra lỗ
     if (typeof data?.detail === 'string' && data.detail.trim()) {
       return {
         status,
-        message: data.detail,
+        message: localizeUtcTimestamps(data.detail),
         fieldErrors,
         retryAfterSeconds,
       }

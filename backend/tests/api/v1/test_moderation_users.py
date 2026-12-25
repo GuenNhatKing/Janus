@@ -306,7 +306,10 @@ async def test_suspend_user_stacking_and_posting_block(
     exp_1 = datetime.fromisoformat(body_1["expires_at"])
 
     # Khi đang bị đình chỉ: không được đăng video và không được bình luận -> 403
-    assert (await create_video(client, target_headers)).status_code == 403
+    expected_exp_text = exp_1.astimezone(timezone.utc).strftime("%d/%m/%Y %H:%M UTC")
+    blocked_video_res = await create_video(client, target_headers)
+    assert blocked_video_res.status_code == 403
+    assert expected_exp_text in blocked_video_res.json()["detail"]
     assert (
         await client.post(
             f"{VIDEO_PREFIX}/{pub_video_id}/comments",

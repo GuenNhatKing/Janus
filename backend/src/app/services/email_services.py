@@ -4,6 +4,7 @@ from email.message import EmailMessage
 import aiosmtplib
 
 from app.core.config import settings
+from app.core.constants import VIETNAM_DATETIME_FORMAT, VIETNAM_TIMEZONE
 from app.core.enums import UserModerationActionType
 
 
@@ -54,14 +55,14 @@ Janus
             expiration = expires_at
             if expiration.tzinfo is None:
                 expiration = expiration.replace(tzinfo=timezone.utc)
-            expiration_text = expiration.astimezone(timezone.utc).strftime(
-                "%d/%m/%Y %H:%M UTC"
+            expiration_text = expiration.astimezone(VIETNAM_TIMEZONE).strftime(
+                VIETNAM_DATETIME_FORMAT
             )
             subject = "Thông báo đình chỉ quyền đăng bài - Janus"
             action_description = (
                 "Tài khoản của bạn tạm thời không thể đăng video hoặc bình luận."
             )
-            expiration_message = f"Thời gian đình chỉ kết thúc: {expiration_text}\\n"
+            expiration_message = f"Thời gian đình chỉ kết thúc: {expiration_text}\n"
         else:
             raise ValueError("Unsupported user moderation email action")
 
