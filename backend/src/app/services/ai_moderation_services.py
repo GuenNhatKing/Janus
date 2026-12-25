@@ -27,6 +27,7 @@ from app.core.enums import (
     AIModerationStatus,
     JobName,
     JobStatus,
+    NotificationType,
     OutboxEventStatus,
     VideoStatus,
 )
@@ -41,6 +42,7 @@ from app.repositories.ai_moderation import AIModerationRepository
 from app.repositories.outbox_event import OutboxEventRepository
 from app.repositories.video import VideoRepository
 from app.repositories.video_job import VideoJobRepository
+from app.services.notification_services import NotificationService
 
 if TYPE_CHECKING:
     from app.ai.nsfw.main import NSFWVideoModerator
@@ -86,6 +88,7 @@ class AIModerationService:
         self.outbox_repo = OutboxEventRepository(db)
         self.video_repo = VideoRepository(db)
         self.video_job_repo = VideoJobRepository(db)
+        self.notification_service = NotificationService(db)
 
     async def schedule_ai_moderations(
         self,
@@ -175,6 +178,13 @@ class AIModerationService:
             for moderation in expected_moderations
         ):
             video.status = VideoStatus.FAILED
+            await self.notification_service.create_video_status_notification(
+                recipient_id=video.owner_id,
+                video_id=video.id,
+                notification_type=NotificationType.VIDEO_FAILED,
+                video_caption=video.caption,
+                via_outbox=True,
+            )
             return
 
         if any(
@@ -191,12 +201,33 @@ class AIModerationService:
         }
         if AIModerationStatus.BLOCK in statuses:
             video.status = VideoStatus.REJECTED
+            await self.notification_service.create_video_status_notification(
+                recipient_id=video.owner_id,
+                video_id=video.id,
+                notification_type=NotificationType.VIDEO_REJECTED,
+                video_caption=video.caption,
+                via_outbox=True,
+            )
         elif AIModerationStatus.REVIEW in statuses:
             video.status = VideoStatus.PENDING_REVIEW
+            await self.notification_service.create_video_status_notification(
+                recipient_id=video.owner_id,
+                video_id=video.id,
+                notification_type=NotificationType.VIDEO_PENDING_REVIEW,
+                video_caption=video.caption,
+                via_outbox=True,
+            )
         else:
             video.status = VideoStatus.PUBLISHED
             if video.published_at is None:
                 video.published_at = datetime.now(timezone.utc)
+            await self.notification_service.create_video_status_notification(
+                recipient_id=video.owner_id,
+                video_id=video.id,
+                notification_type=NotificationType.VIDEO_PUBLISHED,
+                video_caption=video.caption,
+                via_outbox=True,
+            )
             await self.outbox_repo.create_many(
                 [
                     {
@@ -385,6 +416,14 @@ class AIModerationService:
             if moderation is None:
                 if video is not None and video.status == VideoStatus.AI_MODERATING:
                     video.status = VideoStatus.FAILED
+                    if video.deleted_at is None:
+                        await self.notification_service.create_video_status_notification(
+                            recipient_id=video.owner_id,
+                            video_id=video.id,
+                            notification_type=NotificationType.VIDEO_FAILED,
+                            video_caption=video.caption,
+                            via_outbox=True,
+                        )
             elif moderation.status not in SUCCESSFUL_MODERATION_STATUSES:
                 moderation.status = AIModerationStatus.FAILED
 

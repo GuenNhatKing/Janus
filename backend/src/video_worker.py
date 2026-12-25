@@ -10,7 +10,13 @@ from arq.worker import Retry
 from app.core.config import settings
 from app.core.constants import MAX_VIDEO_JOB_TRIES, VIDEO_QUEUE_NAME
 from app.core.db_session import AsyncSessionLocal
-from app.core.enums import JobName, JobStatus, OutboxEventStatus, VideoStatus
+from app.core.enums import (
+    JobName,
+    JobStatus,
+    NotificationType,
+    OutboxEventStatus,
+    VideoStatus,
+)
 from app.core.exceptions import VideoDurationExceededError, VideoProcessingError
 from app.core.messages import VideoMessage
 from app.repositories.ai_moderation import AIModerationRepository
@@ -18,6 +24,7 @@ from app.repositories.outbox_event import OutboxEventRepository
 from app.repositories.video import VideoRepository
 from app.repositories.video_job import VideoJobRepository
 from app.services.ai_moderation_services import AIModerationService
+from app.services.notification_services import NotificationService
 from app.services.storage_services import StorageService
 from app.services.video_processing_services import VideoProcessingService
 
@@ -35,7 +42,20 @@ async def _finish_failed(
         job = await VideoJobRepository(db).get_by_id_for_update(job_id)
         event = await OutboxEventRepository(db).get_by_id_for_update(event_id)
         if video is not None:
+            previous_status = video.status
             video.status = VideoStatus.FAILED
+            if (
+                video.deleted_at is None
+                and previous_status != VideoStatus.FAILED
+            ):
+                await NotificationService(db).create_video_status_notification(
+                    recipient_id=video.owner_id,
+                    video_id=video.id,
+                    notification_type=NotificationType.VIDEO_FAILED,
+                    video_caption=video.caption,
+                    reason=error[:300] if error else None,
+                    via_outbox=True,
+                )
         if job is not None:
             job.status = JobStatus.FAILED
             job.error_message = error[:4000]

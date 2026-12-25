@@ -7,7 +7,11 @@ from arq import cron
 from arq.connections import ArqRedis, RedisSettings
 from redis.exceptions import RedisError
 
-from app.ai.nsfw.constants import NSFW_MODERATION_TASK, NSFW_QUEUE_NAME
+from app.ai.nsfw.constants import (
+    NSFW_IMAGE_MODERATION_TASK,
+    NSFW_MODERATION_TASK,
+    NSFW_QUEUE_NAME,
+)
 from app.ai.violence.constants import (
     VIOLENCE_MODERATION_TASK,
     VIOLENCE_QUEUE_NAME,
@@ -21,23 +25,23 @@ from app.core.constants import (
     VIDEO_QUEUE_NAME,
 )
 from app.core.db_session import AsyncSessionLocal
-from app.core.enums import OutboxEventStatus
+from app.core.enums import ImageModerationTargetType, OutboxEventStatus
 from app.repositories.outbox_event import OutboxEventRepository
 
 logger = logging.getLogger(__name__)
 
-HEAVY_QUEUE_ROUTES: tuple[tuple[str, str], ...] = (
-    (VIDEO_QUEUE_NAME, VIDEO_PROCESSING_TASK),
-    (NSFW_QUEUE_NAME, NSFW_MODERATION_TASK),
-    (VIOLENCE_QUEUE_NAME, VIOLENCE_MODERATION_TASK),
-    (EMBEDDING_QUEUE_NAME, VIDEO_EMBEDDING_SYNC_TASK),
+HEAVY_QUEUE_ROUTES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (VIDEO_QUEUE_NAME, (VIDEO_PROCESSING_TASK,)),
+    (NSFW_QUEUE_NAME, (NSFW_MODERATION_TASK, NSFW_IMAGE_MODERATION_TASK)),
+    (VIOLENCE_QUEUE_NAME, (VIOLENCE_MODERATION_TASK,)),
+    (EMBEDDING_QUEUE_NAME, (VIDEO_EMBEDDING_SYNC_TASK,)),
 )
 
 
 async def _dispatch_queue_events(
     redis: ArqRedis,
     queue_name: str,
-    task_name: str,
+    task_names: tuple[str, ...],
     max_depth: int,
 ) -> None:
     if not await redis.exists(f"{queue_name}:health-check"):
@@ -51,7 +55,7 @@ async def _dispatch_queue_events(
         outbox_repo = OutboxEventRepository(db)
         events = await outbox_repo.get_pending_for_update(
             limit=available,
-            task_names=(task_name,),
+            task_names=task_names,
         )
         if not events:
             return
@@ -63,11 +67,24 @@ async def _dispatch_queue_events(
                 continue
 
             try:
-                video_id = UUID(payload["video_id"])
                 job_args: tuple[str, ...]
-                if task_name == VIDEO_EMBEDDING_SYNC_TASK:
+                if event.task_name == VIDEO_EMBEDDING_SYNC_TASK:
+                    video_id = UUID(payload["video_id"])
                     job_args = (str(video_id), str(event.id))
+                elif event.task_name == NSFW_IMAGE_MODERATION_TASK:
+                    target_type = ImageModerationTargetType(payload["target_type"])
+                    target_id = UUID(payload["target_id"])
+                    staging_path = str(payload["staging_path"])
+                    extension = str(payload["extension"])
+                    job_args = (
+                        target_type.value,
+                        str(target_id),
+                        staging_path,
+                        extension,
+                        str(event.id),
+                    )
                 else:
+                    video_id = UUID(payload["video_id"])
                     video_job_id = UUID(payload["video_job_id"])
                     job_args = (str(video_id), str(video_job_id), str(event.id))
             except (KeyError, TypeError, ValueError):
@@ -101,8 +118,8 @@ async def _dispatch_queue_events(
 async def dispatch_outbox_events(ctx: dict[str, Any]) -> None:
     redis: ArqRedis = ctx["redis"]
     max_depth = settings.worker_heavy_queue_max_depth
-    for queue_name, task_name in HEAVY_QUEUE_ROUTES:
-        await _dispatch_queue_events(redis, queue_name, task_name, max_depth)
+    for queue_name, task_names in HEAVY_QUEUE_ROUTES:
+        await _dispatch_queue_events(redis, queue_name, task_names, max_depth)
 
 
 _redis_settings = RedisSettings.from_dsn(settings.redis_url)

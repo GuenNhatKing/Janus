@@ -18,6 +18,8 @@ from app.core.enums import (
     AuditTargetType,
     JobName,
     JobStatus,
+    NotificationCategory,
+    NotificationType,
     OutboxEventStatus,
     ReportStatus,
     UserRole,
@@ -57,6 +59,7 @@ from app.schemas.admin import AdminUserUpdateRequest
 from app.services.avatar_services import (
     get_avatar_download_urls as get_signed_avatar_download_urls,
 )
+from app.services.notification_services import NotificationService
 from app.services.redis_services import RedisService
 from app.services.storage_services import StorageService
 from app.services.video_tracking_services import VideoFeedIndexService
@@ -86,6 +89,11 @@ class AdminService:
         self.storage_service = storage_service
         self.feed_index_service = (
             VideoFeedIndexService(redis_service) if redis_service is not None else None
+        )
+        self.notification_service = NotificationService(
+            db,
+            storage_service=storage_service,
+            redis_service=redis_service,
         )
         self.user_repo = UserRepository(db)
         self.video_repo = VideoRepository(db)
@@ -341,6 +349,8 @@ class AdminService:
             if failed_keys:
                 raise StorageError(VideoMessage.STORAGE_DELETE_FAILED.value)
 
+        notify_owner_id = video.owner_id if video.owner_id != actor.id else None
+        video_caption = video.caption
         try:
             video.deleted_at = datetime.now(timezone.utc)
             await self.audit_repo.create(
@@ -353,11 +363,32 @@ class AdminService:
                     "target_id": video.id,
                 }
             )
+            if notify_owner_id is not None:
+                label = (
+                    f'video "{video_caption[:80]}"'
+                    if video_caption and video_caption.strip()
+                    else "một video của bạn"
+                )
+                await self.notification_service.create_notification(
+                    recipient_id=notify_owner_id,
+                    category=NotificationCategory.MODERATION_AND_VIOLATION,
+                    notification_type=NotificationType.VIDEO_DELETED,
+                    title="Video đã bị xóa bởi quản trị viên",
+                    message=(
+                        f"{label.capitalize()} đã bị quản trị viên gỡ khỏi hệ thống "
+                        "do vi phạm quy định."
+                    ),
+                    payload={"video_caption": video_caption[:120]}
+                    if video_caption
+                    else None,
+                )
             await self.db.commit()
         except Exception:
             await self.db.rollback()
             raise
 
+        if notify_owner_id is not None:
+            await self.notification_service.sync_user_cache(notify_owner_id)
         if self.feed_index_service is not None:
             await self.feed_index_service.remove_video(video_id)
 

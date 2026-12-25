@@ -1,17 +1,24 @@
 import logging
 from collections.abc import Sequence
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import ColumnElement, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.nsfw.constants import NSFW_IMAGE_MODERATION_TASK
 from app.core.constants import (
     AVATAR_DOWNLOAD_URL_EXPIRES_IN,
     AVATAR_MAX_SIZE_BYTES,
     AVATAR_UPLOAD_URL_EXPIRES_IN,
 )
-from app.core.enums import VideoStatus, VideoTrackingActionType, VideoVisibility
+from app.core.enums import (
+    ImageModerationTargetType,
+    OutboxEventStatus,
+    VideoStatus,
+    VideoTrackingActionType,
+    VideoVisibility,
+)
 from app.core.exceptions import (
     AvatarNotFoundException,
     AvatarTooLargeException,
@@ -29,6 +36,7 @@ from app.models.video import Video
 from app.models.video_appeal import VideoAppeal
 from app.models.video_report import VideoReport
 from app.repositories.base import Page
+from app.repositories.outbox_event import OutboxEventRepository
 from app.repositories.user import UserRepository
 from app.repositories.user_follow import UserFollowRepository
 from app.repositories.video import VideoRepository
@@ -45,6 +53,7 @@ from app.schemas.user import (
 from app.services.avatar_services import (
     get_avatar_download_urls as get_signed_avatar_download_urls,
 )
+from app.services.notification_services import NotificationService
 from app.services.redis_services import RedisService
 from app.services.storage_services import StorageService
 from app.services.video_tracking_services import VideoTrackingService
@@ -72,6 +81,12 @@ class UserService:
         )
         self.user_repo = UserRepository(db)
         self.user_follow_repo = UserFollowRepository(db)
+        self.outbox_repo = OutboxEventRepository(db)
+        self.notification_service = NotificationService(
+            db,
+            storage_service=storage_service,
+            redis_service=redis_service,
+        )
         self.video_repo = VideoRepository(db)
         self.video_like_repo = VideoLikeRepository(db)
         self.video_bookmark_repo = VideoBookmarkRepository(db)
@@ -110,7 +125,7 @@ class UserService:
 
         extension = AVATAR_MIME_TYPES[mime_type]
         update_path = f"avatars/{locked_user.id}/update.{extension}"
-        current_path = f"avatars/{locked_user.id}/current.{extension}"
+        pending_path = f"avatars/{locked_user.id}/pending_{uuid4().hex}.{extension}"
 
         size_bytes = await self.storage_service.get_file_size(update_path)
         if size_bytes is None:
@@ -122,30 +137,51 @@ class UserService:
 
         await self.storage_service.copy_file(
             source_key=update_path,
-            destination_key=current_path,
+            destination_key=pending_path,
         )
 
-        previous_avatar_path = locked_user.avatar_url
+        previous_pending_path = locked_user.pending_avatar_path
         try:
-            locked_user.avatar_url = current_path
+            locked_user.pending_avatar_path = pending_path
+            await self.outbox_repo.create(
+                {
+                    "task_name": NSFW_IMAGE_MODERATION_TASK,
+                    "payload": {
+                        "target_type": ImageModerationTargetType.USER_AVATAR.value,
+                        "target_id": str(locked_user.id),
+                        "staging_path": pending_path,
+                        "extension": extension,
+                    },
+                    "status": OutboxEventStatus.PENDING,
+                }
+            )
             await self.db.commit()
             await self.db.refresh(locked_user)
         except Exception:
             await self.db.rollback()
+            try:
+                await self.storage_service.delete_file(pending_path)
+            except StorageError:
+                logger.warning(
+                    "Không thể xóa avatar pending sau rollback của user %s: %s",
+                    locked_user.id,
+                    pending_path,
+                    exc_info=True,
+                )
             raise
 
         if (
-            previous_avatar_path is not None
-            and previous_avatar_path != current_path
-            and previous_avatar_path.startswith(f"avatars/{locked_user.id}/")
+            previous_pending_path is not None
+            and previous_pending_path != pending_path
+            and previous_pending_path.startswith(f"avatars/{locked_user.id}/")
         ):
             try:
-                await self.storage_service.delete_file(previous_avatar_path)
+                await self.storage_service.delete_file(previous_pending_path)
             except StorageError:
                 logger.warning(
-                    "Không thể xóa avatar cũ của user %s: %s",
+                    "Không thể xóa avatar pending cũ của user %s: %s",
                     locked_user.id,
-                    previous_avatar_path,
+                    previous_pending_path,
                     exc_info=True,
                 )
 
@@ -397,6 +433,11 @@ class UserService:
                     "following_id": following.id,
                 }
             )
+            await self.notification_service.create_follow_notification(
+                following_id=following.id,
+                follower_id=follower_id,
+                follower_display_name=follower.display_name,
+            )
             await self.db.commit()
         except IntegrityError:
             await self.db.rollback()
@@ -406,6 +447,8 @@ class UserService:
         except Exception:
             await self.db.rollback()
             raise
+
+        await self.notification_service.sync_user_cache(following_id)
 
         if self.tracking_service is not None:
             if source_video_id is None:

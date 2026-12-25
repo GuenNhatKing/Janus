@@ -1,3 +1,4 @@
+import logging
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Literal
@@ -9,16 +10,21 @@ from sqlalchemy import and_, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.nsfw.constants import NSFW_IMAGE_MODERATION_TASK
 from app.core.config import settings
 from app.core.constants import (
     PLAYBACK_TOKEN_EXPIRE_SECONDS,
+    THUMBNAIL_MAX_SIZE_BYTES,
     VIDEO_EMBEDDING_SYNC_TASK,
     VIDEO_PROCESSING_TASK,
 )
 from app.core.enums import (
     AppealStatus,
+    ImageModerationTargetType,
     JobName,
     JobStatus,
+    NotificationCategory,
+    NotificationType,
     OutboxEventStatus,
     ReportStatus,
     ThumbnailMimeType,
@@ -37,6 +43,8 @@ from app.core.exceptions import (
     LabelNotFoundException,
     StorageError,
     ThumbnailNotFoundException,
+    ThumbnailTooLargeException,
+    ThumbnailUploadEmptyException,
     UploadingJobNotFoundException,
     UserNotFoundException,
     UserSuspendedException,
@@ -94,6 +102,7 @@ from app.schemas.video import (
     VideoUploadResponse,
 )
 from app.schemas.video_tracking import VideoViewCreateRequest
+from app.services.notification_services import NotificationService
 from app.services.redis_services import RedisService
 from app.services.storage_services import StorageService
 from app.services.video_embedding_services import VideoEmbeddingService
@@ -101,6 +110,8 @@ from app.services.video_tracking_services import (
     VideoFeedIndexService,
     VideoTrackingService,
 )
+
+logger = logging.getLogger(__name__)
 
 PRESIGNED_URL_EXPIRES_IN = 600
 THUMBNAIL_EXTENSIONS: dict[ThumbnailMimeType, str] = {
@@ -128,6 +139,11 @@ class VideoService:
         )
         self.feed_index_service = (
             VideoFeedIndexService(redis_service) if redis_service is not None else None
+        )
+        self.notification_service = NotificationService(
+            db,
+            storage_service=storage_service,
+            redis_service=redis_service,
         )
         self.video_repo = VideoRepository(db)
         self.embedding_service = VideoEmbeddingService(db)
@@ -167,10 +183,20 @@ class VideoService:
         extension = THUMBNAIL_EXTENSIONS[mime_type]
         return f"hls/{video_id}/thumb.{extension}"
 
+    @staticmethod
+    def _get_thumbnail_update_path(
+        video_id: UUID,
+        mime_type: ThumbnailMimeType = ThumbnailMimeType.JPEG,
+    ) -> str:
+        extension = THUMBNAIL_EXTENSIONS[mime_type]
+        return f"hls/{video_id}/thumb_update.{extension}"
+
     @classmethod
-    def _get_allowed_thumbnail_paths(cls, video_id: UUID) -> set[str]:
+    def _get_allowed_thumbnail_update_paths(cls, video_id: UUID) -> dict[str, str]:
         return {
-            cls._get_thumbnail_path(video_id, mime_type)
+            cls._get_thumbnail_update_path(video_id, mime_type): THUMBNAIL_EXTENSIONS[
+                mime_type
+            ]
             for mime_type in ThumbnailMimeType
         }
 
@@ -380,7 +406,7 @@ class VideoService:
         video = await self._get_owned_video(video_id, owner_id)
         if video.status != VideoStatus.PUBLISHED:
             raise VideoThumbnailUpdateNotAllowedException()
-        thumbnail_path = self._get_thumbnail_path(video.id, mime_type)
+        thumbnail_path = self._get_thumbnail_update_path(video.id, mime_type)
         upload_url = await self.storage_service.generate_presigned_upload_url(
             key=thumbnail_path,
             content_type=mime_type.value,
@@ -702,25 +728,72 @@ class VideoService:
         ):
             raise InvalidVideoUpdateException()
 
+        pending_cleanup_keys: list[str] = []
+        new_pending_path: str | None = None
+        new_pending_ext: str | None = None
+        submitted_thumbnail_update_path: str | None = None
+
         if "thumbnail_path" in update_data:
-            thumbnail_path = update_data["thumbnail_path"]
-            if thumbnail_path is not None:
+            thumbnail_path = update_data.pop("thumbnail_path")
+            if thumbnail_path is None:
+                if video.pending_thumbnail_path is not None:
+                    pending_cleanup_keys.append(video.pending_thumbnail_path)
+                    update_data["pending_thumbnail_path"] = None
+                update_data["thumbnail_path"] = None
+            else:
                 if video.status != VideoStatus.PUBLISHED:
                     raise VideoThumbnailUpdateNotAllowedException()
-                allowed_paths = self._get_allowed_thumbnail_paths(video.id)
-                if thumbnail_path not in allowed_paths:
+                allowed_update_paths = self._get_allowed_thumbnail_update_paths(
+                    video.id
+                )
+                extension = allowed_update_paths.get(thumbnail_path)
+                if extension is None:
                     raise InvalidThumbnailPathException()
-                if not await self.storage_service.file_exists(thumbnail_path):
+                size_bytes = await self.storage_service.get_file_size(thumbnail_path)
+                if size_bytes is None:
                     raise ThumbnailNotFoundException()
+                if size_bytes == 0:
+                    raise ThumbnailUploadEmptyException()
+                if size_bytes > THUMBNAIL_MAX_SIZE_BYTES:
+                    raise ThumbnailTooLargeException()
 
-        if update_data:
+                submitted_thumbnail_update_path = thumbnail_path
+                new_pending_ext = extension
+                new_pending_path = (
+                    f"hls/{video.id}/thumb_pending_{uuid4().hex}.{extension}"
+                )
+                await self.storage_service.copy_file(
+                    source_key=submitted_thumbnail_update_path,
+                    destination_key=new_pending_path,
+                )
+                if video.pending_thumbnail_path is not None:
+                    pending_cleanup_keys.append(video.pending_thumbnail_path)
+                update_data["pending_thumbnail_path"] = new_pending_path
+
+        if update_data or new_pending_path is not None:
             embedding_text_changed = any(
                 field in update_data
                 and update_data[field] != getattr(video, field)
                 for field in ("caption", "description")
             )
             try:
-                await self.video_repo.update(video, update_data)
+                if update_data:
+                    await self.video_repo.update(video, update_data)
+                if new_pending_path is not None and new_pending_ext is not None:
+                    await self.outbox_repo.create(
+                        {
+                            "task_name": NSFW_IMAGE_MODERATION_TASK,
+                            "payload": {
+                                "target_type": (
+                                    ImageModerationTargetType.VIDEO_THUMBNAIL.value
+                                ),
+                                "target_id": str(video.id),
+                                "staging_path": new_pending_path,
+                                "extension": new_pending_ext,
+                            },
+                            "status": OutboxEventStatus.PENDING,
+                        }
+                    )
                 if video.status == VideoStatus.PUBLISHED and embedding_text_changed:
                     await self.outbox_repo.create(
                         {
@@ -734,7 +807,30 @@ class VideoService:
                 await self._sync_feed_index(video.id)
             except Exception:
                 await self.db.rollback()
+                if new_pending_path is not None:
+                    try:
+                        await self.storage_service.delete_file(new_pending_path)
+                    except StorageError:
+                        logger.warning(
+                            "Không thể xóa thumbnail pending sau rollback của video %s: %s",
+                            video.id,
+                            new_pending_path,
+                            exc_info=True,
+                        )
                 raise
+
+            if submitted_thumbnail_update_path is not None:
+                pending_cleanup_keys.append(submitted_thumbnail_update_path)
+            for key in pending_cleanup_keys:
+                try:
+                    await self.storage_service.delete_file(key)
+                except StorageError:
+                    logger.warning(
+                        "Không thể xóa thumbnail tạm của video %s: %s",
+                        video.id,
+                        key,
+                        exc_info=True,
+                    )
 
         return video
 
@@ -785,6 +881,8 @@ class VideoService:
             await self.db.commit()
             return
 
+        video_owner_id = video.owner_id
+        video_caption = video.caption
         try:
             await self.video_like_repo.create(
                 {
@@ -793,6 +891,13 @@ class VideoService:
                 }
             )
             video.like_count += 1
+            await self.notification_service.upsert_video_like_notification(
+                video_id=video.id,
+                owner_id=video_owner_id,
+                liker_id=user.id,
+                liker_display_name=user.display_name,
+                video_caption=video_caption,
+            )
             await self.db.commit()
         except IntegrityError:
             await self.db.rollback()
@@ -802,6 +907,9 @@ class VideoService:
         except Exception:
             await self.db.rollback()
             raise
+
+        if video_owner_id != tracking_user_id:
+            await self.notification_service.sync_user_cache(video_owner_id)
 
         if self.tracking_service is not None:
             await self.tracking_service.record_event(
@@ -1069,6 +1177,12 @@ class VideoService:
             if parent.video_id != video.id or parent.parent_id is not None:
                 raise InvalidCommentParentException()
 
+        notify_user_ids: set[UUID] = set()
+        video_owner_id = video.owner_id
+        video_caption = video.caption
+        parent_author_id = parent.author_id if parent is not None else None
+        comment_preview = payload.content[:80]
+
         try:
             comment = await self.video_comment_repo.create(
                 {
@@ -1081,12 +1195,55 @@ class VideoService:
             video.comment_count += 1
             if parent is not None:
                 parent.reply_count += 1
+                if parent_author_id is not None and parent_author_id != author.id:
+                    await self.notification_service.create_notification(
+                        recipient_id=parent_author_id,
+                        category=NotificationCategory.SOCIAL,
+                        notification_type=NotificationType.COMMENT_REPLIED,
+                        title="Có phản hồi bình luận mới",
+                        message=(
+                            f"{author.display_name} đã trả lời bình luận của bạn: "
+                            f'"{comment_preview}"'
+                        ),
+                        actor_id=author.id,
+                        video_id=video.id,
+                        comment_id=comment.id,
+                        payload={"comment_preview": comment_preview},
+                    )
+                    notify_user_ids.add(parent_author_id)
+
+            if video_owner_id != author.id and video_owner_id != parent_author_id:
+                await self.notification_service.create_notification(
+                    recipient_id=video_owner_id,
+                    category=NotificationCategory.SOCIAL,
+                    notification_type=NotificationType.VIDEO_COMMENTED,
+                    title="Bình luận mới trên video",
+                    message=(
+                        f"{author.display_name} đã bình luận trên video của bạn: "
+                        f'"{comment_preview}"'
+                    ),
+                    actor_id=author.id,
+                    video_id=video.id,
+                    comment_id=comment.id,
+                    payload={
+                        "comment_preview": comment_preview,
+                        **(
+                            {"video_caption": video_caption[:120]}
+                            if video_caption
+                            else {}
+                        ),
+                    },
+                )
+                notify_user_ids.add(video_owner_id)
 
             await self.db.commit()
             await self.db.refresh(comment)
         except Exception:
             await self.db.rollback()
             raise
+
+        for recipient_id in notify_user_ids:
+            await self.notification_service.sync_user_cache(recipient_id)
 
         if self.tracking_service is not None:
             await self.tracking_service.record_event(
@@ -1171,6 +1328,12 @@ class VideoService:
         ):
             raise VideoForbiddenException()
 
+        notify_author_id = (
+            comment.author_id
+            if comment.author_id != current_user.id
+            else None
+        )
+        comment_preview = comment.content[:80]
         try:
             deleted_at = datetime.now(timezone.utc)
             deleted_count = 1
@@ -1192,6 +1355,21 @@ class VideoService:
                 if parent is not None and parent.deleted_at is None:
                     parent.reply_count = max(0, parent.reply_count - 1)
 
+            if notify_author_id is not None:
+                await self.notification_service.create_notification(
+                    recipient_id=notify_author_id,
+                    category=NotificationCategory.MODERATION_AND_VIOLATION,
+                    notification_type=NotificationType.COMMENT_REMOVED,
+                    title="Bình luận của bạn đã bị xóa",
+                    message=(
+                        "Một bình luận của bạn đã bị quản trị viên gỡ bỏ do "
+                        "vi phạm quy định."
+                    ),
+                    video_id=video.id,
+                    comment_id=comment.id,
+                    payload={"comment_preview": comment_preview},
+                )
+
             comment.deleted_at = deleted_at
             video.comment_count = max(0, video.comment_count - deleted_count)
             await self.video_comment_report_repo.resolve_open_reports(comment_ids)
@@ -1199,6 +1377,9 @@ class VideoService:
         except Exception:
             await self.db.rollback()
             raise
+
+        if notify_author_id is not None:
+            await self.notification_service.sync_user_cache(notify_author_id)
 
     async def like_video_comment(
         self,
@@ -1226,6 +1407,8 @@ class VideoService:
             await self.db.commit()
             return
 
+        comment_author_id = comment.author_id
+        comment_content = comment.content
         try:
             await self.video_comment_like_repo.create(
                 {
@@ -1234,6 +1417,14 @@ class VideoService:
                 }
             )
             comment.like_count += 1
+            await self.notification_service.upsert_comment_like_notification(
+                video_id=video.id,
+                comment_id=comment.id,
+                comment_author_id=comment_author_id,
+                liker_id=user.id,
+                liker_display_name=user.display_name,
+                comment_content=comment_content,
+            )
             await self.db.commit()
         except IntegrityError:
             await self.db.rollback()
@@ -1248,6 +1439,9 @@ class VideoService:
         except Exception:
             await self.db.rollback()
             raise
+
+        if comment_author_id != user.id:
+            await self.notification_service.sync_user_cache(comment_author_id)
 
     async def unlike_video_comment(
         self,

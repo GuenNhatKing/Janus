@@ -13,6 +13,7 @@ from app.core.constants import (
     EMAIL_MODERATION_ACTION_TASK,
     EMAIL_QUEUE_NAME,
     EMAIL_VERIFICATION_OTP_TASK,
+    NOTIFICATION_CACHE_SYNC_TASK,
     VIDEO_FEED_SYNC_TASK,
     WEB_WORKER_QUEUE_NAME,
 )
@@ -25,6 +26,7 @@ from app.core.job_payloads import (
 from app.repositories.outbox_event import OutboxEventRepository
 from app.repositories.video import VideoRepository
 from app.repositories.video_label import VideoLabelRepository
+from app.services.notification_services import NotificationService
 from app.services.redis_services import RedisService
 from app.services.video_tracking_services import (
     LATEST_VIDEO_INDEX_MAX_ITEMS,
@@ -221,10 +223,58 @@ async def _sync_feed_index_events(redis: ArqRedis) -> None:
         await db.commit()
 
 
+async def _sync_notification_cache_events(redis: ArqRedis) -> None:
+    redis_service = RedisService(redis)
+
+    async with AsyncSessionLocal() as db:
+        outbox_repo = OutboxEventRepository(db)
+        notification_service = NotificationService(db, redis_service=redis_service)
+        events = await outbox_repo.get_pending_for_update(
+            limit=FEED_SYNC_BATCH_SIZE,
+            task_names=(NOTIFICATION_CACHE_SYNC_TASK,),
+        )
+        if not events:
+            return
+
+        for event in events:
+            payload = event.payload
+            if payload is None:
+                event.status = OutboxEventStatus.FAILED
+                continue
+
+            try:
+                user_id = UUID(payload["user_id"])
+            except (KeyError, TypeError, ValueError):
+                event.status = OutboxEventStatus.FAILED
+                event.payload = None
+                continue
+
+            try:
+                await notification_service.sync_user_cache(
+                    user_id,
+                    raise_on_error=True,
+                )
+            except (RedisError, OSError, TimeoutError):
+                await db.commit()
+                logger.warning(
+                    "Could not synchronize notification cache event %s; "
+                    "it will be retried",
+                    event.id,
+                    exc_info=True,
+                )
+                return
+
+            event.status = OutboxEventStatus.COMPLETED
+            event.payload = None
+
+        await db.commit()
+
+
 async def dispatch_web_outbox_events(ctx: dict[str, Any]) -> None:
     redis: ArqRedis = ctx["redis"]
     await _dispatch_email_events(redis)
     await _sync_feed_index_events(redis)
+    await _sync_notification_cache_events(redis)
 
 
 async def flush_video_tracking_events(ctx: dict[str, Any]) -> None:

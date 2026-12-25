@@ -24,6 +24,7 @@ from app.core.config import settings
 from app.core.db_session import AsyncSessionLocal
 from app.core.enums import (
     AIModerationCategory,
+    ImageModerationTargetType,
     JobName,
     OutboxEventStatus,
     VideoStatus,
@@ -34,6 +35,7 @@ from app.repositories.outbox_event import OutboxEventRepository
 from app.repositories.video import VideoRepository
 from app.repositories.video_job import VideoJobRepository
 from app.services.ai_moderation_services import AIModerationService
+from app.services.image_moderation_services import ImageModerationService
 from app.services.storage_services import StorageService
 
 logger = logging.getLogger(__name__)
@@ -44,6 +46,7 @@ async def startup(ctx: dict[str, Any]) -> None:
         NSFWVideoModerator,
         checkpoint_path=CHECKPOINT_PATH,
         model_version=MODEL_VERSION,
+        image_threshold=settings.nsfw_image_threshold,
     )
 
 
@@ -147,12 +150,93 @@ async def process_nsfw_moderation(
         )
 
 
+async def process_nsfw_image_moderation(
+    ctx: dict[str, Any],
+    target_type: str,
+    target_id: str,
+    staging_path: str,
+    extension: str,
+    outbox_event_id: str,
+) -> None:
+    parsed_target_type = ImageModerationTargetType(target_type)
+    target_uuid = UUID(target_id)
+    outbox_event_uuid = UUID(outbox_event_id)
+    job_try = int(ctx["job_try"])
+    work_dir = NSFW_TEMP_DIR / f"img-{outbox_event_uuid}"
+    image_path = work_dir / f"candidate.{extension}"
+    storage_service = StorageService()
+
+    try:
+        async with AsyncSessionLocal() as db:
+            service = ImageModerationService(db, storage_service)
+            is_current = await service.is_current_pending(
+                target_type=parsed_target_type,
+                target_id=target_uuid,
+                staging_path=staging_path,
+                outbox_event_id=outbox_event_uuid,
+            )
+            if not is_current:
+                await service.complete_stale_event(
+                    staging_path=staging_path,
+                    outbox_event_id=outbox_event_uuid,
+                )
+                return
+
+        await asyncio.to_thread(work_dir.mkdir, parents=True, exist_ok=True)
+        await storage_service.download_file(staging_path, image_path)
+
+        async with AsyncSessionLocal() as db:
+            await ImageModerationService(db, storage_service).process_image_moderation(
+                target_type=parsed_target_type,
+                target_id=target_uuid,
+                staging_path=staging_path,
+                extension=extension,
+                outbox_event_id=outbox_event_uuid,
+                image_path=str(image_path),
+                moderator=ctx[NSFW_MODERATOR_CONTEXT_KEY],
+            )
+    except Exception:
+        if job_try >= NSFW_MAX_JOB_TRIES:
+            async with AsyncSessionLocal() as db:
+                await ImageModerationService(
+                    db,
+                    storage_service,
+                ).mark_image_moderation_failed(
+                    target_type=parsed_target_type,
+                    target_id=target_uuid,
+                    staging_path=staging_path,
+                    outbox_event_id=outbox_event_uuid,
+                )
+            logger.exception(
+                "NSFW image moderation failed for %s %s",
+                parsed_target_type.value,
+                target_uuid,
+            )
+            raise
+
+        logger.warning(
+            "NSFW image moderation attempt %s/%s failed for %s %s",
+            job_try,
+            NSFW_MAX_JOB_TRIES,
+            parsed_target_type.value,
+            target_uuid,
+            exc_info=True,
+        )
+        raise Retry()
+    finally:
+        await asyncio.to_thread(
+            shutil.rmtree,
+            work_dir,
+            ignore_errors=True,
+        )
+
+
 _redis_settings = RedisSettings.from_dsn(settings.redis_url)
 _redis_settings = replace(_redis_settings, conn_timeout=5, conn_retries=5)
 
 
 class NSFWWorkerSettings:
-    functions = [process_nsfw_moderation]
+    functions = [process_nsfw_moderation, process_nsfw_image_moderation]
     on_startup = startup
     redis_settings = _redis_settings
     queue_name = NSFW_QUEUE_NAME

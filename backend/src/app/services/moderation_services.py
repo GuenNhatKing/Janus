@@ -12,6 +12,8 @@ from app.core.enums import (
     AuditAction,
     AuditTargetType,
     ModerationStatus,
+    NotificationCategory,
+    NotificationType,
     OutboxEventStatus,
     ReportStatus,
     UserModerationActionType,
@@ -73,6 +75,7 @@ from app.schemas.moderation import (
 from app.services.avatar_services import (
     get_avatar_download_urls as get_signed_avatar_download_urls,
 )
+from app.services.notification_services import NotificationService
 from app.services.redis_services import RedisService
 from app.services.storage_services import StorageService
 from app.services.video_tracking_services import VideoFeedIndexService
@@ -102,6 +105,11 @@ class ModerationService:
         self.user_action_repo = UserModerationActionRepository(db)
         self.outbox_repo = OutboxEventRepository(db)
         self.audit_repo = AuditLogRepository(db)
+        self.notification_service = NotificationService(
+            db,
+            storage_service=storage_service,
+            redis_service=redis_service,
+        )
 
     async def get_avatar_download_urls(
         self,
@@ -193,14 +201,32 @@ class ModerationService:
                 if parent is not None and parent.deleted_at is None:
                     parent.reply_count = max(0, parent.reply_count - 1)
 
+            comment_author_id = comment.author_id
+            comment_preview = comment.content[:80]
             await self.user_action_repo.create(
                 {
-                    "user_id": comment.author_id,
+                    "user_id": comment_author_id,
                     "moderator_id": moderator.id,
                     "action_type": UserModerationActionType.COMMENT_REMOVED,
                     "reason": UserEnforcementMessage.COMMENT_REMOVED_REASON.value,
                     "comment_id": comment.id,
                 }
+            )
+            await self.notification_service.create_notification(
+                recipient_id=comment_author_id,
+                category=NotificationCategory.MODERATION_AND_VIOLATION,
+                notification_type=NotificationType.COMMENT_REMOVED,
+                title="Bình luận của bạn đã bị ẩn",
+                message=(
+                    "Một bình luận của bạn đã bị kiểm duyệt viên ẩn do "
+                    f"vi phạm quy định: {UserEnforcementMessage.COMMENT_REMOVED_REASON.value}"
+                ),
+                video_id=video.id,
+                comment_id=comment.id,
+                payload={
+                    "comment_preview": comment_preview,
+                    "reason": UserEnforcementMessage.COMMENT_REMOVED_REASON.value,
+                },
             )
             comment.deleted_at = deleted_at
             video.comment_count = max(0, video.comment_count - deleted_count)
@@ -220,6 +246,8 @@ class ModerationService:
         except Exception:
             await self.db.rollback()
             raise
+
+        await self.notification_service.sync_user_cache(comment_author_id)
 
     async def list_reports(
         self,
@@ -306,6 +334,13 @@ class ModerationService:
                 "status": OutboxEventStatus.PENDING,
             }
         )
+        await self.notification_service.create_video_status_notification(
+            recipient_id=video.owner_id,
+            video_id=video.id,
+            notification_type=NotificationType.VIDEO_REJECTED,
+            video_caption=video.caption,
+            reason=reason,
+        )
         return True
 
     async def update_report_status(
@@ -323,6 +358,7 @@ class ModerationService:
         video_id = report.video_id
         is_resolved = payload.status.value == ReportStatus.RESOLVED.value
         video_rejected = False
+        rejected_owner_id: UUID | None = None
 
         try:
             report.status = ReportStatus(payload.status.value)
@@ -348,12 +384,16 @@ class ModerationService:
                         video=video,
                         moderator=moderator,
                     )
+                    if video_rejected:
+                        rejected_owner_id = video.owner_id
             await self.db.commit()
         except Exception:
             await self.db.rollback()
             raise
 
         if video_rejected:
+            if rejected_owner_id is not None:
+                await self.notification_service.sync_user_cache(rejected_owner_id)
             await self._sync_feed_index(video_id)
 
         return await self.get_report(report_id)
@@ -404,12 +444,15 @@ class ModerationService:
                     moderator=moderator,
                 )
             final_video_status = video.status
+            rejected_owner_id = video.owner_id if video_rejected else None
             await self.db.commit()
         except Exception:
             await self.db.rollback()
             raise
 
         if video_rejected:
+            if rejected_owner_id is not None:
+                await self.notification_service.sync_user_cache(rejected_owner_id)
             await self._sync_feed_index(video_id)
 
         return len(reports), final_video_status
@@ -468,6 +511,13 @@ class ModerationService:
             if video is None or video.deleted_at is not None:
                 raise VideoNotFoundException()
 
+        appellant_id = appeal.appellant_id
+        appeal_payload: dict[str, str] = {}
+        if payload.decision_reason:
+            appeal_payload["reason"] = payload.decision_reason
+        if video is not None and video.caption:
+            appeal_payload["video_caption"] = video.caption[:120]
+
         try:
             now = datetime.now(timezone.utc)
             appeal.status = AppealStatus(payload.status)
@@ -485,6 +535,34 @@ class ModerationService:
                         "status": OutboxEventStatus.PENDING,
                     }
                 )
+
+            await self.notification_service.create_notification(
+                recipient_id=appellant_id,
+                category=NotificationCategory.APPEAL,
+                notification_type=(
+                    NotificationType.APPEAL_APPROVED
+                    if is_approved
+                    else NotificationType.APPEAL_REJECTED
+                ),
+                title=(
+                    "Khiếu nại video được chấp thuận"
+                    if is_approved
+                    else "Khiếu nại video bị từ chối"
+                ),
+                message=(
+                    "Khiếu nại của bạn đã được chấp thuận và video đã được xuất bản trở lại."
+                    if is_approved
+                    else "Khiếu nại của bạn đã bị từ chối."
+                )
+                + (
+                    f" Lý do: {payload.decision_reason}"
+                    if payload.decision_reason
+                    else ""
+                ),
+                video_id=appeal_video_id,
+                appeal_id=appeal.id,
+                payload=appeal_payload or None,
+            )
 
             await self.audit_repo.create(
                 {
@@ -506,6 +584,7 @@ class ModerationService:
             await self.db.rollback()
             raise
 
+        await self.notification_service.sync_user_cache(appellant_id)
         if is_approved:
             await self._sync_feed_index(appeal_video_id)
 
@@ -625,6 +704,7 @@ class ModerationService:
                 }
             )
             review_id = review.id
+            owner_id = video.owner_id
             if payload.status == ModerationStatus.APPROVE:
                 video.status = VideoStatus.PUBLISHED
                 if video.published_at is None:
@@ -636,16 +716,29 @@ class ModerationService:
                         "status": OutboxEventStatus.PENDING,
                     }
                 )
+                await self.notification_service.create_video_status_notification(
+                    recipient_id=owner_id,
+                    video_id=video.id,
+                    notification_type=NotificationType.VIDEO_PUBLISHED,
+                    video_caption=video.caption,
+                )
             else:
                 video.status = VideoStatus.REJECTED
                 await self.user_action_repo.create(
                     {
-                        "user_id": video.owner_id,
+                        "user_id": owner_id,
                         "moderator_id": moderator.id,
                         "action_type": UserModerationActionType.VIDEO_REJECTED,
                         "reason": payload.reject_reason,
                         "video_id": video.id,
                     }
+                )
+                await self.notification_service.create_video_status_notification(
+                    recipient_id=owner_id,
+                    video_id=video.id,
+                    notification_type=NotificationType.VIDEO_REJECTED,
+                    video_caption=video.caption,
+                    reason=payload.reject_reason,
                 )
             video.claimed_by_id = None
             video.claimed_at = None
@@ -669,6 +762,7 @@ class ModerationService:
             await self.db.rollback()
             raise
 
+        await self.notification_service.sync_user_cache(owner_id)
         if payload.status == ModerationStatus.APPROVE:
             await self._sync_feed_index(video_id)
 
@@ -772,6 +866,39 @@ class ModerationService:
                 "status": OutboxEventStatus.PENDING,
             }
         )
+        if action_type == UserModerationActionType.WARNING:
+            await self.notification_service.create_notification(
+                recipient_id=user.id,
+                category=NotificationCategory.MODERATION_AND_VIOLATION,
+                notification_type=NotificationType.USER_WARNED,
+                title="Bạn đã nhận một cảnh cáo vi phạm",
+                message=f"Tài khoản của bạn bị cảnh cáo với lý do: {reason}",
+                video_id=video_id,
+                comment_id=comment_id,
+                payload={"reason": reason},
+            )
+        elif action_type == UserModerationActionType.SUSPENSION:
+            expiration_label = (
+                expires_at.astimezone(timezone.utc).strftime("%d/%m/%Y %H:%M UTC")
+                if expires_at is not None
+                else ""
+            )
+            notif_payload: dict[str, str] = {"reason": reason}
+            if expires_at is not None:
+                notif_payload["expires_at"] = expires_at.isoformat()
+            await self.notification_service.create_notification(
+                recipient_id=user.id,
+                category=NotificationCategory.MODERATION_AND_VIOLATION,
+                notification_type=NotificationType.USER_SUSPENDED,
+                title="Tài khoản bị tạm đình chỉ",
+                message=(
+                    f"Bạn bị tạm đình chỉ quyền đăng video và bình luận "
+                    f"đến {expiration_label}. Lý do: {reason}"
+                ),
+                video_id=video_id,
+                comment_id=comment_id,
+                payload=notif_payload,
+            )
         return action
 
     async def get_user_moderation_history(
@@ -830,6 +957,7 @@ class ModerationService:
         except Exception:
             await self.db.rollback()
             raise
+        await self.notification_service.sync_user_cache(user_id)
         result = await self.user_action_repo.get_by_id_with_moderator(action.id)
         if result is None:
             raise UserNotFoundException()
@@ -892,6 +1020,7 @@ class ModerationService:
         except Exception:
             await self.db.rollback()
             raise
+        await self.notification_service.sync_user_cache(user_id)
         result = await self.user_action_repo.get_by_id_with_moderator(action.id)
         if result is None:
             raise UserNotFoundException()
