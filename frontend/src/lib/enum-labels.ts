@@ -203,6 +203,11 @@ export const JOB_STATUS_META: Record<JobStatus, EnumMeta> = {
   FAILED: { label: 'Thất bại', tone: 'danger' },
 }
 
+export const AI_CATEGORY_LABEL: Record<AIModerationCategory, string> = {
+  NSFW: 'Nội dung nhạy cảm (NSFW)',
+  VIOLENCE: 'Hành vi bạo lực (Violence)',
+}
+
 export const AI_STATUS_META: Record<AIModerationStatus, EnumMeta> = {
   PENDING: { label: 'Chờ duyệt', tone: 'neutral' },
   RUNNING: { label: 'Đang chạy', tone: 'info' },

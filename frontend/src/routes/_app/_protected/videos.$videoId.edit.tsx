@@ -17,6 +17,7 @@ import { videosApi } from '@/features/videos/api'
 import { useVideoDetail, useVideoPlayback, videoKeys } from '@/features/videos/hooks'
 import { videoMetadataSchema } from '@/features/videos/schemas'
 import { AppealModal } from '@/features/videos/components/AppealModal'
+import { VideoAIModerationCard } from '@/features/videos/components/VideoAIModerationCard'
 import { LabelMultiSelect } from '@/features/labels/components/LabelMultiSelect'
 import { HlsVideoPlayer } from '@/components/shared'
 import {
@@ -66,6 +67,24 @@ function EditVideoPage() {
   const [uploadProgress, setUploadProgress] = useState(0)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [appealOpen, setAppealOpen] = useState(false)
+  const [seekRequest, setSeekRequest] = useState<{
+    time: number
+    endTime?: number | null
+    autoPlay?: boolean
+    seq: number
+  } | null>(null)
+
+  function handleSeekToRange(startMs: number, endMs: number): void {
+    const startSec = Math.max(0, startMs) / 1000
+    const endSec = Math.max(0, endMs) / 1000
+    const hasRange = endSec > startSec
+    setSeekRequest((prev) => ({
+      time: startSec,
+      endTime: hasRange ? endSec : null,
+      autoPlay: true,
+      seq: (prev?.seq ?? 0) + 1,
+    }))
+  }
 
   const form = useZodForm(videoMetadataSchema, {
     caption: '',
@@ -174,6 +193,7 @@ function EditVideoPage() {
       await videosApi.completeUpload(videoId)
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: videoKeys.detail(videoId) }),
+        queryClient.invalidateQueries({ queryKey: videoKeys.aiModerations(videoId) }),
         queryClient.invalidateQueries({ queryKey: ['users'] }),
       ])
       toast.success('Đã tải video lên thành công! Hệ thống đang chuyển mã và kiểm duyệt AI.')
@@ -310,7 +330,12 @@ function EditVideoPage() {
             <CardHeader title="Xem trước video" />
             <div className="aspect-video bg-stage">
               {playbackQuery.data?.playback_url ? (
-                <HlsVideoPlayer src={playbackQuery.data.playback_url} thumbnailUrl={video.thumbnail_url} />
+                <HlsVideoPlayer
+                  src={playbackQuery.data.playback_url}
+                  thumbnailUrl={video.thumbnail_url}
+                  seekRequest={seekRequest}
+                  onNeedRefreshUrl={() => void playbackQuery.refetch()}
+                />
               ) : video.status === VideoStatus.UPLOADING ? (
                 <div className="flex size-full flex-col items-center justify-center gap-3 p-6 text-center">
                   <div className="grid size-11 place-items-center rounded-2xl bg-brand-soft text-brand">
@@ -374,6 +399,13 @@ function EditVideoPage() {
           </Card>
         </div>
       </div>
+
+      <VideoAIModerationCard
+        videoId={video.id}
+        videoStatus={video.status}
+        canSeekPlayback={Boolean(playbackQuery.data?.playback_url)}
+        onSeekToRange={handleSeekToRange}
+      />
 
       <ConfirmDialog
         open={confirmDelete}

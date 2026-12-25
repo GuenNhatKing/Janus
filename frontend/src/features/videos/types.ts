@@ -1,4 +1,12 @@
-import type { AppealStatus, ReportStatus, VideoStatus, VideoViolationType, VideoVisibility } from '@/lib/enum-labels'
+import type {
+  AIModerationCategory,
+  AIModerationStatus,
+  AppealStatus,
+  ReportStatus,
+  VideoStatus,
+  VideoViolationType,
+  VideoVisibility,
+} from '@/lib/enum-labels'
 import type { LabelResponse } from '@/features/labels/types'
 
 export interface VideoResponse {
@@ -113,4 +121,20 @@ export interface VideoViewPayload {
 export interface VideoViewResponse {
   accepted: boolean
   qualified_view: boolean
+}
+
+export interface VideoAIEvidenceResponse {
+  id: string
+  start_time_ms: number
+  end_time_ms: number
+  max_score: number | string
+}
+
+export interface VideoAIModerationResponse {
+  id: string
+  category: AIModerationCategory
+  status: AIModerationStatus
+  max_score: number | string | null
+  created_at: string
+  evidences: VideoAIEvidenceResponse[]
 }

@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { z } from 'zod'
 import { cn } from '@/lib/cn'
 import { getErrorMessage } from '@/lib/api-error'
-import { VIDEO_STATUS_META, VideoStatus } from '@/lib/enum-labels'
+import { isPendingVideoStatus, VIDEO_STATUS_META, VideoStatus } from '@/lib/enum-labels'
 import { formatCompactNumber, formatDateTime, formatDurationMs } from '@/lib/format'
 import { useAuth } from '@/features/auth/AuthContext'
 import { useFollowMutation, useMyFollowingsIds, usePublicUser } from '@/features/users/hooks'
@@ -19,6 +19,7 @@ import {
 import { CommentDrawer } from '@/features/comments/components/CommentDrawer'
 import { ReportDialog } from '@/features/videos/components/ReportDialog'
 import { AppealModal } from '@/features/videos/components/AppealModal'
+import { VideoAIModerationCard } from '@/features/videos/components/VideoAIModerationCard'
 import { AuthPromptModal, HlsVideoPlayer, UserIdentity } from '@/components/shared'
 import { AlertBanner, Button, Card, CardBody, PageLoader, StatusBadge, useToast } from '@/components/ui'
 
@@ -38,7 +39,20 @@ function VideoDetailPage() {
   const router = useRouter()
   const { user, isAuthenticated } = useAuth()
   const toast = useToast()
-  const videoQuery = useVideoDetail(videoId)
+  const videoQuery = useVideoDetail(videoId, {
+    refetchInterval: (query) => {
+      const data = query.state.data
+      if (
+        data &&
+        user?.id === data.owner_id &&
+        data.status !== VideoStatus.UPLOADING &&
+        isPendingVideoStatus(data.status)
+      ) {
+        return 3000
+      }
+      return false
+    },
+  })
   const video = videoQuery.data
   const ownerQuery = usePublicUser(video?.owner_id)
   const playbackQuery = useVideoPlayback(videoId, Boolean(video?.hls_master_path))
@@ -56,6 +70,24 @@ function VideoDetailPage() {
   const [bookmarkedOverride, setBookmarkedOverride] = useState<boolean | null>(null)
   const [followingOverride, setFollowingOverride] = useState<boolean | null>(null)
   const [likeDelta, setLikeDelta] = useState(0)
+  const [seekRequest, setSeekRequest] = useState<{
+    time: number
+    endTime?: number | null
+    autoPlay?: boolean
+    seq: number
+  } | null>(null)
+
+  function handleSeekToRange(startMs: number, endMs: number): void {
+    const startSec = Math.max(0, startMs) / 1000
+    const endSec = Math.max(0, endMs) / 1000
+    const hasRange = endSec > startSec
+    setSeekRequest((prev) => ({
+      time: startSec,
+      endTime: hasRange ? endSec : null,
+      autoPlay: true,
+      seq: (prev?.seq ?? 0) + 1,
+    }))
+  }
 
   const liked = likedOverride ?? (video ? likedIds.data?.has(video.id) ?? false : false)
   const bookmarked = bookmarkedOverride ?? (video ? bookmarkedIds.data?.has(video.id) ?? false : false)
@@ -170,6 +202,7 @@ function VideoDetailPage() {
               src={playbackQuery.data.playback_url}
               thumbnailUrl={video.thumbnail_url}
               initialTime={startTime}
+              seekRequest={seekRequest}
               autoPlay
               onNeedRefreshUrl={() => void playbackQuery.refetch()}
             />
@@ -270,6 +303,15 @@ function VideoDetailPage() {
           </CardBody>
         </Card>
       </div>
+
+      {isOwner && (
+        <VideoAIModerationCard
+          videoId={video.id}
+          videoStatus={video.status}
+          canSeekPlayback={Boolean(playbackQuery.data?.playback_url)}
+          onSeekToRange={handleSeekToRange}
+        />
+      )}
 
       <CommentDrawer
         open={commentOpen}

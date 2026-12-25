@@ -6,6 +6,7 @@ import type {
   ThumbnailMimeType,
   ThumbnailUploadPayload,
   ThumbnailUploadResponse,
+  VideoAIModerationResponse,
   VideoAppealResponse,
   VideoCreatePayload,
   VideoFeedResponse,
@@ -39,6 +40,9 @@ export const videosApi = {
   },
   getPlayback(videoId: string) {
     return apiGet<VideoPlaybackResponse>(`/videos/${videoId}/playback`)
+  },
+  getAIModerations(videoId: string) {
+    return apiGet<VideoAIModerationResponse[]>(`/videos/${videoId}/ai-moderations`)
   },
   create(payload: VideoCreatePayload) {
     return apiPost<VideoUploadResponse, VideoCreatePayload>('/videos/', payload)

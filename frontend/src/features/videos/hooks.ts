@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient, type UseQueryOptions } from '@tanstack/react-query'
 import { usersApi } from '@/features/users/api'
 import { videosApi } from './api'
-import type { VideoResponse } from './types'
+import type { VideoAIModerationResponse, VideoResponse } from './types'
 
 export const videoKeys = {
   all: ['videos'] as const,
@@ -9,6 +9,7 @@ export const videoKeys = {
   list: (params: Record<string, unknown>) => ['videos', 'list', params] as const,
   detail: (videoId: string) => ['videos', 'detail', videoId] as const,
   playback: (videoId: string) => ['videos', 'playback', videoId] as const,
+  aiModerations: (videoId: string) => ['videos', 'ai-moderations', videoId] as const,
 }
 
 export function useVideoDetail(
@@ -29,6 +30,21 @@ export function useVideoPlayback(videoId?: string | null, enabled = true) {
     queryFn: () => videosApi.getPlayback(videoId!),
     enabled: Boolean(videoId) && enabled,
     staleTime: 25 * 60_000,
+  })
+}
+
+export function useVideoAIModerations(
+  videoId?: string | null,
+  options?: {
+    enabled?: boolean
+    refetchInterval?: UseQueryOptions<VideoAIModerationResponse[]>['refetchInterval']
+  },
+) {
+  return useQuery({
+    queryKey: videoKeys.aiModerations(videoId ?? ''),
+    queryFn: () => videosApi.getAIModerations(videoId!),
+    enabled: Boolean(videoId) && (options?.enabled ?? true),
+    refetchInterval: options?.refetchInterval,
   })
 }
 
