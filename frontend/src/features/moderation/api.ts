@@ -12,7 +12,9 @@ import type {
 import type {
   ModerationAIResultResponse,
   ModerationAppealResponse,
+  ModerationBulkReportUpdateResponse,
   ModerationCommentResponse,
+  ModerationReportedVideoItemResponse,
   ModerationReportResponse,
   ModerationReviewResponse,
   ModerationVideoResponse,
@@ -23,10 +25,12 @@ import type {
 export const modKeys = {
   all: ['moderation'] as const,
   videos: (params: Record<string, unknown>) => ['moderation', 'videos', params] as const,
+  videoDetail: (videoId: string) => ['moderation', 'video', videoId] as const,
   reviews: (videoId: string) => ['moderation', 'reviews', videoId] as const,
   aiModerations: (videoId: string) => ['moderation', 'ai-moderations', videoId] as const,
   comments: (params: Record<string, unknown>) => ['moderation', 'comments', params] as const,
   reports: (params: Record<string, unknown>) => ['moderation', 'reports', params] as const,
+  groupedReports: (params: Record<string, unknown>) => ['moderation', 'reports', 'grouped', params] as const,
   appeals: (params: Record<string, unknown>) => ['moderation', 'appeals', params] as const,
   userHistory: (userId: string, page: number) => ['moderation', 'users', userId, page] as const,
 }
@@ -36,6 +40,9 @@ export const moderationApi = {
     params: PaginationParams & { search?: string; is_claimed?: boolean; visibility?: VideoVisibility },
   ) {
     return apiGet<PaginatedResponse<ModerationVideoResponse>>('/mod/videos', params)
+  },
+  getVideo(videoId: string) {
+    return apiGet<ModerationVideoResponse>(`/mod/videos/${videoId}`)
   },
   claimVideo(videoId: string) {
     return apiPost<ModerationVideoResponse>(`/mod/videos/${videoId}/claim`)
@@ -73,9 +80,20 @@ export const moderationApi = {
   listReports(params: PaginationParams & { status?: ReportStatus; violation_type?: VideoViolationType }) {
     return apiGet<PaginatedResponse<ModerationReportResponse>>('/mod/reports', params)
   },
+  listGroupedReports(
+    params: PaginationParams & { status?: ReportStatus; violation_type?: VideoViolationType },
+  ) {
+    return apiGet<PaginatedResponse<ModerationReportedVideoItemResponse>>('/mod/reports/videos', params)
+  },
   updateReport(reportId: string, status: ReportResolutionStatus) {
     return apiPatch<ModerationReportResponse, { status: ReportResolutionStatus }>(
       `/mod/reports/${reportId}`,
+      { status },
+    )
+  },
+  updateVideoReports(videoId: string, status: ReportResolutionStatus) {
+    return apiPatch<ModerationBulkReportUpdateResponse, { status: ReportResolutionStatus }>(
+      `/mod/reports/videos/${videoId}`,
       { status },
     )
   },

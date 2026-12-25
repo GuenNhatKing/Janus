@@ -1,6 +1,22 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Navigate, useNavigate } from '@tanstack/react-router'
-import { Check, Eye, Hand, Play, RotateCcw, Search, ShieldAlert, Trash2, UserCheck, X } from 'lucide-react'
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Eye,
+  Film,
+  Flag,
+  Hand,
+  MessageSquareWarning,
+  Play,
+  RotateCcw,
+  Search,
+  ShieldAlert,
+  Trash2,
+  UserCheck,
+  X,
+} from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import { getErrorMessage } from '@/lib/api-error'
@@ -16,6 +32,7 @@ import {
   ReportResolutionStatus,
   ReportStatus,
   UserRole,
+  VIDEO_STATUS_META,
   VideoViolationType,
   VIOLATION_TYPE_LABEL,
   VISIBILITY_META,
@@ -28,7 +45,11 @@ import { useVideoPlayback } from '@/features/videos/hooks'
 import { moderationApi, modKeys } from '@/features/moderation/api'
 import { appealDecisionSchema, rejectReasonSchema } from '@/features/moderation/schemas'
 import { ModUserDrawer } from '@/features/moderation/components/ModUserDrawer'
-import type { ModerationAppealResponse, ModerationVideoResponse } from '@/features/moderation/types'
+import type {
+  ModerationAppealResponse,
+  ModerationReportedVideoItemResponse,
+  ModerationVideoResponse,
+} from '@/features/moderation/types'
 import { ReadOnlyRoleBanner } from '@/components/layout/MainLayout'
 import { HlsVideoPlayer, UserIdentity } from '@/components/shared'
 import {
@@ -76,21 +97,48 @@ function formatScore(value: number | string | null | undefined): string {
   return `${(num * 100).toFixed(1)}%`
 }
 
+type ModPreviewTarget =
+  | { mode: 'queue'; video: ModerationVideoResponse }
+  | { mode: 'report'; group: ModerationReportedVideoItemResponse }
+  | { mode: 'appeal'; appeal: ModerationAppealResponse }
+
+function summarizeViolations(
+  reports: Array<{ violation_type: VideoViolationType }>,
+): Array<{ type: VideoViolationType; count: number }> {
+  const counts = new Map<VideoViolationType, number>()
+  for (const report of reports) {
+    counts.set(report.violation_type, (counts.get(report.violation_type) ?? 0) + 1)
+  }
+  return Array.from(counts.entries())
+    .map(([type, count]) => ({ type, count }))
+    .sort((a, b) => b.count - a.count)
+}
+
 function ModVideoPreviewModal({
-  video,
+  target,
   canWrite,
-  claimedByMe,
+  currentUserId,
   isReviewPending,
+  isBulkReportPending,
+  isAppealPending,
   onApprove,
   onReject,
+  onResolveAllReports,
+  onDismissAllReports,
+  onDecideAppeal,
   onClose,
 }: {
-  video: ModerationVideoResponse | null
+  target: ModPreviewTarget | null
   canWrite: boolean
-  claimedByMe: boolean
+  currentUserId: string
   isReviewPending: boolean
+  isBulkReportPending: boolean
+  isAppealPending: boolean
   onApprove: (video: ModerationVideoResponse) => void
   onReject: (video: ModerationVideoResponse) => void
+  onResolveAllReports: (videoId: string) => void
+  onDismissAllReports: (videoId: string) => void
+  onDecideAppeal: (appeal: ModerationAppealResponse, decision: AppealDecisionStatus) => void
   onClose: () => void
 }) {
   const [seekRequest, setSeekRequest] = useState<{
@@ -99,20 +147,69 @@ function ModVideoPreviewModal({
     autoPlay?: boolean
     seq: number
   } | null>(null)
-  // Backend allows MODERATOR/ADMIN/SUPER_ADMIN to request playback URL for PENDING_REVIEW videos (including PRIVATE).
-  const playbackQuery = useVideoPlayback(video?.id, Boolean(video))
+
+  const videoId =
+    target?.mode === 'queue'
+      ? target.video.id
+      : target?.mode === 'report'
+        ? target.group.video.id
+        : target?.mode === 'appeal'
+          ? target.appeal.video.id
+          : undefined
+
+  // For appeals we only have ModerationVideoInfoResponse; fetch full ModerationVideoResponse for thumbnail & metadata.
+  const videoDetailQuery = useQuery({
+    queryKey: modKeys.videoDetail(videoId ?? ''),
+    queryFn: () => moderationApi.getVideo(videoId!),
+    enabled: Boolean(target?.mode === 'appeal' && videoId),
+  })
+
+  const baseVideo =
+    target?.mode === 'queue'
+      ? target.video
+      : target?.mode === 'report'
+        ? target.group.video
+        : target?.mode === 'appeal'
+          ? videoDetailQuery.data ?? target.appeal.video
+          : null
+
+  const thumbnailUrl =
+    target?.mode === 'queue'
+      ? target.video.thumbnail_url
+      : target?.mode === 'report'
+        ? target.group.video.thumbnail_url
+        : videoDetailQuery.data?.thumbnail_url ?? null
+
+  // Backend allows MODERATOR/ADMIN/SUPER_ADMIN to request playback URL for any non-deleted video.
+  const playbackQuery = useVideoPlayback(videoId, Boolean(target && videoId))
   const reviewsQuery = useQuery({
-    queryKey: modKeys.reviews(video?.id ?? ''),
-    queryFn: () => moderationApi.getReviews(video!.id, { page: 1, page_size: 20 }),
-    enabled: Boolean(video),
+    queryKey: modKeys.reviews(videoId ?? ''),
+    queryFn: () => moderationApi.getReviews(videoId!, { page: 1, page_size: 20 }),
+    enabled: Boolean(target && videoId),
   })
   const aiModerationsQuery = useQuery({
-    queryKey: modKeys.aiModerations(video?.id ?? ''),
-    queryFn: () => moderationApi.getAIModerations(video!.id),
-    enabled: Boolean(video),
+    queryKey: modKeys.aiModerations(videoId ?? ''),
+    queryFn: () => moderationApi.getAIModerations(videoId!),
+    enabled: Boolean(target && videoId),
   })
 
   const aiResults = aiModerationsQuery.data ?? []
+  const queueVideo = target?.mode === 'queue' ? target.video : null
+  const claimedByMe = Boolean(queueVideo && queueVideo.claimed_by?.id === currentUserId)
+  const reportGroup = target?.mode === 'report' ? target.group : null
+  const reportViolations = reportGroup ? summarizeViolations(reportGroup.reports) : []
+  const hasOpenReports = Boolean(
+    reportGroup && reportGroup.reports.some((report) => report.status === ReportStatus.OPEN),
+  )
+  const appealItem = target?.mode === 'appeal' ? target.appeal : null
+
+  const modalTitle =
+    baseVideo?.caption ||
+    (target?.mode === 'appeal'
+      ? 'Xem video khiếu nại'
+      : target?.mode === 'report'
+        ? 'Xem video bị báo cáo'
+        : 'Xem trước video chờ duyệt')
 
   function handleSeekToMs(startMs: number, endMs?: number | null): void {
     const startSec = Math.max(0, startMs) / 1000
@@ -128,9 +225,13 @@ function ModVideoPreviewModal({
 
   return (
     <Modal
-      open={Boolean(video)}
-      title={video?.caption || 'Xem trước video chờ duyệt'}
-      description={video ? `Đăng bởi @${video.owner.username} · ${VISIBILITY_META[video.visibility].label}` : undefined}
+      open={Boolean(target)}
+      title={modalTitle}
+      description={
+        baseVideo
+          ? `Đăng bởi @${baseVideo.owner.username} · ${VISIBILITY_META[baseVideo.visibility].label} · ${VIDEO_STATUS_META[baseVideo.status].label}`
+          : undefined
+      }
       size="xl"
       onClose={onClose}
     >
@@ -147,12 +248,56 @@ function ModVideoPreviewModal({
           ) : (
             <HlsVideoPlayer
               src={playbackQuery.data?.playback_url}
-              thumbnailUrl={video?.thumbnail_url}
+              thumbnailUrl={thumbnailUrl}
               seekRequest={seekRequest}
               onNeedRefreshUrl={() => void playbackQuery.refetch()}
             />
           )}
         </div>
+
+        {reportGroup && (
+          <div className="space-y-2 rounded-xl border border-warning/30 bg-surface-2 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-1.5 text-xs font-semibold text-primary">
+                <Flag className="size-3.5 text-warning" />
+                Tóm tắt báo cáo ({reportGroup.report_count})
+              </h3>
+              <span className="text-[11px] text-muted tabular-nums">
+                Mới nhất: {formatDateTime(reportGroup.latest_reported_at)}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {reportViolations.map(({ type, count }) => (
+                <Badge key={type} tone="danger">
+                  {VIOLATION_TYPE_LABEL[type]} ×{count}
+                </Badge>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {appealItem && (
+          <div className="space-y-2 rounded-xl border border-accent/30 bg-surface-2 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-1.5 text-xs font-semibold text-primary">
+                <MessageSquareWarning className="size-3.5 text-accent" />
+                Nội dung khiếu nại từ @{appealItem.appellant.username}
+              </h3>
+              <div className="flex items-center gap-2">
+                <StatusBadge meta={APPEAL_STATUS_META[appealItem.status]} dot={false} />
+                <span className="text-[11px] text-muted tabular-nums">
+                  {formatDateTime(appealItem.created_at)}
+                </span>
+              </div>
+            </div>
+            <p className="text-xs leading-relaxed text-secondary">“{appealItem.detail}”</p>
+            {appealItem.decision_reason && (
+              <p className="text-[11px] text-muted">
+                Quyết định trước đó: {appealItem.decision_reason}
+              </p>
+            )}
+          </div>
+        )}
 
         <div className="space-y-3 rounded-xl border border-border-subtle bg-surface-2 p-3.5">
           <div className="flex items-center justify-between gap-2">
@@ -291,7 +436,7 @@ function ModVideoPreviewModal({
           </div>
         )}
 
-        {video && canWrite && (
+        {queueVideo && canWrite && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-4">
             {claimedByMe ? (
               <>
@@ -304,7 +449,7 @@ function ModVideoPreviewModal({
                     variant="danger"
                     leftIcon={<X className="size-3.5" />}
                     disabled={isReviewPending}
-                    onClick={() => onReject(video)}
+                    onClick={() => onReject(queueVideo)}
                   >
                     Từ chối
                   </Button>
@@ -312,7 +457,7 @@ function ModVideoPreviewModal({
                     size="sm"
                     leftIcon={<Check className="size-3.5" />}
                     isLoading={isReviewPending}
-                    onClick={() => onApprove(video)}
+                    onClick={() => onApprove(queueVideo)}
                   >
                     Duyệt
                   </Button>
@@ -320,11 +465,64 @@ function ModVideoPreviewModal({
               </>
             ) : (
               <span className="text-xs text-muted">
-                {video.claimed_by
-                  ? `Video đang được @${video.claimed_by.username} nhận duyệt.`
+                {queueVideo.claimed_by
+                  ? `Video đang được @${queueVideo.claimed_by.username} nhận duyệt.`
                   : 'Nhận duyệt video trong hàng đợi để mở thao tác Duyệt / Từ chối.'}
               </span>
             )}
+          </div>
+        )}
+
+        {reportGroup && canWrite && hasOpenReports && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-4">
+            <span className="text-xs text-muted">
+              Xác nhận xử lý sẽ đồng thời gỡ video sang trạng thái Bị từ chối.
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={isBulkReportPending}
+                onClick={() => onDismissAllReports(reportGroup.video.id)}
+              >
+                Bác bỏ tất cả
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                isLoading={isBulkReportPending}
+                onClick={() => onResolveAllReports(reportGroup.video.id)}
+              >
+                Xác nhận xử lý &amp; gỡ video
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {appealItem && canWrite && appealItem.status === AppealStatus.OPEN && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-4">
+            <span className="text-xs text-muted">
+              Sau khi xem video và lịch sử từ chối, chọn quyết định khiếu nại:
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="danger"
+                leftIcon={<X className="size-3.5" />}
+                disabled={isAppealPending}
+                onClick={() => onDecideAppeal(appealItem, AppealDecisionStatus.REJECTED)}
+              >
+                Từ chối
+              </Button>
+              <Button
+                size="sm"
+                leftIcon={<Check className="size-3.5" />}
+                disabled={isAppealPending}
+                onClick={() => onDecideAppeal(appealItem, AppealDecisionStatus.APPROVED)}
+              >
+                Chấp thuận
+              </Button>
+            </div>
           </div>
         )}
       </div>
@@ -347,7 +545,8 @@ function ModerationPage() {
   const [violationFilter, setViolationFilter] = useState<VideoViolationType | ''>('')
   const [appealStatus, setAppealStatus] = useState<AppealStatus>(AppealStatus.OPEN)
 
-  const [previewVideo, setPreviewVideo] = useState<ModerationVideoResponse | null>(null)
+  const [previewTarget, setPreviewTarget] = useState<ModPreviewTarget | null>(null)
+  const [expandedReportVideoIds, setExpandedReportVideoIds] = useState<Record<string, boolean>>({})
   const [rejectTarget, setRejectTarget] = useState<ModerationVideoResponse | null>(null)
   const [appealTarget, setAppealTarget] = useState<{
     appeal: ModerationAppealResponse
@@ -372,9 +571,9 @@ function ModerationPage() {
   })
 
   const reportsQuery = useQuery({
-    queryKey: modKeys.reports({ page, status: reportStatus, violation_type: violationFilter || undefined }),
+    queryKey: modKeys.groupedReports({ page, status: reportStatus, violation_type: violationFilter || undefined }),
     queryFn: () =>
-      moderationApi.listReports({
+      moderationApi.listGroupedReports({
         page,
         page_size: 20,
         status: reportStatus,
@@ -424,7 +623,7 @@ function ModerationPage() {
       moderationApi.createReview(videoId, { status, reject_reason }),
     onSuccess: () => {
       toast.success('Đã lưu quyết định kiểm duyệt.')
-      setPreviewVideo(null)
+      setPreviewTarget(null)
       setRejectTarget(null)
       rejectForm.reset()
       void queryClient.invalidateQueries({ queryKey: ['moderation', 'videos'] })
@@ -435,9 +634,32 @@ function ModerationPage() {
   const reportMutation = useMutation({
     mutationFn: ({ id, status }: { id: string; status: ReportResolutionStatus }) =>
       moderationApi.updateReport(id, status),
-    onSuccess: () => {
-      toast.success('Đã cập nhật trạng thái báo cáo.')
+    onSuccess: (_data, vars) => {
+      toast.success(
+        vars.status === ReportResolutionStatus.RESOLVED
+          ? 'Đã xác nhận báo cáo và gỡ video.'
+          : 'Đã bác bỏ báo cáo.',
+      )
       void queryClient.invalidateQueries({ queryKey: ['moderation', 'reports'] })
+      void queryClient.invalidateQueries({ queryKey: ['moderation', 'videos'] })
+    },
+    onError: (err) => toast.error(getErrorMessage(err)),
+  })
+
+  const bulkReportMutation = useMutation({
+    mutationFn: ({ videoId, status }: { videoId: string; status: ReportResolutionStatus }) =>
+      moderationApi.updateVideoReports(videoId, status),
+    onSuccess: (data) => {
+      toast.success(
+        data.status === ReportStatus.RESOLVED
+          ? `Đã xử lý ${data.updated_count} báo cáo và gỡ video.`
+          : `Đã bác bỏ ${data.updated_count} báo cáo.`,
+      )
+      setPreviewTarget((prev) =>
+        prev?.mode === 'report' && prev.group.video.id === data.video_id ? null : prev,
+      )
+      void queryClient.invalidateQueries({ queryKey: ['moderation', 'reports'] })
+      void queryClient.invalidateQueries({ queryKey: ['moderation', 'videos'] })
     },
     onError: (err) => toast.error(getErrorMessage(err)),
   })
@@ -465,8 +687,10 @@ function ModerationPage() {
     onSuccess: () => {
       toast.success('Đã xử lý khiếu nại.')
       setAppealTarget(null)
+      setPreviewTarget((prev) => (prev?.mode === 'appeal' ? null : prev))
       appealForm.reset()
       void queryClient.invalidateQueries({ queryKey: ['moderation', 'appeals'] })
+      void queryClient.invalidateQueries({ queryKey: ['moderation', 'videos'] })
     },
     onError: (err) => toast.error(getErrorMessage(err)),
   })
@@ -546,7 +770,12 @@ function ModerationPage() {
         const unclaimed = !row.claimed_by
         return (
           <div className="flex flex-wrap items-center gap-1.5">
-            <Button size="sm" variant="ghost" leftIcon={<Eye className="size-3.5" />} onClick={() => setPreviewVideo(row)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              leftIcon={<Eye className="size-3.5" />}
+              onClick={() => setPreviewTarget({ mode: 'queue', video: row })}
+            >
               Xem
             </Button>
             {canWrite && unclaimed && (
@@ -645,7 +874,10 @@ function ModerationPage() {
             <Select
               className="h-9 w-56 text-xs"
               value={violationFilter}
-              onChange={(event) => setViolationFilter(event.target.value as VideoViolationType | '')}
+              onChange={(event) => {
+                setViolationFilter(event.target.value as VideoViolationType | '')
+                void navigate({ to: '/moderation', search: { tab: ModTab.REPORTS, page: 1 } })
+              }}
             >
               <option value="">Tất cả loại vi phạm</option>
               {Object.entries(VIOLATION_TYPE_LABEL).map(([key, label]) => (
@@ -657,7 +889,10 @@ function ModerationPage() {
             <Select
               className="h-9 w-40 text-xs"
               value={reportStatus}
-              onChange={(event) => setReportStatus(event.target.value as ReportStatus)}
+              onChange={(event) => {
+                setReportStatus(event.target.value as ReportStatus)
+                void navigate({ to: '/moderation', search: { tab: ModTab.REPORTS, page: 1 } })
+              }}
             >
               <option value={ReportStatus.OPEN}>Đang mở</option>
               <option value={ReportStatus.RESOLVED}>Đã xử lý</option>
@@ -670,52 +905,191 @@ function ModerationPage() {
                 <EmptyState title="Không có báo cáo video nào" className="border-0 bg-transparent" />
               </div>
             ) : (
-              (reportsQuery.data?.items ?? []).map((report) => (
-                <div key={report.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <StatusBadge meta={REPORT_STATUS_META[report.status]} />
-                      <Badge tone="danger">{VIOLATION_TYPE_LABEL[report.violation_type]}</Badge>
-                      <span className="text-xs text-muted tabular-nums">{formatDateTime(report.created_at)}</span>
+              (reportsQuery.data?.items ?? []).map((group) => {
+                const isExpanded = Boolean(expandedReportVideoIds[group.video.id])
+                const violationSummary = summarizeViolations(group.reports)
+                const isBulkTargetPending =
+                  bulkReportMutation.isPending && bulkReportMutation.variables?.videoId === group.video.id
+                return (
+                  <div key={group.video.id} className="p-4">
+                    <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                      <div className="flex min-w-0 flex-1 gap-3.5">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewTarget({ mode: 'report', group })}
+                          className="group relative aspect-video w-28 shrink-0 overflow-hidden rounded-lg border border-border-subtle bg-stage sm:w-32"
+                          title="Bấm để xem video"
+                        >
+                          {group.video.thumbnail_url ? (
+                            <img
+                              src={group.video.thumbnail_url}
+                              alt={group.video.caption || 'Thumbnail video'}
+                              className="size-full object-cover transition-transform group-hover:scale-105"
+                            />
+                          ) : (
+                            <div className="flex size-full items-center justify-center text-muted">
+                              <Film className="size-5" />
+                            </div>
+                          )}
+                          <span className="absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 transition-opacity group-hover:opacity-100">
+                            <Play className="size-5 fill-white text-white" />
+                          </span>
+                        </button>
+
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge tone="warning" dot>
+                              {group.report_count} báo cáo
+                            </Badge>
+                            <StatusBadge meta={VIDEO_STATUS_META[group.video.status]} dot={false} />
+                            <StatusBadge meta={VISIBILITY_META[group.video.visibility]} dot={false} />
+                            <span className="text-xs text-muted tabular-nums">
+                              Mới nhất: {formatDateTime(group.latest_reported_at)}
+                            </span>
+                          </div>
+                          <p className="line-clamp-1 text-sm font-medium text-primary">
+                            {group.video.caption || group.video.id}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {violationSummary.map(({ type, count }) => (
+                              <Badge key={type} tone="danger">
+                                {VIOLATION_TYPE_LABEL[type]} ×{count}
+                              </Badge>
+                            ))}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-3 text-xs text-muted">
+                            <button
+                              type="button"
+                              onClick={() => setInspectUserId(group.video.owner.id)}
+                              className="hover:text-primary hover:underline"
+                            >
+                              Tác giả: @{group.video.owner.username}
+                            </button>
+                            <span className="tabular-nums">{formatDurationMs(group.video.video_duration_ms)}</span>
+                            <span className="tabular-nums">{formatBytes(group.video.size_bytes)}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 lg:shrink-0 lg:justify-end">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          leftIcon={<Eye className="size-3.5" />}
+                          onClick={() => setPreviewTarget({ mode: 'report', group })}
+                        >
+                          Xem video
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          leftIcon={isExpanded ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+                          onClick={() =>
+                            setExpandedReportVideoIds((prev) => ({
+                              ...prev,
+                              [group.video.id]: !prev[group.video.id],
+                            }))
+                          }
+                        >
+                          {isExpanded ? 'Thu gọn' : `Chi tiết (${group.report_count})`}
+                        </Button>
+                        {canWrite && reportStatus === ReportStatus.OPEN && (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="danger"
+                              isLoading={isBulkTargetPending}
+                              onClick={() =>
+                                bulkReportMutation.mutate({
+                                  videoId: group.video.id,
+                                  status: ReportResolutionStatus.RESOLVED,
+                                })
+                              }
+                            >
+                              Xác nhận xử lý tất cả
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled={isBulkTargetPending}
+                              onClick={() =>
+                                bulkReportMutation.mutate({
+                                  videoId: group.video.id,
+                                  status: ReportResolutionStatus.DISMISSED,
+                                })
+                              }
+                            >
+                              Bác bỏ tất cả
+                            </Button>
+                          </>
+                        )}
+                      </div>
                     </div>
-                    <p className="text-sm font-medium text-primary">
-                      Video: {report.video.caption || report.video.id}
-                    </p>
-                    {report.detail && <p className="text-xs text-secondary">“{report.detail}”</p>}
-                    <div className="flex flex-wrap items-center gap-3 text-xs text-muted">
-                      <button
-                        type="button"
-                        onClick={() => setInspectUserId(report.video.owner.id)}
-                        className="hover:text-primary hover:underline"
-                      >
-                        Tác giả: @{report.video.owner.username}
-                      </button>
-                      {report.reporter && <span>Người báo cáo: @{report.reporter.username}</span>}
-                    </div>
+
+                    {isExpanded && (
+                      <div className="mt-3.5 divide-y divide-border-subtle rounded-xl border border-border-subtle bg-surface-2/60">
+                        {group.reports.map((report) => {
+                          const isSinglePending =
+                            reportMutation.isPending && reportMutation.variables?.id === report.id
+                          return (
+                            <div
+                              key={report.id}
+                              className="flex flex-col gap-2.5 p-3 sm:flex-row sm:items-center sm:justify-between"
+                            >
+                              <div className="space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <StatusBadge meta={REPORT_STATUS_META[report.status]} dot={false} />
+                                  <Badge tone="danger">{VIOLATION_TYPE_LABEL[report.violation_type]}</Badge>
+                                  <span className="text-[11px] text-muted tabular-nums">
+                                    {formatDateTime(report.created_at)}
+                                  </span>
+                                </div>
+                                {report.detail && (
+                                  <p className="text-xs text-secondary">“{report.detail}”</p>
+                                )}
+                                <p className="text-[11px] text-muted">
+                                  {report.reporter
+                                    ? `Người báo cáo: @${report.reporter.username}`
+                                    : 'Người báo cáo: Tài khoản đã xóa'}
+                                </p>
+                              </div>
+                              {canWrite && report.status === ReportStatus.OPEN && (
+                                <div className="flex items-center gap-2">
+                                  <Button
+                                    size="sm"
+                                    isLoading={isSinglePending}
+                                    onClick={() =>
+                                      reportMutation.mutate({
+                                        id: report.id,
+                                        status: ReportResolutionStatus.RESOLVED,
+                                      })
+                                    }
+                                  >
+                                    Xác nhận xử lý
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    disabled={isSinglePending}
+                                    onClick={() =>
+                                      reportMutation.mutate({
+                                        id: report.id,
+                                        status: ReportResolutionStatus.DISMISSED,
+                                      })
+                                    }
+                                  >
+                                    Bác bỏ
+                                  </Button>
+                                </div>
+                              )}
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
                   </div>
-                  {canWrite && report.status === ReportStatus.OPEN && (
-                    <div className="flex items-center gap-2">
-                      <Button
-                        size="sm"
-                        onClick={() =>
-                          reportMutation.mutate({ id: report.id, status: ReportResolutionStatus.RESOLVED })
-                        }
-                      >
-                        Xác nhận xử lý
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() =>
-                          reportMutation.mutate({ id: report.id, status: ReportResolutionStatus.DISMISSED })
-                        }
-                      >
-                        Bác bỏ
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              ))
+                )
+              })
             )}
           </div>
           <Pagination
@@ -843,29 +1217,39 @@ function ModerationPage() {
                       <UserCheck className="size-3.5" /> Người khiếu nại: @{appeal.appellant.username}
                     </button>
                   </div>
-                  {canWrite && appeal.status === AppealStatus.OPEN && (
-                    <div className="flex items-center gap-2">
-                      <Button
-                        size="sm"
-                        onClick={() => {
-                          appealForm.reset()
-                          setAppealTarget({ appeal, decision: AppealDecisionStatus.APPROVED })
-                        }}
-                      >
-                        Chấp thuận
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="danger"
-                        onClick={() => {
-                          appealForm.reset()
-                          setAppealTarget({ appeal, decision: AppealDecisionStatus.REJECTED })
-                        }}
-                      >
-                        Từ chối
-                      </Button>
-                    </div>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      leftIcon={<Eye className="size-3.5" />}
+                      onClick={() => setPreviewTarget({ mode: 'appeal', appeal })}
+                    >
+                      Xem video
+                    </Button>
+                    {canWrite && appeal.status === AppealStatus.OPEN && (
+                      <>
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            appealForm.reset()
+                            setAppealTarget({ appeal, decision: AppealDecisionStatus.APPROVED })
+                          }}
+                        >
+                          Chấp thuận
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          onClick={() => {
+                            appealForm.reset()
+                            setAppealTarget({ appeal, decision: AppealDecisionStatus.REJECTED })
+                          }}
+                        >
+                          Từ chối
+                        </Button>
+                      </>
+                    )}
+                  </div>
                 </div>
               ))
             )}
@@ -882,19 +1266,31 @@ function ModerationPage() {
       )}
 
       <ModVideoPreviewModal
-        video={previewVideo}
+        target={previewTarget}
         canWrite={canWrite}
-        claimedByMe={Boolean(previewVideo && previewVideo.claimed_by?.id === user.id)}
+        currentUserId={user.id}
         isReviewPending={reviewMutation.isPending}
+        isBulkReportPending={bulkReportMutation.isPending}
+        isAppealPending={appealMutation.isPending}
         onApprove={(video) =>
           reviewMutation.mutate({ videoId: video.id, status: ModerationStatus.APPROVE })
         }
         onReject={(video) => {
-          setPreviewVideo(null)
+          setPreviewTarget(null)
           rejectForm.reset()
           setRejectTarget(video)
         }}
-        onClose={() => setPreviewVideo(null)}
+        onResolveAllReports={(videoId) =>
+          bulkReportMutation.mutate({ videoId, status: ReportResolutionStatus.RESOLVED })
+        }
+        onDismissAllReports={(videoId) =>
+          bulkReportMutation.mutate({ videoId, status: ReportResolutionStatus.DISMISSED })
+        }
+        onDecideAppeal={(appeal, decision) => {
+          appealForm.reset()
+          setAppealTarget({ appeal, decision })
+        }}
+        onClose={() => setPreviewTarget(null)}
       />
 
       <Modal open={Boolean(rejectTarget)} title="Từ chối video" onClose={() => setRejectTarget(null)}>

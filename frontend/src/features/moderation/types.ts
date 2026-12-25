@@ -75,6 +75,31 @@ export interface ModerationReportResponse {
   video: ModerationVideoInfoResponse
 }
 
+export interface ModerationVideoReportItemResponse {
+  id: string
+  video_id: string
+  reporter_id: string | null
+  reporter: ModerationUserResponse | null
+  violation_type: VideoViolationType
+  detail: string | null
+  status: ReportStatus
+  created_at: string
+}
+
+export interface ModerationReportedVideoItemResponse {
+  video: ModerationVideoResponse
+  report_count: number
+  latest_reported_at: string
+  reports: ModerationVideoReportItemResponse[]
+}
+
+export interface ModerationBulkReportUpdateResponse {
+  video_id: string
+  status: ReportStatus
+  updated_count: number
+  video_status: VideoStatus
+}
+
 export interface ModerationAppealResponse {
   id: string
   video_id: string
