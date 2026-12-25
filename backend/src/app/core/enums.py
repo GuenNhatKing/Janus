@@ -55,6 +55,12 @@ class VideoMimeType(str, Enum):
     MP4 = "video/mp4"
 
 
+class ThumbnailMimeType(str, Enum):
+    JPEG = "image/jpeg"
+    PNG = "image/png"
+    WEBP = "image/webp"
+
+
 class JobName(str, Enum):
     UPLOADING = "UPLOADING"
     TRANSCODING = "TRANSCODING"

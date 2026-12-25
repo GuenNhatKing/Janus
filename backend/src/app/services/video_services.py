@@ -21,6 +21,7 @@ from app.core.enums import (
     JobStatus,
     OutboxEventStatus,
     ReportStatus,
+    ThumbnailMimeType,
     UserRole,
     VideoStatus,
     VideoTrackingActionType,
@@ -100,7 +101,11 @@ from app.services.video_tracking_services import (
 )
 
 PRESIGNED_URL_EXPIRES_IN = 600
-THUMBNAIL_CONTENT_TYPE = "image/jpeg"
+THUMBNAIL_EXTENSIONS: dict[ThumbnailMimeType, Literal["jpg", "png", "webp"]] = {
+    ThumbnailMimeType.JPEG: "jpg",
+    ThumbnailMimeType.PNG: "png",
+    ThumbnailMimeType.WEBP: "webp",
+}
 PLAYLIST_PATH_PATTERN = r"(?:master\.m3u8|[0-9]+p/index\.m3u8)"
 MASTER_PLAYLIST_URI_PATTERN = r"[0-9]+p/index\.m3u8"
 SEGMENT_URI_PATTERN = r"segment_[0-9]{5}\.ts"
@@ -152,8 +157,19 @@ class VideoService:
         return f"raw/{video_id}/source.mp4"
 
     @staticmethod
-    def _get_thumbnail_path(video_id: UUID) -> str:
-        return f"hls/{video_id}/thumb.jpg"
+    def _get_thumbnail_path(
+        video_id: UUID,
+        mime_type: ThumbnailMimeType = ThumbnailMimeType.JPEG,
+    ) -> str:
+        extension = THUMBNAIL_EXTENSIONS[mime_type]
+        return f"hls/{video_id}/thumb.{extension}"
+
+    @classmethod
+    def _get_allowed_thumbnail_paths(cls, video_id: UUID) -> set[str]:
+        return {
+            cls._get_thumbnail_path(video_id, mime_type)
+            for mime_type in ThumbnailMimeType
+        }
 
     @staticmethod
     def _ensure_video_is_visible(
@@ -356,14 +372,15 @@ class VideoService:
         self,
         video_id: UUID,
         owner_id: UUID,
+        mime_type: ThumbnailMimeType = ThumbnailMimeType.JPEG,
     ) -> ThumbnailUploadResponse:
         video = await self._get_owned_video(video_id, owner_id)
         if video.status != VideoStatus.PUBLISHED:
             raise VideoThumbnailUpdateNotAllowedException()
-        thumbnail_path = self._get_thumbnail_path(video.id)
+        thumbnail_path = self._get_thumbnail_path(video.id, mime_type)
         upload_url = await self.storage_service.generate_presigned_upload_url(
             key=thumbnail_path,
-            content_type=THUMBNAIL_CONTENT_TYPE,
+            content_type=mime_type.value,
             expires_in=PRESIGNED_URL_EXPIRES_IN,
         )
         return ThumbnailUploadResponse(
@@ -677,8 +694,8 @@ class VideoService:
             if thumbnail_path is not None:
                 if video.status != VideoStatus.PUBLISHED:
                     raise VideoThumbnailUpdateNotAllowedException()
-                expected_path = self._get_thumbnail_path(video.id)
-                if thumbnail_path != expected_path:
+                allowed_paths = self._get_allowed_thumbnail_paths(video.id)
+                if thumbnail_path not in allowed_paths:
                     raise InvalidThumbnailPathException()
                 if not await self.storage_service.file_exists(thumbnail_path):
                     raise ThumbnailNotFoundException()

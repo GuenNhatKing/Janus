@@ -7,6 +7,7 @@ from app.core.constants import VIDEO_CAPTION_MAX_LENGTH
 from app.core.enums import (
     AppealStatus,
     ReportStatus,
+    ThumbnailMimeType,
     VideoMimeType,
     VideoStatus,
     VideoViolationType,
@@ -153,6 +154,12 @@ class VideoUploadCompleteResponse(BaseModel):
 class VideoPlaybackResponse(BaseModel):
     playback_url: str
     expires_in: int
+
+
+class ThumbnailUploadRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mime_type: ThumbnailMimeType = ThumbnailMimeType.JPEG
 
 
 class ThumbnailUploadResponse(BaseModel):

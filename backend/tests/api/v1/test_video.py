@@ -161,13 +161,50 @@ async def test_thumbnail_upload_url_and_update_video(
     video.published_at = datetime.now(timezone.utc)
     await db_session.commit()
 
-    # Owner xin URL thumbnail khi video đã PUBLISHED -> 200
+    # Owner xin URL thumbnail khi video đã PUBLISHED -> 200 (mặc định jpeg)
     res_thumb = await client.post(
         f"{VIDEO_PREFIX}/{video_id}/thumbnail/upload-url", headers=owner_headers
     )
     assert res_thumb.status_code == 200
     thumb_path = res_thumb.json()["thumbnail_path"]
     assert thumb_path == f"hls/{video_id}/thumb.jpg"
+
+    # Owner xin URL thumbnail với PNG -> 200
+    res_thumb_png = await client.post(
+        f"{VIDEO_PREFIX}/{video_id}/thumbnail/upload-url",
+        json={"mime_type": "image/png"},
+        headers=owner_headers,
+    )
+    assert res_thumb_png.status_code == 200
+    png_path = res_thumb_png.json()["thumbnail_path"]
+    assert png_path == f"hls/{video_id}/thumb.png"
+
+    # Owner xin URL thumbnail với WEBP -> 200
+    res_thumb_webp = await client.post(
+        f"{VIDEO_PREFIX}/{video_id}/thumbnail/upload-url",
+        json={"mime_type": "image/webp"},
+        headers=owner_headers,
+    )
+    assert res_thumb_webp.status_code == 200
+    assert res_thumb_webp.json()["thumbnail_path"] == f"hls/{video_id}/thumb.webp"
+
+    # mime_type không hợp lệ -> 422
+    res_thumb_invalid = await client.post(
+        f"{VIDEO_PREFIX}/{video_id}/thumbnail/upload-url",
+        json={"mime_type": "image/gif"},
+        headers=owner_headers,
+    )
+    assert res_thumb_invalid.status_code == 422
+
+    # Update thumbnail PNG đã tồn tại -> 200
+    fake_storage.files.add(png_path)
+    res_update_png = await client.patch(
+        f"{VIDEO_PREFIX}/{video_id}",
+        json={"thumbnail_path": png_path},
+        headers=owner_headers,
+    )
+    assert res_update_png.status_code == 200
+    assert res_update_png.json()["thumbnail_path"] == png_path
 
     # Update null cho visibility -> 422
     res_null = await client.patch(

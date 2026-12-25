@@ -10,10 +10,11 @@ from app.core.dependencies import (
     get_video_feed_service,
     get_video_service,
 )
-from app.core.enums import VideoStatus, VideoVisibility
+from app.core.enums import ThumbnailMimeType, VideoStatus, VideoVisibility
 from app.core.messages import VideoMessage
 from app.models.user import User
 from app.schemas.video import (
+    ThumbnailUploadRequest,
     ThumbnailUploadResponse,
     VideoAppealCreateRequest,
     VideoAppealResponse,
@@ -220,10 +221,14 @@ async def create_thumbnail_upload_url(
     video_id: UUID,
     current_user: Annotated[User, Depends(get_current_active_user)],
     video_service: Annotated[VideoService, Depends(get_video_service)],
+    payload: ThumbnailUploadRequest | None = None,
 ) -> ThumbnailUploadResponse:
     return await video_service.create_thumbnail_upload_url(
         video_id=video_id,
         owner_id=current_user.id,
+        mime_type=(
+            payload.mime_type if payload is not None else ThumbnailMimeType.JPEG
+        ),
     )
 
 

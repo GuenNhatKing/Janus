@@ -3,6 +3,8 @@ import type { MessageResponse, PaginatedResponse, PaginationParams } from '@/lib
 import type { VideoStatus, VideoViolationType, VideoVisibility } from '@/lib/enum-labels'
 import type { LabelResponse } from '@/features/labels/types'
 import type {
+  ThumbnailMimeType,
+  ThumbnailUploadPayload,
   ThumbnailUploadResponse,
   VideoAppealResponse,
   VideoCreatePayload,
@@ -60,10 +62,13 @@ export const videosApi = {
     )
   },
   async uploadThumbnail(videoId: string, file: File, onProgress?: (percent: number) => void): Promise<VideoResponse> {
-    const { upload_url, thumbnail_path } = await apiPost<ThumbnailUploadResponse>(
-      `/videos/${videoId}/thumbnail/upload-url`,
-    )
-    await uploadToPresignedUrl(upload_url, file, 'image/jpeg', onProgress)
+    const mimeType: ThumbnailMimeType =
+      file.type === 'image/png' || file.type === 'image/webp' ? file.type : 'image/jpeg'
+    const { upload_url, thumbnail_path } = await apiPost<
+      ThumbnailUploadResponse,
+      ThumbnailUploadPayload
+    >(`/videos/${videoId}/thumbnail/upload-url`, { mime_type: mimeType })
+    await uploadToPresignedUrl(upload_url, file, mimeType, onProgress)
     return videosApi.update(videoId, { thumbnail_path })
   },
   trackView(videoId: string, payload: VideoViewPayload) {

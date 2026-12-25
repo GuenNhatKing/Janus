@@ -59,6 +59,12 @@ export interface VideoPlaybackResponse {
   expires_in: number
 }
 
+export type ThumbnailMimeType = 'image/jpeg' | 'image/png' | 'image/webp'
+
+export interface ThumbnailUploadPayload {
+  mime_type?: ThumbnailMimeType
+}
+
 export interface ThumbnailUploadResponse {
   upload_url: string
   thumbnail_path: string
