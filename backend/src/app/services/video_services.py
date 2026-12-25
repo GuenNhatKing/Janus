@@ -101,7 +101,7 @@ from app.services.video_tracking_services import (
 )
 
 PRESIGNED_URL_EXPIRES_IN = 600
-THUMBNAIL_EXTENSIONS: dict[ThumbnailMimeType, Literal["jpg", "png", "webp"]] = {
+THUMBNAIL_EXTENSIONS: dict[ThumbnailMimeType, str] = {
     ThumbnailMimeType.JPEG: "jpg",
     ThumbnailMimeType.PNG: "png",
     ThumbnailMimeType.WEBP: "webp",
@@ -253,7 +253,7 @@ class VideoService:
                     "id": video_id,
                     "owner_id": owner.id,
                     "storage_path": storage_path,
-                    "mime_type": payload.mime_type,
+                    "mime_type": payload.mime_type.value,
                     "caption": payload.caption,
                     "description": payload.description,
                     "visibility": payload.visibility,
@@ -270,7 +270,7 @@ class VideoService:
             )
             upload_url = await self.storage_service.generate_presigned_upload_url(
                 key=storage_path,
-                content_type=payload.mime_type,
+                content_type=payload.mime_type.value,
                 expires_in=PRESIGNED_URL_EXPIRES_IN,
             )
             await self.db.commit()

@@ -37,11 +37,12 @@ async def test_create_video_success_and_rollback(
     video_id = UUID(body["video_id"])
     assert body["storage_path"] == f"raw/{video_id}/source.mp4"
     assert body["expires_in"] == 600
-    assert "upload_url" in body
+    assert "ct=video/mp4&" in body["upload_url"]
 
     video = await db_session.get(Video, video_id)
     assert video is not None
     assert video.status == VideoStatus.UPLOADING
+    assert video.mime_type == "video/mp4"
 
     jobs = (
         (
