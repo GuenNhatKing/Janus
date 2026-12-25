@@ -7,6 +7,7 @@ from fastapi.responses import Response
 from app.core.dependencies import (
     get_current_active_user,
     get_optional_current_active_user,
+    get_storage_service,
     get_video_feed_service,
     get_video_service,
 )
@@ -39,6 +40,8 @@ from app.schemas.video_tracking import (
     VideoViewCreateRequest,
     VideoViewResponse,
 )
+from app.api.v1.video_responses import get_video_response, get_video_responses
+from app.services.storage_services import StorageService
 from app.services.video_feed_services import VideoFeedService
 from app.services.video_services import VideoService
 
@@ -71,6 +74,7 @@ async def get_video_feed(
 async def get_videos(
     video_service: Annotated[VideoService, Depends(get_video_service)],
     current_user: Annotated[User | None, Depends(get_optional_current_active_user)],
+    storage_service: Annotated[StorageService, Depends(get_storage_service)],
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
     search: Annotated[str | None, Query(max_length=300)] = None,
@@ -92,7 +96,7 @@ async def get_videos(
         owner_id=owner_id,
     )
     return VideoListResponse(
-        items=[VideoResponse.model_validate(video) for video in result.items],
+        items=await get_video_responses(result.items, VideoResponse, storage_service),
         total=result.total,
         page=result.page,
         page_size=result.page_size,
@@ -413,12 +417,13 @@ async def get_video(
     video_id: UUID,
     video_service: Annotated[VideoService, Depends(get_video_service)],
     current_user: Annotated[User | None, Depends(get_optional_current_active_user)],
+    storage_service: Annotated[StorageService, Depends(get_storage_service)],
 ) -> VideoResponse:
     video = await video_service.get_video(
         video_id=video_id,
         current_user=current_user,
     )
-    return VideoResponse.model_validate(video)
+    return await get_video_response(video, VideoResponse, storage_service)
 
 
 @router.patch(
@@ -432,13 +437,14 @@ async def update_video(
     payload: VideoUpdateRequest,
     current_user: Annotated[User, Depends(get_current_active_user)],
     video_service: Annotated[VideoService, Depends(get_video_service)],
+    storage_service: Annotated[StorageService, Depends(get_storage_service)],
 ) -> VideoResponse:
     video = await video_service.update_video(
         video_id=video_id,
         owner_id=current_user.id,
         payload=payload,
     )
-    return VideoResponse.model_validate(video)
+    return await get_video_response(video, VideoResponse, storage_service)
 
 
 @router.delete(
