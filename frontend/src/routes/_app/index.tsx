@@ -25,7 +25,7 @@ const searchSchema = z.object({
   tab: z.enum(['videos', 'users']).optional(),
   page: pageParamSchema.optional(),
   videoId: z.string().optional(),
-  source: z.enum(['bookmarks']).optional(),
+  source: z.enum(['bookmarks', 'grid']).optional(),
 })
 
 export const Route = createFileRoute('/_app/')({
@@ -55,9 +55,11 @@ function HomeFeedPage() {
   const scrolledVideoKeyRef = useRef<string | null>(null)
 
   const effectiveView = view === 'video' ? 'video' : q || view === 'grid' ? 'grid' : 'video'
-  const isSearchVideoFeed = effectiveView === 'video' && Boolean(q)
   const isBookmarksVideoFeed = effectiveView === 'video' && source === 'bookmarks'
-  const isDefaultVideoFeed = effectiveView === 'video' && !isSearchVideoFeed && !isBookmarksVideoFeed
+  const isSearchVideoFeed = effectiveView === 'video' && Boolean(q) && !isBookmarksVideoFeed
+  const isGridVideoFeed = effectiveView === 'video' && !q && source === 'grid'
+  const isPublicListVideoFeed = isSearchVideoFeed || isGridVideoFeed
+  const isDefaultVideoFeed = effectiveView === 'video' && !isPublicListVideoFeed && !isBookmarksVideoFeed
   const labelsQuery = useLabels(20)
   const likedIdsQuery = useLikedVideoIds(isAuthenticated)
   const bookmarkedIdsQuery = useBookmarkedVideoIds(isAuthenticated)
@@ -92,7 +94,7 @@ function HomeFeedPage() {
         search: q,
         search_mode: q ? mode : 'keyword',
       }),
-    enabled: (Boolean(q) && !isBookmarksVideoFeed) || effectiveView === 'grid',
+    enabled: isPublicListVideoFeed || effectiveView === 'grid',
   })
 
   const bookmarksFeedQuery = useQuery({
@@ -131,7 +133,7 @@ function HomeFeedPage() {
       const seen = new Set(base.map((item) => item.id))
       return [...base, ...extra.filter((item) => !seen.has(item.id))]
     }
-    if (isSearchVideoFeed) {
+    if (isPublicListVideoFeed) {
       const base = publicVideosQuery.data?.items ?? []
       const extra = extraSearchState.key === searchContextKey ? extraSearchState.items : []
       if (extra.length === 0) return base
@@ -147,7 +149,7 @@ function HomeFeedPage() {
     bookmarksFeedQuery.data?.items,
     extraBookmarksState,
     bookmarksContextKey,
-    isSearchVideoFeed,
+    isPublicListVideoFeed,
     publicVideosQuery.data?.items,
     extraSearchState,
     searchContextKey,
@@ -251,7 +253,7 @@ function HomeFeedPage() {
     if (activeIndex < verticalItems.length - 3) return
     if (isBookmarksVideoFeed) {
       void loadMoreBookmarksFeed()
-    } else if (isSearchVideoFeed) {
+    } else if (isPublicListVideoFeed) {
       void loadMoreSearchFeed()
     } else if (isAuthenticated) {
       if (feedHasMore && !feedLoadingMore && feedQuery.data) {
@@ -265,7 +267,7 @@ function HomeFeedPage() {
     effectiveView,
     verticalItems.length,
     isBookmarksVideoFeed,
-    isSearchVideoFeed,
+    isPublicListVideoFeed,
     isAuthenticated,
     feedHasMore,
     feedLoadingMore,
@@ -357,12 +359,12 @@ function HomeFeedPage() {
   if (effectiveView === 'video') {
     const isLoading = isBookmarksVideoFeed
       ? authLoading || bookmarksFeedQuery.isLoading
-      : isSearchVideoFeed
+      : isPublicListVideoFeed
         ? publicVideosQuery.isLoading
         : authLoading || (isAuthenticated ? feedQuery.isLoading : guestVerticalQuery.isLoading)
     const activeError = isBookmarksVideoFeed
       ? bookmarksFeedQuery.error
-      : isSearchVideoFeed
+      : isPublicListVideoFeed
         ? publicVideosQuery.error
         : isAuthenticated
           ? feedQuery.error
@@ -379,7 +381,7 @@ function HomeFeedPage() {
             onClick={() =>
               isBookmarksVideoFeed
                 ? bookmarksFeedQuery.refetch()
-                : isSearchVideoFeed
+                : isPublicListVideoFeed
                   ? publicVideosQuery.refetch()
                   : isAuthenticated
                     ? feedQuery.refetch()
@@ -442,7 +444,7 @@ function HomeFeedPage() {
     return (
       <div className="flex h-[calc(100dvh-124px)] w-full lg:h-[calc(100dvh-60px)]">
         <div className="relative min-w-0 flex-1">
-          {(isSearchVideoFeed || isBookmarksVideoFeed) && (
+          {(isSearchVideoFeed || isGridVideoFeed || isBookmarksVideoFeed) && (
             <div className="absolute top-3 left-3 z-20 lg:top-4 lg:left-5">
               {isBookmarksVideoFeed ? (
                 <Link
@@ -453,7 +455,7 @@ function HomeFeedPage() {
                   <ArrowLeft className="size-3.5" />
                   <span>Đã lưu</span>
                 </Link>
-              ) : (
+              ) : isSearchVideoFeed ? (
                 <Link
                   to="/"
                   search={{ q, mode, view: 'grid', tab: 'videos', page }}
@@ -461,6 +463,15 @@ function HomeFeedPage() {
                 >
                   <ArrowLeft className="size-3.5 shrink-0" />
                   <span className="truncate">Kết quả: “{q}”</span>
+                </Link>
+              ) : (
+                <Link
+                  to="/"
+                  search={{ view: 'grid', tab: 'videos', page }}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-surface-1/90 px-3 py-1.5 text-xs font-medium text-primary shadow-md backdrop-blur-xs transition-colors hover:border-border-strong hover:bg-surface-2"
+                >
+                  <ArrowLeft className="size-3.5" />
+                  <span>Quay lại lưới</span>
                 </Link>
               )}
             </div>
@@ -693,6 +704,7 @@ function HomeFeedPage() {
                       view: 'video',
                       videoId: video.id,
                       page,
+                      source: q ? undefined : 'grid',
                     },
                   })
                 }
