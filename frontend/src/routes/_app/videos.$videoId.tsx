@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate, useRouter } from '@tanstack/react-router'
 import { ArrowLeft, Bookmark, Clock, Eye, Flag, Heart, MessageCircle, Pencil, UploadCloud } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { z } from 'zod'
 import { cn } from '@/lib/cn'
 import { getErrorMessage } from '@/lib/api-error'
@@ -63,7 +63,17 @@ function VideoDetailPage() {
   const followMutation = useFollowMutation(user?.id)
 
   const [commentOpen, setCommentOpen] = useState(false)
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true,
+  )
   const [reportOpen, setReportOpen] = useState(false)
+
+  useEffect(() => {
+    const mql = window.matchMedia('(min-width: 1024px)')
+    const onChange = (event: MediaQueryListEvent) => setIsDesktop(event.matches)
+    mql.addEventListener('change', onChange)
+    return () => mql.removeEventListener('change', onChange)
+  }, [])
   const [appealOpen, setAppealOpen] = useState(false)
   const [authPrompt, setAuthPrompt] = useState<string | null>(null)
   const [likedOverride, setLikedOverride] = useState<boolean | null>(null)
@@ -162,7 +172,9 @@ function VideoDetailPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-5 px-4 py-6 lg:px-6">
+    <div className="w-full lg:flex lg:h-[calc(100dvh-60px)]">
+      <div className="min-w-0 flex-1 lg:overflow-y-auto">
+        <div className="mx-auto w-full max-w-6xl space-y-5 px-4 py-6 lg:px-6">
       <div className="flex items-center justify-between gap-3">
         <button
           type="button"
@@ -195,7 +207,12 @@ function VideoDetailPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div
+        className={cn(
+          'grid grid-cols-1 gap-6',
+          !(commentOpen && isDesktop) && 'lg:grid-cols-[minmax(0,1fr)_360px]',
+        )}
+      >
         <div className="aspect-video w-full overflow-hidden rounded-2xl border border-border-subtle bg-stage shadow-xl lg:aspect-[16/10]">
           {playbackQuery.data?.playback_url ? (
             <HlsVideoPlayer
@@ -277,9 +294,11 @@ function VideoDetailPage() {
                 {formatCompactNumber(likeCount)}
               </Button>
               <Button
-                variant="secondary"
+                variant={commentOpen ? 'primary' : 'secondary'}
                 leftIcon={<MessageCircle className="size-4" />}
-                onClick={() => setCommentOpen(true)}
+                aria-label={commentOpen ? 'Đóng bình luận' : 'Mở bình luận'}
+                aria-pressed={commentOpen}
+                onClick={() => setCommentOpen((prev) => !prev)}
               >
                 {formatCompactNumber(video.comment_count)}
               </Button>
@@ -312,14 +331,34 @@ function VideoDetailPage() {
           onSeekToRange={handleSeekToRange}
         />
       )}
+        </div>
+      </div>
 
-      <CommentDrawer
-        open={commentOpen}
-        videoId={video.id}
-        allowComments={video.allow_comments}
-        commentCount={video.comment_count}
-        onClose={() => setCommentOpen(false)}
-      />
+      {commentOpen && (
+        isDesktop ? (
+          <aside className="flex h-full w-[360px] shrink-0 border-l border-border-subtle bg-surface-1 xl:w-[400px]">
+            <CommentDrawer
+              key={video.id}
+              open
+              variant="panel"
+              videoId={video.id}
+              allowComments={video.allow_comments}
+              commentCount={video.comment_count}
+              onClose={() => setCommentOpen(false)}
+            />
+          </aside>
+        ) : (
+          <CommentDrawer
+            key={`mobile-${video.id}`}
+            open
+            variant="drawer"
+            videoId={video.id}
+            allowComments={video.allow_comments}
+            commentCount={video.comment_count}
+            onClose={() => setCommentOpen(false)}
+          />
+        )
+      )}
 
       <ReportDialog
         open={reportOpen}
