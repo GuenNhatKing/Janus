@@ -48,6 +48,7 @@ class ModerationVideoInfoResponse(BaseModel):
     caption: str | None
     status: VideoStatus
     visibility: VideoVisibility
+    thumbnail_url: str | None = None
 
 
 class ModerationReportResponse(BaseModel):

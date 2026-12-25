@@ -35,6 +35,7 @@ from app.schemas.moderation import (
     ModerationReviewResponse,
     ModerationTargetUserResponse,
     ModerationUserResponse,
+    ModerationVideoInfoResponse,
     ModerationVideoListResponse,
     ModerationVideoReportItemResponse,
     ModerationVideoResponse,
@@ -47,6 +48,7 @@ from app.schemas.video import VideoMessageResponse
 from app.api.v1.video_responses import get_video_response, get_video_responses
 from app.services.moderation_services import ModerationService
 from app.services.storage_services import StorageService
+from app.services.thumbnail_services import get_thumbnail_download_urls
 
 
 async def _sign_moderation_user_avatars(
@@ -58,6 +60,21 @@ async def _sign_moderation_user_avatars(
     )
     for user, avatar_url in zip(users, avatar_urls, strict=True):
         user.avatar_url = avatar_url
+
+
+async def _sign_moderation_video_info_thumbnails(
+    video_infos: list[ModerationVideoInfoResponse],
+    thumbnail_paths: list[str | None],
+    storage_service: StorageService,
+) -> None:
+    if not video_infos:
+        return
+    thumbnail_urls = await get_thumbnail_download_urls(
+        storage_service=storage_service,
+        thumbnail_paths=thumbnail_paths,
+    )
+    for info, thumbnail_url in zip(video_infos, thumbnail_urls, strict=True):
+        info.thumbnail_url = thumbnail_url
 
 
 router = APIRouter(
@@ -615,6 +632,7 @@ async def get_moderation_appeals(
         Depends(get_moderation_service),
     ],
     current_user: Annotated[User, Depends(get_current_moderator_or_admin)],
+    storage_service: Annotated[StorageService, Depends(get_storage_service)],
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
     appeal_status: Annotated[
@@ -643,6 +661,11 @@ async def get_moderation_appeals(
         page_size=result.page_size,
         total_pages=result.total_pages,
     )
+    await _sign_moderation_video_info_thumbnails(
+        [appeal.video for appeal in response.items],
+        [appeal.video.thumbnail_path for appeal in result.items],
+        storage_service,
+    )
     await _sign_moderation_user_avatars(
         [
             user
@@ -668,9 +691,15 @@ async def get_moderation_appeal(
         Depends(get_moderation_service),
     ],
     current_user: Annotated[User, Depends(get_current_moderator_or_admin)],
+    storage_service: Annotated[StorageService, Depends(get_storage_service)],
 ) -> ModerationAppealResponse:
     appeal = await moderation_service.get_appeal(appeal_id)
     response = ModerationAppealResponse.model_validate(appeal)
+    await _sign_moderation_video_info_thumbnails(
+        [response.video],
+        [appeal.video.thumbnail_path],
+        storage_service,
+    )
     await _sign_moderation_user_avatars(
         [
             user
@@ -700,6 +729,7 @@ async def update_moderation_appeal(
         ModerationService,
         Depends(get_moderation_service),
     ],
+    storage_service: Annotated[StorageService, Depends(get_storage_service)],
 ) -> ModerationAppealResponse:
     appeal = await moderation_service.update_appeal(
         appeal_id=appeal_id,
@@ -707,6 +737,11 @@ async def update_moderation_appeal(
         payload=payload,
     )
     response = ModerationAppealResponse.model_validate(appeal)
+    await _sign_moderation_video_info_thumbnails(
+        [response.video],
+        [appeal.video.thumbnail_path],
+        storage_service,
+    )
     await _sign_moderation_user_avatars(
         [
             user
