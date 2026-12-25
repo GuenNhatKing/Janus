@@ -4,6 +4,70 @@ import { useEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/cn'
 import { formatDurationSeconds } from '@/lib/format'
 
+const MUTED_STORAGE_KEY = 'janus.player_muted'
+const VOLUME_STORAGE_KEY = 'janus.player_volume'
+const DEFAULT_VOLUME = 0.7
+
+type AudioPrefs = {
+  muted: boolean | null
+  volume: number
+}
+
+function readStoredMuted(): boolean | null {
+  try {
+    const raw = localStorage.getItem(MUTED_STORAGE_KEY)
+    if (raw === 'true') return true
+    if (raw === 'false') return false
+    return null
+  } catch {
+    return null
+  }
+}
+
+function readStoredVolume(): number {
+  try {
+    const raw = localStorage.getItem(VOLUME_STORAGE_KEY)
+    if (raw === null) return DEFAULT_VOLUME
+    const parsed = Number(raw)
+    if (!Number.isFinite(parsed)) return DEFAULT_VOLUME
+    return Math.min(1, Math.max(0, parsed))
+  } catch {
+    return DEFAULT_VOLUME
+  }
+}
+
+let audioPrefs: AudioPrefs = {
+  muted: typeof window === 'undefined' ? null : readStoredMuted(),
+  volume: typeof window === 'undefined' ? DEFAULT_VOLUME : readStoredVolume(),
+}
+
+const audioPrefsListeners = new Set<() => void>()
+
+function emitAudioPrefs(): void {
+  for (const listener of audioPrefsListeners) listener()
+}
+
+function saveMutedPref(next: boolean): void {
+  audioPrefs = { ...audioPrefs, muted: next }
+  try {
+    localStorage.setItem(MUTED_STORAGE_KEY, String(next))
+  } catch {
+    // Ignore storage errors (e.g. privacy mode or quota exceeded).
+  }
+  emitAudioPrefs()
+}
+
+function saveVolumePref(next: number): void {
+  const clamped = Math.min(1, Math.max(0, next))
+  audioPrefs = { ...audioPrefs, volume: clamped }
+  try {
+    localStorage.setItem(VOLUME_STORAGE_KEY, String(clamped))
+  } catch {
+    // Ignore storage errors (e.g. privacy mode or quota exceeded).
+  }
+  emitAudioPrefs()
+}
+
 export interface HlsVideoPlayerProps {
   src: string | null | undefined
   thumbnailUrl?: string | null
@@ -36,23 +100,40 @@ export function HlsVideoPlayer({
   const wrapperRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
   const autoPlayRef = useRef(autoPlay)
-  const mutedRef = useRef(mutedProp ?? autoPlay)
+  const initialMuted = mutedProp ?? audioPrefs.muted ?? autoPlay
+  const mutedRef = useRef(initialMuted)
   const initialTimeRef = useRef(initialTime)
   const readyRef = useRef(false)
   const stopAtTimeRef = useRef<number | null>(null)
   const onNeedRefreshRef = useRef(onNeedRefreshUrl)
 
-  const [internalMuted, setInternalMuted] = useState(mutedProp ?? autoPlay)
+  const [internalMuted, setInternalMuted] = useState(initialMuted)
   const [playing, setPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
-  const [volume, setVolume] = useState(0.7)
+  const [volume, setVolume] = useState(audioPrefs.volume)
   const [errorState, setErrorState] = useState<{ src: string; message: string } | null>(null)
   const [fullscreen, setFullscreen] = useState(false)
 
   const muted = mutedProp ?? internalMuted
   const poster = thumbnailUrl ?? undefined
   const error = errorState && errorState.src === src ? errorState.message : null
+
+  useEffect(() => {
+    const sync = () => {
+      if (mutedProp === undefined && audioPrefs.muted !== null) {
+        mutedRef.current = audioPrefs.muted
+        setInternalMuted(audioPrefs.muted)
+        if (videoRef.current) videoRef.current.muted = audioPrefs.muted
+      }
+      setVolume(audioPrefs.volume)
+      if (videoRef.current) videoRef.current.volume = audioPrefs.volume
+    }
+    audioPrefsListeners.add(sync)
+    return () => {
+      audioPrefsListeners.delete(sync)
+    }
+  }, [mutedProp])
 
   useEffect(() => {
     autoPlayRef.current = autoPlay
@@ -70,6 +151,9 @@ export function HlsVideoPlayer({
     mutedRef.current = next
     setInternalMuted(next)
     onMutedChange?.(next)
+    if (mutedProp === undefined) {
+      saveMutedPref(next)
+    }
     if (videoRef.current) videoRef.current.muted = next
   }
 
@@ -359,6 +443,7 @@ export function HlsVideoPlayer({
                 onChange={(event) => {
                   const next = Number(event.target.value)
                   setVolume(next)
+                  saveVolumePref(next)
                   setMuted(next === 0)
                 }}
                 className="hidden h-1 w-16 cursor-pointer appearance-none rounded-full bg-white/25 accent-brand sm:block"
