@@ -21,6 +21,7 @@ from app.services.auth_services import AuthService
 from app.services.email_services import EmailService
 from app.services.label_services import LabelService
 from app.services.moderation_services import ModerationService
+from app.services.notification_services import NotificationService
 from app.services.redis_services import RedisService
 from app.services.storage_services import StorageService
 from app.services.user_services import UserService
@@ -92,6 +93,14 @@ def get_moderation_service(
     redis_service: Annotated[RedisService, Depends(get_redis_service)],
 ) -> ModerationService:
     return ModerationService(db, storage_service, redis_service)
+
+
+def get_notification_service(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    storage_service: Annotated[StorageService, Depends(get_storage_service)],
+    redis_service: Annotated[RedisService, Depends(get_redis_service)],
+) -> NotificationService:
+    return NotificationService(db, storage_service, redis_service)
 
 
 def get_video_feed_service(

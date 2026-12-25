@@ -11,6 +11,7 @@ from app.api.v1.moderation import (
     user_moderation_router,
 )
 from app.api.v1.moderation import router as moderation_router
+from app.api.v1.notification import router as notification_router
 from app.api.v1.user import router as user_router
 from app.api.v1.video import router as video_router
 
@@ -25,5 +26,6 @@ api_router.include_router(comment_moderation_router)
 api_router.include_router(report_moderation_router)
 api_router.include_router(appeal_moderation_router)
 api_router.include_router(user_moderation_router)
+api_router.include_router(notification_router)
 api_router.include_router(user_router)
 api_router.include_router(video_router)
