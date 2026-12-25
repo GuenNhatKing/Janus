@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from '@tanstack/react-router'
+import { createFileRoute, Link, useNavigate, useRouter } from '@tanstack/react-router'
 import { ArrowLeft, Bookmark, Clock, Eye, Flag, Heart, MessageCircle, Pencil, UploadCloud } from 'lucide-react'
 import { useState } from 'react'
 import { z } from 'zod'
@@ -34,6 +34,8 @@ export const Route = createFileRoute('/_app/videos/$videoId')({
 function VideoDetailPage() {
   const { videoId } = Route.useParams()
   const { t: startTime } = Route.useSearch()
+  const navigate = useNavigate()
+  const router = useRouter()
   const { user, isAuthenticated } = useAuth()
   const toast = useToast()
   const videoQuery = useVideoDetail(videoId)
@@ -75,6 +77,14 @@ function VideoDetailPage() {
   }
 
   const isOwner = user?.id === video.owner_id
+
+  function handleBack(): void {
+    if (router.history.canGoBack()) {
+      router.history.back()
+    } else {
+      void navigate({ to: '/' })
+    }
+  }
 
   async function toggleLike(): Promise<void> {
     if (!isAuthenticated) return setAuthPrompt('thích video này')
@@ -122,9 +132,13 @@ function VideoDetailPage() {
   return (
     <div className="mx-auto w-full max-w-6xl space-y-5 px-4 py-6 lg:px-6">
       <div className="flex items-center justify-between gap-3">
-        <Link to="/" className="inline-flex items-center gap-1.5 text-sm text-secondary hover:text-primary">
+        <button
+          type="button"
+          onClick={handleBack}
+          className="inline-flex items-center gap-1.5 text-sm text-secondary hover:text-primary"
+        >
           <ArrowLeft className="size-4" /> Quay lại
-        </Link>
+        </button>
         <div className="flex items-center gap-2">
           {video.status !== VideoStatus.PUBLISHED && <StatusBadge meta={VIDEO_STATUS_META[video.status]} />}
           {isOwner && video.status === VideoStatus.UPLOADING && (
