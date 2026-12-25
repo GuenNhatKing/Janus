@@ -59,7 +59,10 @@ from app.repositories.video_appeal import VideoAppealRepository
 from app.repositories.video_comment import VideoCommentRepository
 from app.repositories.video_comment_report import VideoCommentReportRepository
 from app.repositories.video_label import VideoLabelRepository
-from app.repositories.video_report import VideoReportRepository
+from app.repositories.video_report import (
+    GroupedVideoReportsPage,
+    VideoReportRepository,
+)
 from app.schemas.moderation import (
     ModerationAppealUpdateRequest,
     ModerationReportUpdateRequest,
@@ -236,11 +239,74 @@ class ModerationService:
             reporter_id=reporter_id,
         )
 
+    async def list_grouped_reports(
+        self,
+        page: int,
+        page_size: int,
+        report_status: ReportStatus,
+        violation_type: VideoViolationType | None,
+    ) -> GroupedVideoReportsPage:
+        return await self.report_repo.get_grouped_moderation_reports(
+            page=page,
+            page_size=page_size,
+            report_status=report_status,
+            violation_type=violation_type,
+        )
+
     async def get_report(self, report_id: UUID) -> VideoReport:
         report = await self.report_repo.get_for_moderation(report_id)
         if report is None:
             raise VideoReportNotFoundException()
         return report
+
+    async def _reject_reported_video_if_needed(
+        self,
+        video: Video,
+        moderator: User,
+    ) -> bool:
+        if video.status == VideoStatus.REJECTED:
+            return False
+
+        reason = UserEnforcementMessage.VIDEO_REPORT_REJECTED_REASON.value
+        video.status = VideoStatus.REJECTED
+        video.claimed_by_id = None
+        video.claimed_at = None
+        await self.review_repo.create(
+            {
+                "video_id": video.id,
+                "moderator_id": moderator.id,
+                "status": ModerationStatus.REJECT,
+                "reject_reason": reason,
+            }
+        )
+        await self.user_action_repo.create(
+            {
+                "user_id": video.owner_id,
+                "moderator_id": moderator.id,
+                "action_type": UserModerationActionType.VIDEO_REJECTED,
+                "reason": reason,
+                "video_id": video.id,
+            }
+        )
+        await self.audit_repo.create(
+            {
+                "actor_id": moderator.id,
+                "actor_role": moderator.role,
+                "actor_username": moderator.username,
+                "action": AuditAction.VIDEO_REJECTED,
+                "target_type": AuditTargetType.VIDEO,
+                "target_id": video.id,
+                "details": {"source": "VIDEO_REPORT"},
+            }
+        )
+        await self.outbox_repo.create(
+            {
+                "task_name": VIDEO_EMBEDDING_SYNC_TASK,
+                "payload": {"video_id": str(video.id)},
+                "status": OutboxEventStatus.PENDING,
+            }
+        )
+        return True
 
     async def update_report_status(
         self,
@@ -254,6 +320,10 @@ class ModerationService:
         if report.status != ReportStatus.OPEN:
             raise VideoReportAlreadyProcessedException()
 
+        video_id = report.video_id
+        is_resolved = payload.status.value == ReportStatus.RESOLVED.value
+        video_rejected = False
+
         try:
             report.status = ReportStatus(payload.status.value)
             await self.audit_repo.create(
@@ -263,7 +333,7 @@ class ModerationService:
                     "actor_username": moderator.username,
                     "action": (
                         AuditAction.VIDEO_REPORT_RESOLVED
-                        if payload.status.value == ReportStatus.RESOLVED.value
+                        if is_resolved
                         else AuditAction.VIDEO_REPORT_DISMISSED
                     ),
                     "target_type": AuditTargetType.VIDEO_REPORT,
@@ -271,12 +341,78 @@ class ModerationService:
                     "details": {"status": payload.status.value},
                 }
             )
+            if is_resolved:
+                video = await self.video_repo.get_by_id_for_update(video_id)
+                if video is not None and video.deleted_at is None:
+                    video_rejected = await self._reject_reported_video_if_needed(
+                        video=video,
+                        moderator=moderator,
+                    )
             await self.db.commit()
         except Exception:
             await self.db.rollback()
             raise
 
+        if video_rejected:
+            await self._sync_feed_index(video_id)
+
         return await self.get_report(report_id)
+
+    async def update_video_reports_status(
+        self,
+        video_id: UUID,
+        moderator: User,
+        payload: ModerationReportUpdateRequest,
+    ) -> tuple[int, VideoStatus]:
+        video = await self.video_repo.get_by_id_for_update(video_id)
+        if video is None or video.deleted_at is not None:
+            raise VideoNotFoundException()
+
+        reports = await self.report_repo.get_open_by_video_id_for_update(video_id)
+        if not reports:
+            raise VideoReportAlreadyProcessedException()
+
+        is_resolved = payload.status.value == ReportStatus.RESOLVED.value
+        target_status = ReportStatus(payload.status.value)
+        video_rejected = False
+
+        try:
+            for report in reports:
+                report.status = target_status
+                await self.audit_repo.create(
+                    {
+                        "actor_id": moderator.id,
+                        "actor_role": moderator.role,
+                        "actor_username": moderator.username,
+                        "action": (
+                            AuditAction.VIDEO_REPORT_RESOLVED
+                            if is_resolved
+                            else AuditAction.VIDEO_REPORT_DISMISSED
+                        ),
+                        "target_type": AuditTargetType.VIDEO_REPORT,
+                        "target_id": report.id,
+                        "details": {
+                            "status": payload.status.value,
+                            "video_id": str(video_id),
+                            "bulk": True,
+                        },
+                    }
+                )
+            if is_resolved:
+                video_rejected = await self._reject_reported_video_if_needed(
+                    video=video,
+                    moderator=moderator,
+                )
+            final_video_status = video.status
+            await self.db.commit()
+        except Exception:
+            await self.db.rollback()
+            raise
+
+        if video_rejected:
+            await self._sync_feed_index(video_id)
+
+        return len(reports), final_video_status
 
     async def list_appeals(
         self,

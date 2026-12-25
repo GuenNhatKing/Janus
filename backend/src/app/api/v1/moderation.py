@@ -22,17 +22,21 @@ from app.schemas.moderation import (
     ModerationAppealListResponse,
     ModerationAppealResponse,
     ModerationAppealUpdateRequest,
+    ModerationBulkReportUpdateResponse,
     ModerationCommentListResponse,
     ModerationCommentResponse,
     ModerationReportListResponse,
     ModerationReportResponse,
     ModerationReportUpdateRequest,
+    ModerationReportedVideoItemResponse,
+    ModerationReportedVideoListResponse,
     ModerationReviewCreateRequest,
     ModerationReviewListResponse,
     ModerationReviewResponse,
     ModerationTargetUserResponse,
     ModerationUserResponse,
     ModerationVideoListResponse,
+    ModerationVideoReportItemResponse,
     ModerationVideoResponse,
     UserModerationActionResponse,
     UserModerationHistoryResponse,
@@ -434,6 +438,104 @@ async def get_moderation_reports(
         moderation_service,
     )
     return response
+
+
+@report_moderation_router.get(
+    "/videos",
+    response_model=ModerationReportedVideoListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Lấy danh sách báo cáo video gom nhóm theo video",
+)
+async def get_grouped_moderation_reports(
+    moderation_service: Annotated[
+        ModerationService,
+        Depends(get_moderation_service),
+    ],
+    current_user: Annotated[User, Depends(get_current_moderator_or_admin)],
+    storage_service: Annotated[StorageService, Depends(get_storage_service)],
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    report_status: Annotated[
+        ReportStatus,
+        Query(alias="status"),
+    ] = ReportStatus.OPEN,
+    violation_type: VideoViolationType | None = None,
+) -> ModerationReportedVideoListResponse:
+    result = await moderation_service.list_grouped_reports(
+        page=page,
+        page_size=page_size,
+        report_status=report_status,
+        violation_type=violation_type,
+    )
+    videos = [video for video, _ in result.items]
+    video_responses = await get_video_responses(
+        videos,
+        ModerationVideoResponse,
+        storage_service,
+    )
+    items = [
+        ModerationReportedVideoItemResponse(
+            video=video_response,
+            report_count=len(reports),
+            latest_reported_at=max(r.created_at for r in reports),
+            reports=[
+                ModerationVideoReportItemResponse.model_validate(report)
+                for report in reports
+            ],
+        )
+        for video_response, (_, reports) in zip(
+            video_responses, result.items, strict=True
+        )
+    ]
+    await _sign_moderation_user_avatars(
+        [
+            user
+            for item in items
+            for user in (
+                [item.video.owner]
+                + ([item.video.claimed_by] if item.video.claimed_by is not None else [])
+                + [r.reporter for r in item.reports if r.reporter is not None]
+            )
+        ],
+        moderation_service,
+    )
+    return ModerationReportedVideoListResponse(
+        items=items,
+        total=result.total,
+        page=result.page,
+        page_size=result.page_size,
+        total_pages=result.total_pages,
+    )
+
+
+@report_moderation_router.patch(
+    "/videos/{video_id}",
+    response_model=ModerationBulkReportUpdateResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Cập nhật hàng loạt báo cáo đang mở của một video",
+)
+async def update_grouped_moderation_reports(
+    video_id: UUID,
+    payload: ModerationReportUpdateRequest,
+    current_moderator: Annotated[User, Depends(get_current_moderator)],
+    moderation_service: Annotated[
+        ModerationService,
+        Depends(get_moderation_service),
+    ],
+) -> ModerationBulkReportUpdateResponse:
+    updated_count, video_status = (
+        await moderation_service.update_video_reports_status(
+            video_id=video_id,
+            moderator=current_moderator,
+            payload=payload,
+        )
+    )
+    return ModerationBulkReportUpdateResponse(
+        video_id=video_id,
+        status=ReportStatus(payload.status.value),
+        updated_count=updated_count,
+        video_status=video_status,
+    )
 
 
 @report_moderation_router.get(

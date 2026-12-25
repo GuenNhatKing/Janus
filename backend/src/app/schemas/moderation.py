@@ -172,6 +172,41 @@ class ModerationVideoListResponse(BaseModel):
     total_pages: int
 
 
+class ModerationVideoReportItemResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    video_id: UUID
+    reporter_id: UUID | None
+    reporter: ModerationUserResponse | None
+    violation_type: VideoViolationType
+    detail: str | None
+    status: ReportStatus
+    created_at: datetime
+
+
+class ModerationReportedVideoItemResponse(BaseModel):
+    video: ModerationVideoResponse
+    report_count: int
+    latest_reported_at: datetime
+    reports: list[ModerationVideoReportItemResponse]
+
+
+class ModerationReportedVideoListResponse(BaseModel):
+    items: list[ModerationReportedVideoItemResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+
+
+class ModerationBulkReportUpdateResponse(BaseModel):
+    video_id: UUID
+    status: ReportStatus
+    updated_count: int
+    video_status: VideoStatus
+
+
 class ModerationReviewResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

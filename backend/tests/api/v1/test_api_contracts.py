@@ -54,8 +54,11 @@ from app.schemas.admin import (
 from app.schemas.auth import TokenResponse, UserResponse
 from app.schemas.moderation import (
     ModerationAppealResponse,
+    ModerationBulkReportUpdateResponse,
     ModerationCommentResponse,
     ModerationReportResponse,
+    ModerationReportedVideoItemResponse,
+    ModerationVideoReportItemResponse,
     ModerationVideoResponse,
     UserModerationHistoryResponse,
 )
@@ -122,7 +125,7 @@ async def test_health_and_openapi_schema_contract(client: AsyncClient):
         for method in path_item
         if method.lower() in {"get", "post", "put", "patch", "delete"}
     )
-    assert total_operations == 86
+    assert total_operations == 88
 
 
 @pytest.mark.asyncio
@@ -336,6 +339,23 @@ async def test_core_dto_response_contracts(
     )
     assert mod_reports["items"][0]["status"] == ReportStatus.OPEN.value
     assert mod_reports["items"][0]["id"] == report_body["id"]
+
+    mod_grouped_reports = (
+        await client.get(f"{MOD_REPORT_PREFIX}/videos", headers=mod_headers)
+    ).json()
+    assert set(mod_grouped_reports.keys()) == PAGINATION_KEYS
+    assert set(mod_grouped_reports["items"][0].keys()) == set(
+        ModerationReportedVideoItemResponse.model_fields.keys()
+    )
+    assert set(mod_grouped_reports["items"][0]["reports"][0].keys()) == set(
+        ModerationVideoReportItemResponse.model_fields.keys()
+    )
+    assert set(ModerationBulkReportUpdateResponse.model_fields.keys()) == {
+        "video_id",
+        "status",
+        "updated_count",
+        "video_status",
+    }
 
     mod_comments = (
         await client.get(MOD_COMMENT_PREFIX, headers=mod_headers)

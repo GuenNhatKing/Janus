@@ -12,17 +12,20 @@ from helpers import (
     set_video_status,
 )
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.enums import (
     AppealStatus,
     ModerationStatus,
     ReportStatus,
+    UserModerationActionType,
     UserRole,
     VideoStatus,
     VideoViolationType,
 )
 from app.models.moderation_review import ModerationReview
+from app.models.user_moderation_action import UserModerationAction
 from app.models.video import Video
 
 OWNER_DATA = make_user_data("owneruser", "owner@example.com", "Owner User")
@@ -252,7 +255,7 @@ async def test_moderation_reports_list_detail_and_update(
         )
     ).status_code == 422
 
-    # Cập nhật trạng thái thành RESOLVED -> 200
+    # Cập nhật trạng thái thành RESOLVED -> 200 và đồng thời chuyển video sang REJECTED
     res_update = await client.patch(
         f"{MOD_REPORT_PREFIX}/{report_1_id}",
         json={"status": ReportStatus.RESOLVED.value},
@@ -260,8 +263,39 @@ async def test_moderation_reports_list_detail_and_update(
     )
     assert res_update.status_code == 200
     assert res_update.json()["status"] == ReportStatus.RESOLVED.value
+    vid_1_db = await db_session.get(Video, vid_1)
+    await db_session.refresh(vid_1_db)
+    assert vid_1_db.status == VideoStatus.REJECTED
 
-    # Cập nhật report_2 thành DISMISSED -> 200
+    reviews_1 = (
+        (
+            await db_session.execute(
+                select(ModerationReview).where(ModerationReview.video_id == vid_1)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(reviews_1) == 1
+    assert reviews_1[0].status == ModerationStatus.REJECT
+    assert reviews_1[0].moderator_id == UUID(mod_id)
+
+    actions_1 = (
+        (
+            await db_session.execute(
+                select(UserModerationAction).where(
+                    UserModerationAction.video_id == vid_1,
+                    UserModerationAction.action_type
+                    == UserModerationActionType.VIDEO_REJECTED,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(actions_1) == 1
+
+    # Cập nhật report_2 thành DISMISSED -> 200 và giữ nguyên video PUBLISHED
     res_dismiss = await client.patch(
         f"{MOD_REPORT_PREFIX}/{report_2_id}",
         json={"status": ReportStatus.DISMISSED.value},
@@ -269,6 +303,9 @@ async def test_moderation_reports_list_detail_and_update(
     )
     assert res_dismiss.status_code == 200
     assert res_dismiss.json()["status"] == ReportStatus.DISMISSED.value
+    vid_2_db = await db_session.get(Video, vid_2)
+    await db_session.refresh(vid_2_db)
+    assert vid_2_db.status == VideoStatus.PUBLISHED
 
     # Report đã xử lý rồi -> cập nhật lại nhận 409
     assert (
@@ -466,3 +503,175 @@ async def test_moderation_appeals_list_detail_and_decision(
     )
     assert res_approved.status_code == 200
     assert [a["id"] for a in res_approved.json()["items"]] == [appeal_1_id]
+
+
+@pytest.mark.asyncio
+async def test_grouped_moderation_reports_and_bulk_update(
+    client: AsyncClient, db_session: AsyncSession
+):
+    owner_headers, _ = await register_and_login(client, db_session, OWNER_DATA)
+    rep_1_headers, _ = await register_and_login(client, db_session, REPORTER_1_DATA)
+    rep_2_headers, _ = await register_and_login(client, db_session, REPORTER_2_DATA)
+    mod_1_headers, mod_1_id = await register_and_login(client, db_session, MOD_1_DATA)
+    admin_headers, admin_id = await register_and_login(client, db_session, ADMIN_DATA)
+    await set_user_role(db_session, mod_1_id, UserRole.MODERATOR)
+    await set_user_role(db_session, admin_id, UserRole.ADMIN)
+
+    vid_1 = await create_video_id(client, owner_headers, caption="Grouped Video 1")
+    vid_2 = await create_video_id(client, owner_headers, caption="Grouped Video 2")
+    await set_video_status(db_session, vid_1, VideoStatus.PUBLISHED)
+    await set_video_status(db_session, vid_2, VideoStatus.PUBLISHED)
+
+    # Video 1 có 2 báo cáo khác loại; Video 2 có 1 báo cáo
+    assert (
+        await client.post(
+            f"{VIDEO_PREFIX}/{vid_1}/reports",
+            json={
+                "violation_type": VideoViolationType.SEXUAL_OR_NUDITY.value,
+                "detail": "Bao cao 1",
+            },
+            headers=rep_1_headers,
+        )
+    ).status_code == 201
+    assert (
+        await client.post(
+            f"{VIDEO_PREFIX}/{vid_1}/reports",
+            json={
+                "violation_type": VideoViolationType.VIOLENCE_OR_GRAPHIC.value,
+                "detail": "Bao cao 2",
+            },
+            headers=rep_2_headers,
+        )
+    ).status_code == 201
+    assert (
+        await client.post(
+            f"{VIDEO_PREFIX}/{vid_2}/reports",
+            json={
+                "violation_type": VideoViolationType.COPYRIGHT_INFRINGEMENT.value,
+                "detail": "Bao cao 3",
+            },
+            headers=rep_1_headers,
+        )
+    ).status_code == 201
+
+    grouped_url = f"{MOD_REPORT_PREFIX}/videos"
+
+    # Auth & permissions
+    assert (await client.get(grouped_url)).status_code == 401
+    assert (
+        await client.get(grouped_url, headers=owner_headers)
+    ).status_code == 403
+    assert (
+        await client.get(grouped_url, headers=admin_headers)
+    ).status_code == 200
+    assert (
+        await client.patch(
+            f"{grouped_url}/{vid_1}",
+            json={"status": ReportStatus.RESOLVED.value},
+            headers=admin_headers,
+        )
+    ).status_code == 403
+
+    # Gom đúng 2 nhóm video (vid_1 có 2 report, vid_2 có 1 report)
+    res_all = await client.get(grouped_url, headers=mod_1_headers)
+    assert res_all.status_code == 200
+    body = res_all.json()
+    assert body["total"] == 2
+    by_video = {item["video"]["id"]: item for item in body["items"]}
+    assert by_video[str(vid_1)]["report_count"] == 2
+    assert len(by_video[str(vid_1)]["reports"]) == 2
+    assert by_video[str(vid_2)]["report_count"] == 1
+
+    # Phân trang theo số video
+    res_page = await client.get(
+        grouped_url, params={"page": 1, "page_size": 1}, headers=mod_1_headers
+    )
+    assert res_page.status_code == 200
+    assert res_page.json()["total"] == 2
+    assert res_page.json()["total_pages"] == 2
+    assert len(res_page.json()["items"]) == 1
+
+    # Filter theo violation_type
+    res_filter = await client.get(
+        grouped_url,
+        params={"violation_type": VideoViolationType.SEXUAL_OR_NUDITY.value},
+        headers=mod_1_headers,
+    )
+    assert res_filter.status_code == 200
+    assert res_filter.json()["total"] == 1
+    assert res_filter.json()["items"][0]["video"]["id"] == str(vid_1)
+    assert res_filter.json()["items"][0]["report_count"] == 1
+
+    # Bulk DISMISSED vid_2 -> giữ nguyên PUBLISHED
+    res_bulk_dismiss = await client.patch(
+        f"{grouped_url}/{vid_2}",
+        json={"status": ReportStatus.DISMISSED.value},
+        headers=mod_1_headers,
+    )
+    assert res_bulk_dismiss.status_code == 200
+    assert res_bulk_dismiss.json() == {
+        "video_id": str(vid_2),
+        "status": ReportStatus.DISMISSED.value,
+        "updated_count": 1,
+        "video_status": VideoStatus.PUBLISHED.value,
+    }
+
+    # Bulk RESOLVED vid_1 -> cập nhật cả 2 báo cáo và chuyển video sang REJECTED
+    res_bulk_resolve = await client.patch(
+        f"{grouped_url}/{vid_1}",
+        json={"status": ReportStatus.RESOLVED.value},
+        headers=mod_1_headers,
+    )
+    assert res_bulk_resolve.status_code == 200
+    assert res_bulk_resolve.json() == {
+        "video_id": str(vid_1),
+        "status": ReportStatus.RESOLVED.value,
+        "updated_count": 2,
+        "video_status": VideoStatus.REJECTED.value,
+    }
+
+    # Gọi lại lần 2 khi không còn báo cáo OPEN -> 409
+    assert (
+        await client.patch(
+            f"{grouped_url}/{vid_1}",
+            json={"status": ReportStatus.DISMISSED.value},
+            headers=mod_1_headers,
+        )
+    ).status_code == 409
+
+    # Không tồn tại video -> 404
+    assert (
+        await client.patch(
+            f"{grouped_url}/{uuid4()}",
+            json={"status": ReportStatus.DISMISSED.value},
+            headers=mod_1_headers,
+        )
+    ).status_code == 404
+
+    # Lọc status=RESOLVED trả về đúng vid_1 với đủ 2 báo cáo
+    res_resolved = await client.get(
+        grouped_url,
+        params={"status": ReportStatus.RESOLVED.value},
+        headers=mod_1_headers,
+    )
+    assert res_resolved.status_code == 200
+    assert res_resolved.json()["total"] == 1
+    assert res_resolved.json()["items"][0]["video"]["id"] == str(vid_1)
+    assert res_resolved.json()["items"][0]["report_count"] == 2
+    assert res_resolved.json()["items"][0]["video"]["status"] == VideoStatus.REJECTED.value
+
+    # Chủ video khiếu nại được và Mod 1 (người đã gỡ qua report) bị chặn tự duyệt lại (403)
+    appeal_id = (
+        await client.post(
+            f"{VIDEO_PREFIX}/{vid_1}/appeals",
+            json={"detail": "Toi khieu nai video 1"},
+            headers=owner_headers,
+        )
+    ).json()["id"]
+    assert (
+        await client.patch(
+            f"{MOD_APPEAL_PREFIX}/{appeal_id}",
+            json={"status": AppealStatus.APPROVED.value},
+            headers=mod_1_headers,
+        )
+    ).status_code == 403

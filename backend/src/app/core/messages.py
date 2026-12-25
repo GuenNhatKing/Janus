@@ -203,6 +203,9 @@ class UserEnforcementMessage(str, Enum):
     ONLY_ONE_CONTEXT = "Chỉ được liên kết một video hoặc một bình luận"
     INVALID_CONTEXT = "Video hoặc bình luận không thuộc người dùng này"
     COMMENT_REMOVED_REASON = "Moderator đã xác nhận bình luận vi phạm quy định cộng đồng"
+    VIDEO_REPORT_REJECTED_REASON = (
+        "Moderator đã xác nhận video vi phạm quy định cộng đồng từ báo cáo người dùng"
+    )
     USER_SUSPENDED = "Bạn đang bị đình chỉ quyền đăng video và bình luận đến {expires_at}"
 
 

@@ -406,10 +406,7 @@ class VideoService:
             video.visibility == VideoVisibility.PUBLIC
             and video.status == VideoStatus.PUBLISHED
         )
-        is_moderator = (
-            video.status == VideoStatus.PENDING_REVIEW
-            and self._is_moderator_or_admin(current_user)
-        )
+        is_moderator = self._is_moderator_or_admin(current_user)
         if not is_owner and not is_public and not is_moderator:
             raise VideoNotFoundException()
 
@@ -506,16 +503,16 @@ class VideoService:
             video.visibility == VideoVisibility.PUBLIC
             and video.status == VideoStatus.PUBLISHED
         )
-        playback_user = None
-        if token_user_id is not None and video.status == VideoStatus.PENDING_REVIEW:
+        is_moderator = False
+        if not is_owner and not is_public and token_user_id is not None:
             playback_user = await self.user_repo.get_by_id(token_user_id)
-        is_moderator = (
-            playback_user is not None
-            and playback_user.deleted_at is None
-            and playback_user.is_active
-            and playback_user.is_email_verified
-            and self._is_moderator_or_admin(playback_user)
-        )
+            is_moderator = (
+                playback_user is not None
+                and playback_user.deleted_at is None
+                and playback_user.is_active
+                and playback_user.is_email_verified
+                and self._is_moderator_or_admin(playback_user)
+            )
         if not is_owner and not is_public and not is_moderator:
             raise VideoNotFoundException()
         if video.hls_master_path != f"hls/{video.id}/master.m3u8":

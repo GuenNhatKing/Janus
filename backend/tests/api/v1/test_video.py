@@ -754,3 +754,66 @@ async def test_get_owner_video_ai_moderations(
         assert "model_version" not in item
         assert "review_threshold" not in item
         assert "block_threshold" not in item
+
+
+@pytest.mark.asyncio
+async def test_staff_can_play_rejected_and_private_videos(
+    client: AsyncClient, db_session: AsyncSession, fake_storage
+):
+    owner_headers, _ = await register_and_login(client, db_session, OWNER_DATA)
+    other_headers, _ = await register_and_login(client, db_session, OTHER_USER_DATA)
+    mod_headers, mod_id = await register_and_login(
+        client,
+        db_session,
+        make_user_data("modplay", "modplay@example.com", "Mod Play"),
+    )
+    admin_headers, admin_id = await register_and_login(
+        client,
+        db_session,
+        make_user_data("adminplay", "adminplay@example.com", "Admin Play"),
+    )
+    await set_user_role(db_session, mod_id, UserRole.MODERATOR)
+    await set_user_role(db_session, admin_id, UserRole.ADMIN)
+
+    rej_id = await create_video_id(client, owner_headers, caption="Rejected Play")
+    priv_id = await create_video_id(
+        client,
+        owner_headers,
+        caption="Private Play",
+        visibility=VideoVisibility.PRIVATE.value,
+    )
+    for vid, vid_status in (
+        (rej_id, VideoStatus.REJECTED),
+        (priv_id, VideoStatus.PUBLISHED),
+    ):
+        video = await db_session.get(Video, vid)
+        video.status = vid_status
+        video.hls_master_path = f"hls/{vid}/master.m3u8"
+        fake_storage.file_contents[f"hls/{vid}/master.m3u8"] = (
+            "#EXTM3U\n"
+            "#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720\n"
+            "720p/index.m3u8\n"
+        ).encode("utf-8")
+    await db_session.commit()
+
+    # Người dùng thường không xem được video REJECTED hoặc PRIVATE
+    assert (
+        await client.get(f"{VIDEO_PREFIX}/{rej_id}/playback", headers=other_headers)
+    ).status_code == 404
+    assert (
+        await client.get(f"{VIDEO_PREFIX}/{priv_id}/playback", headers=other_headers)
+    ).status_code == 404
+
+    # MODERATOR và ADMIN phát được cả video REJECTED lẫn PRIVATE
+    for staff_headers in (mod_headers, admin_headers):
+        for vid in (rej_id, priv_id):
+            res_pb = await client.get(
+                f"{VIDEO_PREFIX}/{vid}/playback", headers=staff_headers
+            )
+            assert res_pb.status_code == 200
+            token = parse_qs(urlparse(res_pb.json()["playback_url"]).query)["token"][0]
+            res_master = await client.get(
+                f"{VIDEO_PREFIX}/{vid}/hls/master.m3u8",
+                params={"token": token},
+            )
+            assert res_master.status_code == 200
