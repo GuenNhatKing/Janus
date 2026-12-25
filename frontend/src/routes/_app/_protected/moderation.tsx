@@ -93,7 +93,12 @@ function ModVideoPreviewModal({
   onReject: (video: ModerationVideoResponse) => void
   onClose: () => void
 }) {
-  const [seekRequest, setSeekRequest] = useState<{ time: number; seq: number } | null>(null)
+  const [seekRequest, setSeekRequest] = useState<{
+    time: number
+    endTime?: number | null
+    autoPlay?: boolean
+    seq: number
+  } | null>(null)
   // Backend allows MODERATOR/ADMIN/SUPER_ADMIN to request playback URL for PENDING_REVIEW videos (including PRIVATE).
   const playbackQuery = useVideoPlayback(video?.id, Boolean(video))
   const reviewsQuery = useQuery({
@@ -109,8 +114,16 @@ function ModVideoPreviewModal({
 
   const aiResults = aiModerationsQuery.data ?? []
 
-  function handleSeekToMs(ms: number): void {
-    setSeekRequest((prev) => ({ time: Math.max(0, ms) / 1000, seq: (prev?.seq ?? 0) + 1 }))
+  function handleSeekToMs(startMs: number, endMs?: number | null): void {
+    const startSec = Math.max(0, startMs) / 1000
+    const endSec = endMs !== undefined && endMs !== null ? Math.max(0, endMs) / 1000 : null
+    const hasRange = endSec !== null && endSec > startSec
+    setSeekRequest((prev) => ({
+      time: startSec,
+      endTime: hasRange ? endSec : null,
+      autoPlay: hasRange,
+      seq: (prev?.seq ?? 0) + 1,
+    }))
   }
 
   return (
@@ -235,9 +248,9 @@ function ModVideoPreviewModal({
                             <button
                               key={evidence.id}
                               type="button"
-                              onClick={() => handleSeekToMs(evidence.start_time_ms)}
+                              onClick={() => handleSeekToMs(evidence.start_time_ms, evidence.end_time_ms)}
                               className="inline-flex items-center gap-1.5 rounded-md border border-border-subtle bg-surface-2 px-2 py-1 text-[11px] text-primary transition-colors hover:border-brand hover:bg-surface-3"
-                              title="Bấm để tua video tới đoạn này"
+                              title="Bấm để phát đoạn bằng chứng này và tự dừng khi kết thúc"
                             >
                               <Play className="size-3 text-brand" />
                               <span className="tabular-nums font-medium">

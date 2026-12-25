@@ -10,7 +10,7 @@ export interface HlsVideoPlayerProps {
   autoPlay?: boolean
   loop?: boolean
   initialTime?: number
-  seekRequest?: { time: number; seq: number } | null
+  seekRequest?: { time: number; endTime?: number | null; autoPlay?: boolean; seq: number } | null
   muted?: boolean
   onMutedChange?: (muted: boolean) => void
   controls?: boolean
@@ -39,6 +39,7 @@ export function HlsVideoPlayer({
   const mutedRef = useRef(mutedProp ?? autoPlay)
   const initialTimeRef = useRef(initialTime)
   const readyRef = useRef(false)
+  const stopAtTimeRef = useRef<number | null>(null)
   const onNeedRefreshRef = useRef(onNeedRefreshUrl)
 
   const [internalMuted, setInternalMuted] = useState(mutedProp ?? autoPlay)
@@ -203,6 +204,18 @@ export function HlsVideoPlayer({
     const clamped = video.duration > 0 ? Math.min(video.duration, next) : next
     video.currentTime = clamped
     setCurrentTime(clamped)
+    if (seekRequest.endTime !== undefined && seekRequest.endTime !== null) {
+      const clampedEnd =
+        video.duration > 0
+          ? Math.min(video.duration, seekRequest.endTime)
+          : seekRequest.endTime
+      stopAtTimeRef.current = clampedEnd > clamped ? clampedEnd : null
+    } else {
+      stopAtTimeRef.current = null
+    }
+    if (seekRequest.autoPlay) {
+      video.play().catch(() => setPlaying(false))
+    }
   }, [seekRequest])
 
   useEffect(() => {
@@ -224,6 +237,7 @@ export function HlsVideoPlayer({
   function seekTo(nextTime: number): void {
     const video = videoRef.current
     if (!video || !duration) return
+    stopAtTimeRef.current = null
     const clamped = Math.max(0, Math.min(duration, nextTime))
     video.currentTime = clamped
     setCurrentTime(clamped)
@@ -259,8 +273,18 @@ export function HlsVideoPlayer({
         onLoadedMetadata={(event) => setDuration(event.currentTarget.duration || 0)}
         onDurationChange={(event) => setDuration(event.currentTarget.duration || 0)}
         onTimeUpdate={(event) => {
-          const time = event.currentTarget.currentTime
-          const dur = event.currentTarget.duration || 0
+          const videoEl = event.currentTarget
+          const time = videoEl.currentTime
+          const dur = videoEl.duration || 0
+          const stopAt = stopAtTimeRef.current
+          if (stopAt !== null && time >= stopAt) {
+            stopAtTimeRef.current = null
+            videoEl.pause()
+            videoEl.currentTime = stopAt
+            setCurrentTime(stopAt)
+            onPlaybackProgress?.({ currentTime: stopAt, duration: dur, ended: false })
+            return
+          }
           setCurrentTime(time)
           onPlaybackProgress?.({ currentTime: time, duration: dur, ended: false })
         }}
