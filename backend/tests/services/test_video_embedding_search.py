@@ -318,3 +318,62 @@ async def test_get_videos_api_search_mode_validation_and_hybrid(
     body = fallback_res.json()
     assert body["total"] == 1
     assert body["items"][0]["id"] == str(video.id)
+
+
+@pytest.mark.asyncio
+async def test_lifespan_preloads_embedding_model(monkeypatch: pytest.MonkeyPatch):
+    from app import main as app_main
+
+    fake_pool = MagicMock()
+    fake_pool.disconnect = AsyncMock()
+    fake_redis_client = MagicMock()
+    preloaded = MagicMock()
+
+    monkeypatch.setattr(
+        app_main.redis.ConnectionPool,
+        "from_url",
+        lambda *args, **kwargs: fake_pool,
+    )
+    monkeypatch.setattr(
+        app_main.redis,
+        "Redis",
+        lambda connection_pool: fake_redis_client,
+    )
+    monkeypatch.setattr(app_main, "preload_embedding_model", preloaded)
+
+    async with app_main.lifespan(app_main.app):
+        assert app_main.app.state.redis_client is fake_redis_client
+        preloaded.assert_called_once_with()
+
+    fake_pool.disconnect.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_lifespan_continues_if_embedding_preload_fails(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from app import main as app_main
+
+    fake_pool = MagicMock()
+    fake_pool.disconnect = AsyncMock()
+    fake_redis_client = MagicMock()
+
+    def _boom() -> None:
+        raise RuntimeError("model unavailable")
+
+    monkeypatch.setattr(
+        app_main.redis.ConnectionPool,
+        "from_url",
+        lambda *args, **kwargs: fake_pool,
+    )
+    monkeypatch.setattr(
+        app_main.redis,
+        "Redis",
+        lambda connection_pool: fake_redis_client,
+    )
+    monkeypatch.setattr(app_main, "preload_embedding_model", _boom)
+
+    async with app_main.lifespan(app_main.app):
+        assert app_main.app.state.redis_client is fake_redis_client
+
+    fake_pool.disconnect.assert_awaited_once()

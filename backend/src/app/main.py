@@ -1,3 +1,5 @@
+import asyncio
+import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
@@ -8,6 +10,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.v1.router import api_router
 from app.core.config import settings
 from app.core.exception_handlers import register_exception_handlers
+from app.services.video_embedding_services import preload_embedding_model
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -20,6 +25,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     app.state.redis_client = redis.Redis(connection_pool=redis_pool)
 
     try:
+        try:
+            await asyncio.to_thread(preload_embedding_model)
+        except Exception:
+            logger.warning(
+                "Could not preload semantic embedding model on startup; "
+                "first semantic search will retry or fall back to keyword search",
+                exc_info=True,
+            )
         yield
     finally:
         await redis_pool.disconnect()
