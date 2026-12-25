@@ -420,7 +420,7 @@ async def test_avatar_complete_upload_validation_and_staging_flow(
         )
     ).status_code == 413
 
-    # Upload lần 1 (jpg) hợp lệ -> copy update.jpg -> current.jpg, xóa update.jpg, lưu current.jpg
+    # Upload lần 1 (jpg) hợp lệ -> copy update.jpg -> pending_{uuid}.jpg, xóa update.jpg, chưa ghi đè avatar_url
     fake_storage.file_sizes[update_jpg] = 1024
     res_first = await client.post(
         f"{USER_PREFIX}/me/avatar/complete-upload",
@@ -428,19 +428,19 @@ async def test_avatar_complete_upload_validation_and_staging_flow(
         headers=headers,
     )
     assert res_first.status_code == 200
-    assert (
-        res_first.json()["avatar_url"]
-        == f"https://fake-storage.local/download/{current_jpg}"
-        f"?exp={AVATAR_DOWNLOAD_URL_EXPIRES_IN}"
-    )
-    assert current_jpg in fake_storage.files
+    assert res_first.json()["avatar_url"] is None
     assert update_jpg not in fake_storage.files
-    assert (update_jpg, current_jpg) in fake_storage.copied_files
 
     user = await db_session.get(User, UUID(user_id))
-    assert user.avatar_url == current_jpg
+    assert user.avatar_url is None
+    first_pending = user.pending_avatar_path
+    assert first_pending is not None
+    assert first_pending.startswith(f"avatars/{user_id}/pending_")
+    assert first_pending.endswith(".jpg")
+    assert first_pending in fake_storage.files
+    assert (update_jpg, first_pending) in fake_storage.copied_files
 
-    # Đổi sang png -> copy update.png -> current.png, xóa current.jpg cũ và update.png
+    # Đổi sang png trước khi duyệt xong -> thay pending cũ bằng pending_{uuid}.png
     fake_storage.files.add(update_png)
     fake_storage.file_sizes[update_png] = 2048
     res_second = await client.post(
@@ -449,19 +449,18 @@ async def test_avatar_complete_upload_validation_and_staging_flow(
         headers=headers,
     )
     assert res_second.status_code == 200
-    assert (
-        res_second.json()["avatar_url"]
-        == f"https://fake-storage.local/download/{current_png}"
-        f"?exp={AVATAR_DOWNLOAD_URL_EXPIRES_IN}"
-    )
-    assert current_png in fake_storage.files
-    assert current_jpg not in fake_storage.files
+    assert res_second.json()["avatar_url"] is None
+    assert first_pending not in fake_storage.files
     assert update_png not in fake_storage.files
 
     await db_session.refresh(user)
-    assert user.avatar_url == current_png
+    second_pending = user.pending_avatar_path
+    assert second_pending is not None
+    assert second_pending.startswith(f"avatars/{user_id}/pending_")
+    assert second_pending.endswith(".png")
+    assert second_pending in fake_storage.files
 
-    # Upload lại cùng định dạng png -> không xóa current.png, chỉ xóa update.png
+    # Upload lại cùng định dạng png -> xóa pending cũ & update.png, giữ nguyên avatar_url
     fake_storage.files.add(update_png)
     fake_storage.file_sizes[update_png] = 4096
     fake_storage.deleted_keys.clear()
@@ -471,9 +470,11 @@ async def test_avatar_complete_upload_validation_and_staging_flow(
         headers=headers,
     )
     assert res_same_ext.status_code == 200
-    assert current_png in fake_storage.files
+    assert second_pending not in fake_storage.files
     assert update_png not in fake_storage.files
-    assert fake_storage.deleted_keys == [update_png]
+    assert set(fake_storage.deleted_keys) == {second_pending, update_png}
+    assert current_jpg not in fake_storage.files
+    assert current_png not in fake_storage.files
 
 
 @pytest.mark.asyncio
@@ -482,7 +483,6 @@ async def test_avatar_complete_upload_ignores_cleanup_storage_error(
 ):
     headers, user_id = await register_and_login(client, db_session, USER_1_DATA)
     update_jpg = f"avatars/{user_id}/update.jpg"
-    current_jpg = f"avatars/{user_id}/current.jpg"
 
     fake_storage.files.add(update_jpg)
     fake_storage.file_sizes[update_jpg] = 1024
@@ -494,9 +494,9 @@ async def test_avatar_complete_upload_ignores_cleanup_storage_error(
         headers=headers,
     )
     assert res.status_code == 200
-    assert current_jpg in fake_storage.files
     user = await db_session.get(User, UUID(user_id))
-    assert user.avatar_url == current_jpg
+    assert user.pending_avatar_path is not None
+    assert user.pending_avatar_path in fake_storage.files
 
 
 @pytest.mark.asyncio
@@ -515,18 +515,12 @@ async def test_get_user_avatar_download_url(
         await client.get(f"{USER_PREFIX}/{uuid4()}/avatar/download-url")
     ).status_code == 404
 
-    # Avatar nội bộ (avatars/...) -> trả signed URL kèm expires_in
-    update_jpg = f"avatars/{user_id}/update.jpg"
+    # Avatar nội bộ (avatars/...) đã được duyệt -> trả signed URL kèm expires_in
     current_jpg = f"avatars/{user_id}/current.jpg"
-    fake_storage.files.add(update_jpg)
-    fake_storage.file_sizes[update_jpg] = 1024
-    assert (
-        await client.post(
-            f"{USER_PREFIX}/me/avatar/complete-upload",
-            json={"mime_type": "image/jpeg"},
-            headers=headers,
-        )
-    ).status_code == 200
+    fake_storage.files.add(current_jpg)
+    user = await db_session.get(User, UUID(user_id))
+    user.avatar_url = current_jpg
+    await db_session.commit()
 
     res_signed = await client.get(f"{USER_PREFIX}/{user_id}/avatar/download-url")
     assert res_signed.status_code == 200
@@ -539,7 +533,6 @@ async def test_get_user_avatar_download_url(
     }
 
     # Avatar URL bên ngoài -> trả nguyên URL, expires_in = None
-    user = await db_session.get(User, UUID(user_id))
     user.avatar_url = "https://cdn.example.com/avatar.jpg"
     await db_session.commit()
 

@@ -180,7 +180,7 @@ async def test_thumbnail_upload_url_and_update_video(
     )
     assert res_thumb.status_code == 200
     thumb_path = res_thumb.json()["thumbnail_path"]
-    assert thumb_path == f"hls/{video_id}/thumb.jpg"
+    assert thumb_path == f"hls/{video_id}/thumb_update.jpg"
 
     # Owner xin URL thumbnail với PNG -> 200
     res_thumb_png = await client.post(
@@ -190,7 +190,7 @@ async def test_thumbnail_upload_url_and_update_video(
     )
     assert res_thumb_png.status_code == 200
     png_path = res_thumb_png.json()["thumbnail_path"]
-    assert png_path == f"hls/{video_id}/thumb.png"
+    assert png_path == f"hls/{video_id}/thumb_update.png"
 
     # Owner xin URL thumbnail với WEBP -> 200
     res_thumb_webp = await client.post(
@@ -199,7 +199,7 @@ async def test_thumbnail_upload_url_and_update_video(
         headers=owner_headers,
     )
     assert res_thumb_webp.status_code == 200
-    assert res_thumb_webp.json()["thumbnail_path"] == f"hls/{video_id}/thumb.webp"
+    assert res_thumb_webp.json()["thumbnail_path"] == f"hls/{video_id}/thumb_update.webp"
 
     # mime_type không hợp lệ -> 422
     res_thumb_invalid = await client.post(
@@ -209,7 +209,7 @@ async def test_thumbnail_upload_url_and_update_video(
     )
     assert res_thumb_invalid.status_code == 422
 
-    # Update thumbnail PNG đã tồn tại -> 200
+    # Update thumbnail PNG đã tồn tại -> 200, giữ thumbnail_path cũ, đưa vào staging chờ duyệt
     fake_storage.files.add(png_path)
     res_update_png = await client.patch(
         f"{VIDEO_PREFIX}/{video_id}",
@@ -217,7 +217,13 @@ async def test_thumbnail_upload_url_and_update_video(
         headers=owner_headers,
     )
     assert res_update_png.status_code == 200
-    assert res_update_png.json()["thumbnail_path"] == png_path
+    assert res_update_png.json()["thumbnail_url"] is None
+    await db_session.refresh(video)
+    assert video.thumbnail_path is None
+    assert video.pending_thumbnail_path is not None
+    assert video.pending_thumbnail_path.startswith(f"hls/{video_id}/thumb_pending_")
+    assert video.pending_thumbnail_path.endswith(".png")
+    assert png_path not in fake_storage.files
 
     # Update null cho visibility -> 422
     res_null = await client.patch(
@@ -243,8 +249,27 @@ async def test_thumbnail_upload_url_and_update_video(
     )
     assert res_not_found.status_code == 404
 
-    # Thumbnail đã tồn tại -> 200
+    # Thumbnail rỗng 0 byte -> 422
     fake_storage.files.add(thumb_path)
+    fake_storage.file_sizes[thumb_path] = 0
+    res_empty_thumb = await client.patch(
+        f"{VIDEO_PREFIX}/{video_id}",
+        json={"thumbnail_path": thumb_path},
+        headers=owner_headers,
+    )
+    assert res_empty_thumb.status_code == 422
+
+    # Thumbnail vượt quá 5 MiB -> 413
+    fake_storage.file_sizes[thumb_path] = 5 * 1024 * 1024 + 1
+    res_large_thumb = await client.patch(
+        f"{VIDEO_PREFIX}/{video_id}",
+        json={"thumbnail_path": thumb_path},
+        headers=owner_headers,
+    )
+    assert res_large_thumb.status_code == 413
+
+    # Thumbnail hợp lệ đã tồn tại -> 200 (chờ AI duyệt, chưa ghi đè thumbnail_path)
+    fake_storage.file_sizes[thumb_path] = 1024
     res_update = await client.patch(
         f"{VIDEO_PREFIX}/{video_id}",
         json={
@@ -257,8 +282,12 @@ async def test_thumbnail_upload_url_and_update_video(
     assert res_update.status_code == 200
     body = res_update.json()
     assert body["caption"] == "Caption moi"
-    assert body["thumbnail_path"] == thumb_path
+    assert body["thumbnail_url"] is None
     assert body["allow_comments"] is False
+    await db_session.refresh(video)
+    assert video.thumbnail_path is None
+    assert video.pending_thumbnail_path is not None
+    assert video.pending_thumbnail_path.endswith(".jpg")
 
 
 @pytest.mark.asyncio
@@ -600,7 +629,7 @@ async def test_video_edge_cases_empty_upload_and_permissions(
         headers=owner_headers,
     )
     assert res_clear_thumb.status_code == 200
-    assert res_clear_thumb.json()["thumbnail_path"] is None
+    assert res_clear_thumb.json()["thumbnail_url"] is None
 
     # DELETE: chưa đăng nhập (401), không phải owner (403), không tồn tại (404)
     assert (await client.delete(f"{VIDEO_PREFIX}/{video_id}")).status_code == 401
