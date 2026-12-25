@@ -6,6 +6,7 @@ from app.core.messages import (
     CommentMessage,
     LabelMessage,
     ModerationMessage,
+    NotificationMessage,
     StorageMessage,
     UserEnforcementMessage,
     UserMessage,
@@ -273,6 +274,26 @@ class InvalidThumbnailPathException(AppException):
 class ThumbnailNotFoundException(AppException):
     def __init__(self) -> None:
         super().__init__(VideoMessage.THUMBNAIL_NOT_FOUND.value, 404)
+
+
+class ThumbnailUploadEmptyException(AppException):
+    def __init__(self) -> None:
+        super().__init__(VideoMessage.THUMBNAIL_UPLOAD_EMPTY.value, 422)
+
+
+class ThumbnailTooLargeException(AppException):
+    def __init__(self) -> None:
+        super().__init__(VideoMessage.THUMBNAIL_TOO_LARGE.value, 413)
+
+
+class NotificationNotFoundException(AppException):
+    def __init__(self) -> None:
+        super().__init__(NotificationMessage.NOT_FOUND.value, 404)
+
+
+class InvalidImageError(AppException):
+    def __init__(self, message: str) -> None:
+        super().__init__(message, 422)
 
 
 class VideoThumbnailUpdateNotAllowedException(AppException):

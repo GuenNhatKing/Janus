@@ -78,6 +78,8 @@ class VideoMessage(str, Enum):
     UPLOADING_JOB_NOT_FOUND = "Không tìm thấy upload job của video"
     INVALID_THUMBNAIL_PATH = "Đường dẫn thumbnail không hợp lệ"
     THUMBNAIL_NOT_FOUND = "Không tìm thấy thumbnail đã tải lên"
+    THUMBNAIL_UPLOAD_EMPTY = "Ảnh bìa tải lên không được để trống"
+    THUMBNAIL_TOO_LARGE = "Ảnh bìa vượt quá dung lượng tối đa 5 MiB"
     THUMBNAIL_UPDATE_NOT_ALLOWED = "Chỉ có thể thay thumbnail khi video đã được xuất bản"
     STORAGE_DELETE_FAILED = "Không thể xóa toàn bộ file của video khỏi kho lưu trữ"
     INVALID_UPDATE = "Dữ liệu cập nhật video không hợp lệ"
@@ -127,6 +129,8 @@ class AIModerationMessage(str, Enum):
     INVALID_THRESHOLDS = (
         "Ngưỡng yêu cầu 0.0 <= review_threshold < block_threshold <= 1.0"
     )
+    INVALID_IMAGE_THRESHOLD = "Ngưỡng duyệt ảnh NSFW yêu cầu 0.0 < threshold <= 1.0"
+    IMAGE_DECODE_FAILED = "Tệp hình ảnh không hợp lệ hoặc bị hỏng"
     INVALID_BATCH_SIZE = "Batch size phải lớn hơn 0"
     INVALID_MERGE_GAP = "Khoảng cách gom Evidence phải lớn hơn 0"
     MODEL_VERSION_REQUIRED = "Model version không được để trống"
@@ -215,3 +219,9 @@ class AdminMessage(str, Enum):
         "Không thể retry job ở trạng thái hiện tại hoặc video đã bị xóa"
     )
     JOB_RETRY_SCHEDULED = "Đã tạo yêu cầu retry job"
+
+
+class NotificationMessage(str, Enum):
+    NOT_FOUND = "Không tìm thấy thông báo"
+    DELETED = "Xóa thông báo thành công"
+    MARKED_ALL_READ = "Đã đánh dấu tất cả thông báo là đã đọc"

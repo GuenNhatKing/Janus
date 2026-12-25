@@ -5,6 +5,7 @@ from .audit_log import AuditLog
 from .email_verification_otp import EmailVerificationOTP
 from .label import Label
 from .moderation_review import ModerationReview
+from .notification import Notification
 from .outbox_event import OutboxEvent
 from .refresh_token import RefreshToken
 from .refresh_token_family import RefreshTokenFamily
@@ -32,6 +33,7 @@ __all__ = [
     "EmailVerificationOTP",
     "Label",
     "ModerationReview",
+    "Notification",
     "OutboxEvent",
     "RefreshToken",
     "RefreshTokenFamily",

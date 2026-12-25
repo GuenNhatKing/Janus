@@ -59,6 +59,9 @@ class User(Base, TimestampMixin, SoftDeleteMixin):
     avatar_url: Mapped[str | None] = mapped_column(
         String(URL_MAX_LENGTH), nullable=True
     )
+    pending_avatar_path: Mapped[str | None] = mapped_column(
+        String(URL_MAX_LENGTH), nullable=True
+    )
 
     # Phân quyền & Trạng thái
     role: Mapped[UserRole] = mapped_column(

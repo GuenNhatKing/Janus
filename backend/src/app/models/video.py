@@ -61,6 +61,9 @@ class Video(Base, TimestampMixin, SoftDeleteMixin):
     thumbnail_path: Mapped[str | None] = mapped_column(
         String(STORAGE_PATH_MAX_LENGTH), nullable=True
     )
+    pending_thumbnail_path: Mapped[str | None] = mapped_column(
+        String(STORAGE_PATH_MAX_LENGTH), nullable=True
+    )
     hls_master_path: Mapped[str | None] = mapped_column(
         String(STORAGE_PATH_MAX_LENGTH), nullable=True
     )
