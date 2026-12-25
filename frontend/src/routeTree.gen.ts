@@ -17,6 +17,7 @@ import { Route as AuthLoginRouteImport } from './routes/_auth/login'
 import { Route as AuthRegisterRouteImport } from './routes/_auth/register'
 import { Route as AuthVerifyEmailRouteImport } from './routes/_auth/verify-email'
 import { Route as AppProtectedAdminRouteImport } from './routes/_app/_protected/admin'
+import { Route as AppProtectedFollowingRouteImport } from './routes/_app/_protected/following'
 import { Route as AppProtectedModerationRouteImport } from './routes/_app/_protected/moderation'
 import { Route as AppProtectedProfileRouteImport } from './routes/_app/_protected/profile'
 import { Route as AppProtectedUploadRouteImport } from './routes/_app/_protected/upload'
@@ -62,6 +63,11 @@ const AppProtectedAdminRoute = AppProtectedAdminRouteImport.update({
   path: '/admin',
   getParentRoute: () => AppProtectedRoute,
 } as any)
+const AppProtectedFollowingRoute = AppProtectedFollowingRouteImport.update({
+  id: '/following',
+  path: '/following',
+  getParentRoute: () => AppProtectedRoute,
+} as any)
 const AppProtectedModerationRoute = AppProtectedModerationRouteImport.update({
   id: '/moderation',
   path: '/moderation',
@@ -105,6 +111,7 @@ export interface FileRoutesByFullPath {
   '/register': typeof AuthRegisterRoute
   '/verify-email': typeof AuthVerifyEmailRoute
   '/admin': typeof AppProtectedAdminRoute
+  '/following': typeof AppProtectedFollowingRoute
   '/moderation': typeof AppProtectedModerationRoute
   '/profile': typeof AppProtectedProfileRoute
   '/upload': typeof AppProtectedUploadRoute
@@ -119,6 +126,7 @@ export interface FileRoutesByTo {
   '/register': typeof AuthRegisterRoute
   '/verify-email': typeof AuthVerifyEmailRoute
   '/admin': typeof AppProtectedAdminRoute
+  '/following': typeof AppProtectedFollowingRoute
   '/moderation': typeof AppProtectedModerationRoute
   '/profile': typeof AppProtectedProfileRoute
   '/upload': typeof AppProtectedUploadRoute
@@ -137,6 +145,7 @@ export interface FileRoutesById {
   '/_auth/verify-email': typeof AuthVerifyEmailRoute
   '/_app/': typeof AppIndexRoute
   '/_app/_protected/admin': typeof AppProtectedAdminRoute
+  '/_app/_protected/following': typeof AppProtectedFollowingRoute
   '/_app/_protected/moderation': typeof AppProtectedModerationRoute
   '/_app/_protected/profile': typeof AppProtectedProfileRoute
   '/_app/_protected/upload': typeof AppProtectedUploadRoute
@@ -153,6 +162,7 @@ export interface FileRouteTypes {
     | '/register'
     | '/verify-email'
     | '/admin'
+    | '/following'
     | '/moderation'
     | '/profile'
     | '/upload'
@@ -167,6 +177,7 @@ export interface FileRouteTypes {
     | '/register'
     | '/verify-email'
     | '/admin'
+    | '/following'
     | '/moderation'
     | '/profile'
     | '/upload'
@@ -184,6 +195,7 @@ export interface FileRouteTypes {
     | '/_auth/verify-email'
     | '/_app/'
     | '/_app/_protected/admin'
+    | '/_app/_protected/following'
     | '/_app/_protected/moderation'
     | '/_app/_protected/profile'
     | '/_app/_protected/upload'
@@ -256,6 +268,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppProtectedAdminRouteImport
       parentRoute: typeof AppProtectedRoute
     }
+    '/_app/_protected/following': {
+      id: '/_app/_protected/following'
+      path: '/following'
+      fullPath: '/following'
+      preLoaderRoute: typeof AppProtectedFollowingRouteImport
+      parentRoute: typeof AppProtectedRoute
+    }
     '/_app/_protected/moderation': {
       id: '/_app/_protected/moderation'
       path: '/moderation'
@@ -310,6 +329,7 @@ declare module '@tanstack/react-router' {
 
 interface AppProtectedRouteChildren {
   AppProtectedAdminRoute: typeof AppProtectedAdminRoute
+  AppProtectedFollowingRoute: typeof AppProtectedFollowingRoute
   AppProtectedModerationRoute: typeof AppProtectedModerationRoute
   AppProtectedProfileRoute: typeof AppProtectedProfileRoute
   AppProtectedUploadRoute: typeof AppProtectedUploadRoute
@@ -318,6 +338,7 @@ interface AppProtectedRouteChildren {
 
 const AppProtectedRouteChildren: AppProtectedRouteChildren = {
   AppProtectedAdminRoute: AppProtectedAdminRoute,
+  AppProtectedFollowingRoute: AppProtectedFollowingRoute,
   AppProtectedModerationRoute: AppProtectedModerationRoute,
   AppProtectedProfileRoute: AppProtectedProfileRoute,
   AppProtectedUploadRoute: AppProtectedUploadRoute,

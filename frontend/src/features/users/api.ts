@@ -3,7 +3,12 @@ import type { PaginatedResponse, PaginationParams } from '@/lib/types'
 import type { VideoStatus, VideoVisibility } from '@/lib/enum-labels'
 import type { UserResponse } from '@/features/auth/types'
 import type { VideoAppealResponse, VideoReportResponse, VideoResponse } from '@/features/videos/types'
-import type { AvatarUploadResponse, UserPublicResponse, UserUpdatePayload } from './types'
+import type {
+  AvatarUploadResponse,
+  FollowListParams,
+  UserPublicResponse,
+  UserUpdatePayload,
+} from './types'
 
 export const usersApi = {
   list(params: PaginationParams & { search?: string }) {
@@ -44,10 +49,10 @@ export const usersApi = {
   getMyAppeals(params: PaginationParams) {
     return apiGet<PaginatedResponse<VideoAppealResponse>>('/users/me/appeals', params)
   },
-  getFollowers(userId: string, params: PaginationParams) {
+  getFollowers(userId: string, params: FollowListParams) {
     return apiGet<PaginatedResponse<UserPublicResponse>>(`/users/${userId}/followers`, params)
   },
-  getFollowings(userId: string, params: PaginationParams) {
+  getFollowings(userId: string, params: FollowListParams) {
     return apiGet<PaginatedResponse<UserPublicResponse>>(`/users/${userId}/followings`, params)
   },
   follow(userId: string, sourceVideoId?: string) {

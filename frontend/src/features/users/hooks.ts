@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { usersApi } from './api'
+import type { FollowListParams } from './types'
 
 export const userKeys = {
   all: ['users'] as const,
@@ -10,8 +11,8 @@ export const userKeys = {
   bookmarks: (page: number) => ['users', 'me', 'bookmarks', page] as const,
   reports: (page: number) => ['users', 'me', 'reports', page] as const,
   appeals: (page: number) => ['users', 'me', 'appeals', page] as const,
-  followers: (userId: string, page: number) => ['users', userId, 'followers', page] as const,
-  followings: (userId: string, page: number) => ['users', userId, 'followings', page] as const,
+  followers: (userId: string, params: FollowListParams) => ['users', userId, 'followers', params] as const,
+  followings: (userId: string, params: FollowListParams) => ['users', userId, 'followings', params] as const,
 }
 
 export function usePublicUser(userId?: string | null) {
@@ -24,9 +25,10 @@ export function usePublicUser(userId?: string | null) {
 }
 
 export function useMyFollowingsIds(userId?: string | null) {
+  const params: FollowListParams = { page: 1, page_size: 100 }
   return useQuery({
-    queryKey: userKeys.followings(userId ?? '', 1),
-    queryFn: () => usersApi.getFollowings(userId!, { page: 1, page_size: 100 }),
+    queryKey: userKeys.followings(userId ?? '', params),
+    queryFn: () => usersApi.getFollowings(userId!, params),
     enabled: Boolean(userId),
     select: (data) => new Set(data.items.map((item) => item.id)),
   })
@@ -49,6 +51,8 @@ export function useFollowMutation(currentUserId?: string | null) {
         void queryClient.invalidateQueries({ queryKey: ['users', currentUserId, 'followings'] })
       }
       void queryClient.invalidateQueries({ queryKey: ['users', vars.targetUserId, 'followers'] })
+      void queryClient.invalidateQueries({ queryKey: userKeys.detail(vars.targetUserId) })
+      void queryClient.invalidateQueries({ queryKey: ['users', 'list'] })
     },
   })
 }

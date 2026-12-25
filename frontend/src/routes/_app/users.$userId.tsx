@@ -6,9 +6,10 @@ import { pageParamSchema } from '@/lib/schemas'
 import { getErrorMessage } from '@/lib/api-error'
 import { useAuth } from '@/features/auth/AuthContext'
 import { usersApi } from '@/features/users/api'
-import { useFollowMutation, useMyFollowingsIds, usePublicUser, userKeys } from '@/features/users/hooks'
-import { Avatar, AuthPromptModal, UserIdentity, VideoThumbnailCard } from '@/components/shared'
-import { AlertBanner, Button, EmptyState, Modal, PageLoader, Pagination, useToast } from '@/components/ui'
+import { useFollowMutation, usePublicUser, userKeys } from '@/features/users/hooks'
+import { FollowListModal } from '@/features/users/components/FollowListModal'
+import { Avatar, AuthPromptModal, VideoThumbnailCard } from '@/components/shared'
+import { AlertBanner, Button, EmptyState, PageLoader, Pagination, useToast } from '@/components/ui'
 
 const searchSchema = z.object({
   page: pageParamSchema.optional(),
@@ -34,18 +35,16 @@ function PublicUserProfilePage() {
     queryFn: () => usersApi.getUserVideos(userId, { page, page_size: 12 }),
   })
   const followersQuery = useQuery({
-    queryKey: userKeys.followers(userId, 1),
-    queryFn: () => usersApi.getFollowers(userId, { page: 1, page_size: 50 }),
+    queryKey: userKeys.followers(userId, { page: 1, page_size: 1 }),
+    queryFn: () => usersApi.getFollowers(userId, { page: 1, page_size: 1 }),
   })
   const followingsQuery = useQuery({
-    queryKey: userKeys.followings(userId, 1),
-    queryFn: () => usersApi.getFollowings(userId, { page: 1, page_size: 50 }),
+    queryKey: userKeys.followings(userId, { page: 1, page_size: 1 }),
+    queryFn: () => usersApi.getFollowings(userId, { page: 1, page_size: 1 }),
   })
-  const myFollowings = useMyFollowingsIds(currentUser?.id)
   const followMutation = useFollowMutation(currentUser?.id)
 
   const isMe = currentUser?.id === userId
-  const isFollowing = myFollowings.data?.has(userId) ?? false
 
   if (profileQuery.isLoading) return <PageLoader label="Đang tải hồ sơ…" />
   if (profileQuery.isError || !profileQuery.data) {
@@ -57,6 +56,7 @@ function PublicUserProfilePage() {
   }
 
   const profile = profileQuery.data
+  const isFollowing = profile.is_following
 
   async function handleFollowToggle(): Promise<void> {
     if (!isAuthenticated) {
@@ -70,9 +70,6 @@ function PublicUserProfilePage() {
     }
   }
 
-  const modalUsers =
-    followModal === 'followers' ? followersQuery.data?.items ?? [] : followingsQuery.data?.items ?? []
-
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6 px-4 py-6 lg:px-6">
       <div className="flex flex-col gap-5 rounded-2xl border border-border-subtle bg-surface-1 p-6 sm:flex-row sm:items-center sm:justify-between">
@@ -83,12 +80,26 @@ function PublicUserProfilePage() {
             <p className="text-sm text-secondary">@{profile.username}</p>
             {profile.bio && <p className="max-w-xl pt-1 text-sm text-primary/90">{profile.bio}</p>}
             <div className="flex items-center gap-4 pt-2 text-xs text-secondary">
-              <button type="button" onClick={() => setFollowModal('followers')} className="hover:text-primary">
+              <button
+                type="button"
+                onClick={() => setFollowModal('followers')}
+                className="transition-colors hover:text-primary"
+              >
                 <strong className="tabular-nums text-primary">{followersQuery.data?.total ?? 0}</strong> người theo dõi
               </button>
-              <button type="button" onClick={() => setFollowModal('followings')} className="hover:text-primary">
-                <strong className="tabular-nums text-primary">{followingsQuery.data?.total ?? 0}</strong> đang theo dõi
-              </button>
+              {isMe ? (
+                <Link to="/following" className="transition-colors hover:text-primary">
+                  <strong className="tabular-nums text-primary">{followingsQuery.data?.total ?? 0}</strong> đang theo dõi
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setFollowModal('followings')}
+                  className="transition-colors hover:text-primary"
+                >
+                  <strong className="tabular-nums text-primary">{followingsQuery.data?.total ?? 0}</strong> đang theo dõi
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -141,35 +152,13 @@ function PublicUserProfilePage() {
         )}
       </section>
 
-      <Modal
+      <FollowListModal
         open={Boolean(followModal)}
-        title={followModal === 'followers' ? 'Người theo dõi' : 'Đang theo dõi'}
+        userId={userId}
+        mode={followModal ?? 'followers'}
         onClose={() => setFollowModal(null)}
-      >
-        {modalUsers.length === 0 ? (
-          <p className="py-6 text-center text-sm text-muted">Danh sách trống.</p>
-        ) : (
-          <ul className="divide-y divide-border-subtle">
-            {modalUsers.map((item) => (
-              <li key={item.id} className="py-2.5">
-                <Link
-                  to="/users/$userId"
-                  params={{ userId: item.id }}
-                  onClick={() => setFollowModal(null)}
-                  className="block rounded-lg p-1.5 hover:bg-surface-2"
-                >
-                  <UserIdentity
-                    displayName={item.display_name}
-                    username={item.username}
-                    avatarUrl={item.avatar_url}
-                    size="sm"
-                  />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Modal>
+        onRequireAuth={() => setAuthPrompt(true)}
+      />
 
       <AuthPromptModal
         open={authPrompt}

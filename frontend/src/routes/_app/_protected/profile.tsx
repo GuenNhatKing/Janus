@@ -26,6 +26,7 @@ import { changePasswordSchema } from '@/features/auth/schemas'
 import { PasswordChecklist } from '@/features/auth/components/AuthCard'
 import { usersApi } from '@/features/users/api'
 import { userKeys } from '@/features/users/hooks'
+import { FollowListModal } from '@/features/users/components/FollowListModal'
 import { updateProfileSchema } from '@/features/users/schemas'
 import { Avatar, VideoThumbnailCard } from '@/components/shared'
 import {
@@ -78,6 +79,7 @@ function ProfilePage() {
   const [statusFilter, setStatusFilter] = useState<VideoStatus | ''>('')
   const [editOpen, setEditOpen] = useState(false)
   const [passwordOpen, setPasswordOpen] = useState(false)
+  const [followersOpen, setFollowersOpen] = useState(false)
   const [avatarBusy, setAvatarBusy] = useState(false)
   const [savingProfile, setSavingProfile] = useState(false)
   const [savingPassword, setSavingPassword] = useState(false)
@@ -130,13 +132,13 @@ function ProfilePage() {
   })
 
   const followersQuery = useQuery({
-    queryKey: userKeys.followers(user?.id ?? '', 1),
+    queryKey: userKeys.followers(user?.id ?? '', { page: 1, page_size: 1 }),
     queryFn: () => usersApi.getFollowers(user!.id, { page: 1, page_size: 1 }),
     enabled: Boolean(user?.id),
   })
 
   const followingsQuery = useQuery({
-    queryKey: userKeys.followings(user?.id ?? '', 1),
+    queryKey: userKeys.followings(user?.id ?? '', { page: 1, page_size: 1 }),
     queryFn: () => usersApi.getFollowings(user!.id, { page: 1, page_size: 1 }),
     enabled: Boolean(user?.id),
   })
@@ -308,12 +310,16 @@ function ProfilePage() {
             <p className="text-sm text-secondary">@{user.username} · {user.email}</p>
             {user.bio && <p className="max-w-xl pt-1 text-sm text-primary/90">{user.bio}</p>}
             <div className="flex items-center gap-4 pt-1.5 text-xs text-secondary">
-              <span>
+              <button
+                type="button"
+                onClick={() => setFollowersOpen(true)}
+                className="transition-colors hover:text-primary"
+              >
                 <strong className="tabular-nums text-primary">{followersQuery.data?.total ?? 0}</strong> người theo dõi
-              </span>
-              <span>
+              </button>
+              <Link to="/following" className="transition-colors hover:text-primary">
                 <strong className="tabular-nums text-primary">{followingsQuery.data?.total ?? 0}</strong> đang theo dõi
-              </span>
+              </Link>
             </div>
           </div>
         </div>
@@ -464,6 +470,13 @@ function ProfilePage() {
           />
         </Card>
       )}
+
+      <FollowListModal
+        open={followersOpen}
+        userId={user.id}
+        mode="followers"
+        onClose={() => setFollowersOpen(false)}
+      />
 
       <Modal open={editOpen} title="Chỉnh sửa hồ sơ" onClose={() => setEditOpen(false)}>
         <form onSubmit={handleSaveProfile} className="space-y-4" noValidate>

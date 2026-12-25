@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   Upload,
   User,
+  Users,
 } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
@@ -31,6 +32,7 @@ interface NavLinkItem {
 
 function getPageTitle(pathname: string): string {
   if (pathname === '/') return 'Dành cho bạn'
+  if (pathname.startsWith('/following')) return 'Đang theo dõi'
   if (pathname.startsWith('/upload')) return 'Tải video lên'
   if (pathname.startsWith('/profile')) return 'Hồ sơ của tôi'
   if (pathname.startsWith('/moderation')) return 'Kiểm duyệt nội dung'
@@ -77,6 +79,13 @@ export function MainLayout({ children }: { children: ReactNode }) {
         icon: Home,
         show: true,
         isActive: (p: string) => p === '/',
+      },
+      {
+        to: '/following',
+        label: 'Đang theo dõi',
+        icon: Users,
+        show: isAuthenticated,
+        isActive: (p: string) => p.startsWith('/following'),
       },
       {
         to: '/upload',
