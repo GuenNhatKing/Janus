@@ -13,6 +13,7 @@ from app.ai.nsfw.constants import (
     CUDA_DEVICE,
     HASH_HIGH,
     HASH_LOW,
+    IMAGE_BLOCK_THRESHOLD,
     MAX_SCORE,
     MERGE_GAP_MS,
     MIN_SCORE,
@@ -20,8 +21,9 @@ from app.ai.nsfw.constants import (
     REVIEW_THRESHOLD,
     SSIM_THRESHOLD,
 )
-from app.ai.nsfw.schemas import NSFWModerationResult
+from app.ai.nsfw.schemas import NSFWImageModerationResult, NSFWModerationResult
 from app.ai.nsfw.utils.evidence import merge_evidences, to_score_decimal
+from app.ai.nsfw.utils.image import load_image_tensor
 from app.ai.nsfw.utils.model import load_model_checkpoint
 from app.ai.nsfw.utils.video import stream_filtered_tensors
 from app.core.enums import AIModerationCategory, AIModerationStatus
@@ -36,12 +38,15 @@ class NSFWVideoModerator:
         model_version: str = MODEL_VERSION,
         review_threshold: float = REVIEW_THRESHOLD,
         block_threshold: float = BLOCK_THRESHOLD,
+        image_threshold: float = IMAGE_BLOCK_THRESHOLD,
         batch_size: int = BATCH_SIZE,
         merge_gap_ms: int = MERGE_GAP_MS,
         device: str | None = None,
     ) -> None:
         if not (MIN_SCORE <= review_threshold < block_threshold <= MAX_SCORE):
             raise ValueError(AIModerationMessage.INVALID_THRESHOLDS.value)
+        if not (MIN_SCORE < image_threshold <= MAX_SCORE):
+            raise ValueError(AIModerationMessage.INVALID_IMAGE_THRESHOLD.value)
         if batch_size <= 0:
             raise ValueError(AIModerationMessage.INVALID_BATCH_SIZE.value)
         if merge_gap_ms <= 0:
@@ -56,6 +61,7 @@ class NSFWVideoModerator:
         self.model_version = model_version
         self.review_threshold = review_threshold
         self.block_threshold = block_threshold
+        self.image_threshold = image_threshold
         self.batch_size = batch_size
         self.merge_gap_ms = merge_gap_ms
         (
@@ -131,4 +137,29 @@ class NSFWVideoModerator:
                 fps=video_fps,
                 merge_gap_ms=self.merge_gap_ms,
             ),
+        )
+
+    def moderate_image(
+        self,
+        image_path: str | Path,
+    ) -> NSFWImageModerationResult:
+        tensor = load_image_tensor(image_path, self.target_sizes)
+        batch = tensor.unsqueeze(0).to(
+            self.device,
+            non_blocking=self.device.type == CUDA_DEVICE,
+        )
+        with torch.inference_mode():
+            probabilities = F.softmax(self.model(batch), dim=1)
+            adult_probability = float(probabilities[0, self.adult_idx].item())
+
+        status = (
+            AIModerationStatus.BLOCK
+            if adult_probability >= self.image_threshold
+            else AIModerationStatus.ALLOW
+        )
+        return NSFWImageModerationResult(
+            status=status,
+            score=to_score_decimal(adult_probability),
+            threshold=to_score_decimal(self.image_threshold),
+            model_version=self.model_version,
         )

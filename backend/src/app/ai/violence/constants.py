@@ -7,7 +7,7 @@ MODEL_WEIGHTS_DIR = Path(__file__).parents[3] / "model-weights"
 CHECKPOINT_PATH = MODEL_WEIGHTS_DIR / "slowfast_r50_violence_best.pth"
 
 MODEL_VERSION = "slowfast_r50_violence_v1"
-REVIEW_THRESHOLD = 0.15
+REVIEW_THRESHOLD = 0.20
 BLOCK_THRESHOLD = 0.85
 
 BATCH_SIZE = 4

@@ -379,8 +379,8 @@ Ngay khi `video-worker` hoàn tất transcode, video chuyển sang `AI_MODERATIN
 ### 8.2. Nhánh Violence (`violence-worker`)
 - **Kiến trúc:** `SlowFast R50` cài đặt thuần bằng `torch.nn` (2 nhánh Slow/Fast 3D CNN với kết nối ngang `FuseFastToSlow`, tương thích trực tiếp checkpoint mà không phụ thuộc package `pytorchvideo`).
 - **Model version:** `slowfast_r50_violence_v1` | **Batch size:** `4`.
-- **Ngưỡng quyết định:** `REVIEW_THRESHOLD = 0.15`, `BLOCK_THRESHOLD = 0.85`.
-- **Cấu hình Clip & Gom bằng chứng:** `NUM_FRAMES = 32`, `SAMPLING_RATE = 2`, `STRIDE_FRAMES = 32`, `ALPHA = 4` (tương ứng cửa sổ 64 frame gốc), resize cạnh ngắn `256` và center crop `224`. Các clip có điểm `>= 0.15` được gộp evidence khi cách nhau không quá `MERGE_GAP_MS = 1000`.
+- **Ngưỡng quyết định:** `REVIEW_THRESHOLD = 0.20`, `BLOCK_THRESHOLD = 0.85`.
+- **Cấu hình Clip & Gom bằng chứng:** `NUM_FRAMES = 32`, `SAMPLING_RATE = 2`, `STRIDE_FRAMES = 32`, `ALPHA = 4` (tương ứng cửa sổ 64 frame gốc), resize cạnh ngắn `256` và center crop `224`. Các clip có điểm `>= 0.20` được gộp evidence khi cách nhau không quá `MERGE_GAP_MS = 1000`.
 
 ### 8.3. Quy tắc tổng hợp kết quả hai nhánh
 Mỗi nhánh lưu 1 dòng trong `ai_moderations` (`ALLOW`, `REVIEW`, `BLOCK`, hoặc `FAILED`) cùng các phân đoạn thời gian vi phạm (`start_time_ms`, `end_time_ms`, `max_score`) trong `ai_moderation_evidences`. Khi **cả hai nhánh** kết thúc (hoặc có nhánh thất bại hẳn sau khi hết retry):

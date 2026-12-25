@@ -22,3 +22,11 @@ class NSFWModerationResult:
     block_threshold: Decimal
     model_version: str
     evidences: tuple[NSFWModerationEvidenceResult, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class NSFWImageModerationResult:
+    status: AIModerationStatus
+    score: Decimal
+    threshold: Decimal
+    model_version: str
