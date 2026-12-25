@@ -22,6 +22,8 @@ from app.core.constants import VIDEO_PROCESSING_TASK
 from app.core.enums import (
     AIModerationCategory,
     AIModerationStatus,
+    AuditAction,
+    AuditTargetType,
     JobName,
     JobStatus,
     OutboxEventStatus,
@@ -29,6 +31,8 @@ from app.core.enums import (
     VideoStatus,
 )
 from app.models.ai_moderation import AIModeration
+from app.models.ai_moderation_evidence import AIModerationEvidence
+from app.models.audit_log import AuditLog
 from app.models.outbox_event import OutboxEvent
 from app.models.video import Video
 from app.models.video_job import VideoJob
@@ -61,6 +65,9 @@ async def test_admin_jobs_auth_and_permissions(
     assert (
         await client.post(f"{ADMIN_JOB_PREFIX}/{fake_id}/retry")
     ).status_code == 401
+    assert (
+        await client.post(f"{ADMIN_JOB_PREFIX}/retry-all")
+    ).status_code == 401
 
     # USER và MODERATOR không có quyền admin -> 403
     for headers in (user_headers, mod_headers):
@@ -73,12 +80,18 @@ async def test_admin_jobs_auth_and_permissions(
         assert (
             await client.post(f"{ADMIN_JOB_PREFIX}/{fake_id}/retry", headers=headers)
         ).status_code == 403
+        assert (
+            await client.post(f"{ADMIN_JOB_PREFIX}/retry-all", headers=headers)
+        ).status_code == 403
 
-    # ADMIN và SUPER_ADMIN được truy cập -> 200
+    # ADMIN và SUPER_ADMIN được truy cập -> 200 / 202
     for headers in (admin_headers, super_headers):
         assert (
             await client.get(ADMIN_JOB_PREFIX, headers=headers)
         ).status_code == 200
+        assert (
+            await client.post(f"{ADMIN_JOB_PREFIX}/retry-all", headers=headers)
+        ).status_code == 202
 
 
 @pytest.mark.asyncio
@@ -424,3 +437,349 @@ async def test_retry_admin_job_violence_moderation(
         "video_id": str(video_id),
         "video_job_id": str(violence_job_id),
     }
+
+
+@pytest.mark.asyncio
+async def test_retry_all_admin_jobs_filtered_by_job_name(
+    client: AsyncClient, db_session: AsyncSession
+):
+    admin_headers, admin_id = await register_and_login(client, db_session, ADMIN_DATA)
+    owner_headers, _ = await register_and_login(client, db_session, USER_DATA)
+    await set_user_role(db_session, admin_id, UserRole.ADMIN)
+
+    # Truyền job_name=UPLOADING -> 409
+    res_upload = await client.post(
+        f"{ADMIN_JOB_PREFIX}/retry-all",
+        json={"job_name": JobName.UPLOADING.value},
+        headers=admin_headers,
+    )
+    assert res_upload.status_code == 409
+
+    vid_tc = await create_video_id(client, owner_headers, caption="Bulk TC")
+    vid_ai = await create_video_id(client, owner_headers, caption="Bulk AI")
+    vid_deleted = await create_video_id(client, owner_headers, caption="Bulk Deleted")
+    vid_published = await create_video_id(
+        client, owner_headers, caption="Bulk Published"
+    )
+
+    video_tc = await db_session.get(Video, vid_tc)
+    video_ai = await db_session.get(Video, vid_ai)
+    video_deleted = await db_session.get(Video, vid_deleted)
+    video_published = await db_session.get(Video, vid_published)
+
+    video_tc.status = VideoStatus.FAILED
+    video_ai.status = VideoStatus.FAILED
+    video_deleted.status = VideoStatus.FAILED
+    video_deleted.deleted_at = datetime.now(timezone.utc)
+    video_published.status = VideoStatus.PUBLISHED
+
+    tc_job = VideoJob(
+        video_id=vid_tc,
+        job_name=JobName.TRANSCODING,
+        status=JobStatus.FAILED,
+        error_message="ffmpeg boom",
+    )
+    deleted_tc_job = VideoJob(
+        video_id=vid_deleted,
+        job_name=JobName.TRANSCODING,
+        status=JobStatus.FAILED,
+        error_message="deleted video",
+    )
+    published_tc_job = VideoJob(
+        video_id=vid_published,
+        job_name=JobName.TRANSCODING,
+        status=JobStatus.FAILED,
+        error_message="stale job",
+    )
+    nsfw_job = VideoJob(
+        video_id=vid_ai,
+        job_name=JobName.NSFW_MODERATING,
+        status=JobStatus.FAILED,
+        error_message="nsfw boom",
+    )
+    nsfw_mod = AIModeration(
+        video_id=vid_ai,
+        category=AIModerationCategory.NSFW,
+        status=AIModerationStatus.FAILED,
+        model_version=NSFW_MODEL_VERSION,
+        review_threshold=Decimal("0.50"),
+        block_threshold=Decimal("0.85"),
+        max_score=None,
+    )
+    db_session.add_all(
+        [tc_job, deleted_tc_job, published_tc_job, nsfw_job, nsfw_mod]
+    )
+    await db_session.flush()
+    db_session.add(
+        AIModerationEvidence(
+            ai_moderation_id=nsfw_mod.id,
+            start_time_ms=0,
+            end_time_ms=1000,
+            max_score=Decimal("0.70"),
+        )
+    )
+    await db_session.commit()
+
+    # Lọc riêng TRANSCODING -> chỉ chạy lại đúng tc_job
+    res_tc = await client.post(
+        f"{ADMIN_JOB_PREFIX}/retry-all",
+        json={"job_name": JobName.TRANSCODING.value},
+        headers=admin_headers,
+    )
+    assert res_tc.status_code == 202
+    body_tc = res_tc.json()
+    assert body_tc["retried_count"] == 1
+    assert body_tc["retried_video_count"] == 1
+    assert body_tc["job_ids"] == [str(tc_job.id)]
+
+    await db_session.refresh(tc_job)
+    await db_session.refresh(video_tc)
+    await db_session.refresh(deleted_tc_job)
+    await db_session.refresh(published_tc_job)
+    await db_session.refresh(nsfw_job)
+    await db_session.refresh(video_ai)
+
+    assert tc_job.status == JobStatus.PENDING
+    assert tc_job.error_message is None
+    assert video_tc.status == VideoStatus.TRANSCODING
+    # Job bị xóa mềm, video PUBLISHED và job AI phải giữ nguyên FAILED
+    assert deleted_tc_job.status == JobStatus.FAILED
+    assert published_tc_job.status == JobStatus.FAILED
+    assert nsfw_job.status == JobStatus.FAILED
+    assert video_ai.status == VideoStatus.FAILED
+
+    # Không còn job TRANSCODING hợp lệ -> trả về 0
+    res_empty = await client.post(
+        f"{ADMIN_JOB_PREFIX}/retry-all",
+        json={"job_name": JobName.TRANSCODING.value},
+        headers=admin_headers,
+    )
+    assert res_empty.status_code == 202
+    assert res_empty.json()["retried_count"] == 0
+    assert res_empty.json()["retried_video_count"] == 0
+    assert res_empty.json()["job_ids"] == []
+
+
+@pytest.mark.asyncio
+async def test_retry_all_admin_jobs_all_types(
+    client: AsyncClient, db_session: AsyncSession
+):
+    admin_headers, admin_id = await register_and_login(client, db_session, ADMIN_DATA)
+    owner_headers, _ = await register_and_login(client, db_session, USER_DATA)
+    await set_user_role(db_session, admin_id, UserRole.ADMIN)
+
+    vid_tc = await create_video_id(client, owner_headers, caption="All TC")
+    vid_dual_ai = await create_video_id(client, owner_headers, caption="All Dual AI")
+    vid_tc_and_ai = await create_video_id(
+        client, owner_headers, caption="All TC and AI"
+    )
+    vid_non_failed = await create_video_id(
+        client, owner_headers, caption="All Non Failed"
+    )
+
+    video_tc = await db_session.get(Video, vid_tc)
+    video_dual_ai = await db_session.get(Video, vid_dual_ai)
+    video_tc_and_ai = await db_session.get(Video, vid_tc_and_ai)
+    video_non_failed = await db_session.get(Video, vid_non_failed)
+
+    video_tc.status = VideoStatus.FAILED
+    video_dual_ai.status = VideoStatus.FAILED
+    video_tc_and_ai.status = VideoStatus.FAILED
+    video_non_failed.status = VideoStatus.PENDING_REVIEW
+
+    upload_job_failed = (
+        await db_session.execute(
+            select(VideoJob).where(
+                VideoJob.video_id == vid_tc,
+                VideoJob.job_name == JobName.UPLOADING,
+            )
+        )
+    ).scalar_one()
+    upload_job_failed.status = JobStatus.FAILED
+
+    tc_job = VideoJob(
+        video_id=vid_tc,
+        job_name=JobName.TRANSCODING,
+        status=JobStatus.FAILED,
+        error_message="tc err",
+    )
+    nsfw_job = VideoJob(
+        video_id=vid_dual_ai,
+        job_name=JobName.NSFW_MODERATING,
+        status=JobStatus.FAILED,
+        error_message="nsfw err",
+    )
+    violence_job = VideoJob(
+        video_id=vid_dual_ai,
+        job_name=JobName.VIOLENCE_MODERATING,
+        status=JobStatus.FAILED,
+        error_message="violence err",
+    )
+    nsfw_mod = AIModeration(
+        video_id=vid_dual_ai,
+        category=AIModerationCategory.NSFW,
+        status=AIModerationStatus.FAILED,
+        model_version=NSFW_MODEL_VERSION,
+        review_threshold=Decimal("0.50"),
+        block_threshold=Decimal("0.85"),
+        max_score=None,
+    )
+    violence_mod = AIModeration(
+        video_id=vid_dual_ai,
+        category=AIModerationCategory.VIOLENCE,
+        status=AIModerationStatus.FAILED,
+        model_version=VIOLENCE_MODEL_VERSION,
+        review_threshold=Decimal("0.50"),
+        block_threshold=Decimal("0.85"),
+        max_score=None,
+    )
+    tc_priority_job = VideoJob(
+        video_id=vid_tc_and_ai,
+        job_name=JobName.TRANSCODING,
+        status=JobStatus.FAILED,
+        error_message="tc priority",
+    )
+    stale_ai_job = VideoJob(
+        video_id=vid_tc_and_ai,
+        job_name=JobName.NSFW_MODERATING,
+        status=JobStatus.FAILED,
+        error_message="stale ai",
+    )
+    stale_ai_mod = AIModeration(
+        video_id=vid_tc_and_ai,
+        category=AIModerationCategory.NSFW,
+        status=AIModerationStatus.FAILED,
+        model_version=NSFW_MODEL_VERSION,
+        review_threshold=Decimal("0.50"),
+        block_threshold=Decimal("0.85"),
+        max_score=None,
+    )
+    skipped_ai_job = VideoJob(
+        video_id=vid_non_failed,
+        job_name=JobName.NSFW_MODERATING,
+        status=JobStatus.FAILED,
+        error_message="video not failed",
+    )
+    db_session.add_all(
+        [
+            tc_job,
+            nsfw_job,
+            violence_job,
+            nsfw_mod,
+            violence_mod,
+            tc_priority_job,
+            stale_ai_job,
+            stale_ai_mod,
+            skipped_ai_job,
+        ]
+    )
+    await db_session.flush()
+    db_session.add(
+        AIModerationEvidence(
+            ai_moderation_id=nsfw_mod.id,
+            start_time_ms=0,
+            end_time_ms=2000,
+            max_score=Decimal("0.80"),
+        )
+    )
+    await db_session.commit()
+
+    res_all = await client.post(
+        f"{ADMIN_JOB_PREFIX}/retry-all",
+        json={},
+        headers=admin_headers,
+    )
+    assert res_all.status_code == 202
+    body = res_all.json()
+    assert body["retried_count"] == 4
+    assert body["retried_video_count"] == 3
+    assert set(body["job_ids"]) == {
+        str(tc_job.id),
+        str(nsfw_job.id),
+        str(violence_job.id),
+        str(tc_priority_job.id),
+    }
+
+    await db_session.refresh(upload_job_failed)
+    await db_session.refresh(tc_job)
+    await db_session.refresh(video_tc)
+    await db_session.refresh(nsfw_job)
+    await db_session.refresh(violence_job)
+    await db_session.refresh(nsfw_mod)
+    await db_session.refresh(violence_mod)
+    await db_session.refresh(video_dual_ai)
+    await db_session.refresh(tc_priority_job)
+    await db_session.refresh(stale_ai_job)
+    await db_session.refresh(video_tc_and_ai)
+    await db_session.refresh(skipped_ai_job)
+
+    assert upload_job_failed.status == JobStatus.FAILED
+    assert tc_job.status == JobStatus.PENDING
+    assert video_tc.status == VideoStatus.TRANSCODING
+
+    assert nsfw_job.status == JobStatus.PENDING
+    assert violence_job.status == JobStatus.PENDING
+    assert nsfw_mod.status == AIModerationStatus.PENDING
+    assert nsfw_mod.max_score is None
+    assert violence_mod.status == AIModerationStatus.PENDING
+    assert violence_mod.max_score is None
+    assert video_dual_ai.status == VideoStatus.AI_MODERATING
+
+    assert tc_priority_job.status == JobStatus.PENDING
+    assert stale_ai_job.status == JobStatus.FAILED
+    assert video_tc_and_ai.status == VideoStatus.TRANSCODING
+
+    assert skipped_ai_job.status == JobStatus.FAILED
+
+    evidences = list(
+        (
+            await db_session.execute(
+                select(AIModerationEvidence).where(
+                    AIModerationEvidence.ai_moderation_id == nsfw_mod.id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert evidences == []
+
+    events = list(
+        (
+            await db_session.execute(
+                select(OutboxEvent).where(
+                    OutboxEvent.status == OutboxEventStatus.PENDING,
+                    OutboxEvent.task_name.in_(
+                        [
+                            VIDEO_PROCESSING_TASK,
+                            NSFW_MODERATION_TASK,
+                            VIOLENCE_MODERATION_TASK,
+                        ]
+                    ),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert {e.task_name for e in events} == {
+        VIDEO_PROCESSING_TASK,
+        NSFW_MODERATION_TASK,
+        VIOLENCE_MODERATION_TASK,
+    }
+    assert len(events) == 4
+
+    audit_logs = list(
+        (
+            await db_session.execute(
+                select(AuditLog).where(
+                    AuditLog.action == AuditAction.JOB_RETRIED,
+                    AuditLog.target_type == AuditTargetType.VIDEO_JOB,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(audit_logs) == 4
+    assert all(log.details.get("bulk_retry") is True for log in audit_logs)

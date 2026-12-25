@@ -530,3 +530,176 @@ class AdminService:
         except Exception:
             await self.db.rollback()
             raise
+
+    async def retry_failed_jobs(
+        self,
+        actor: User,
+        job_name: JobName | None = None,
+    ) -> tuple[list[UUID], int]:
+        if job_name == JobName.UPLOADING:
+            raise AdminJobRetryNotAllowedException()
+
+        candidate_video_ids = await self.video_job_repo.get_retryable_failed_video_ids(
+            job_name=job_name
+        )
+        if not candidate_video_ids:
+            return [], 0
+
+        try:
+            # Lock order: Video -> AIModeration -> VideoJob.
+            videos = await self.video_repo.get_failed_by_ids_for_update(
+                candidate_video_ids
+            )
+            if not videos:
+                return [], 0
+
+            locked_video_ids = [video.id for video in videos]
+            moderations = await self.ai_moderation_repo.get_by_video_ids_for_update(
+                locked_video_ids
+            )
+            jobs = await self.video_job_repo.get_failed_by_video_ids_for_update(
+                locked_video_ids,
+                job_name=job_name,
+            )
+
+            moderations_by_video: dict[UUID, list[AIModeration]] = {}
+            for moderation in moderations:
+                moderations_by_video.setdefault(moderation.video_id, []).append(
+                    moderation
+                )
+
+            jobs_by_video: dict[UUID, list[VideoJob]] = {}
+            for job in jobs:
+                jobs_by_video.setdefault(job.video_id, []).append(job)
+
+            moderation_ids_to_clear: list[UUID] = []
+            outbox_items: list[dict[str, object]] = []
+            audit_items: list[dict[str, object]] = []
+            retried_job_ids: list[UUID] = []
+            retried_video_ids: set[UUID] = set()
+
+            for video in videos:
+                video_jobs = jobs_by_video.get(video.id, [])
+                if not video_jobs:
+                    continue
+
+                transcoding_job = next(
+                    (
+                        item
+                        for item in video_jobs
+                        if item.job_name == JobName.TRANSCODING
+                    ),
+                    None,
+                )
+                if transcoding_job is not None:
+                    transcoding_job.status = JobStatus.PENDING
+                    transcoding_job.error_message = None
+                    transcoding_job.started_at = None
+                    transcoding_job.completed_at = None
+                    video.status = VideoStatus.TRANSCODING
+                    outbox_items.append(
+                        {
+                            "task_name": VIDEO_PROCESSING_TASK,
+                            "payload": {
+                                "video_id": str(video.id),
+                                "video_job_id": str(transcoding_job.id),
+                            },
+                            "status": OutboxEventStatus.PENDING,
+                        }
+                    )
+                    audit_items.append(
+                        {
+                            "actor_id": actor.id,
+                            "actor_role": actor.role,
+                            "actor_username": actor.username,
+                            "action": AuditAction.JOB_RETRIED,
+                            "target_type": AuditTargetType.VIDEO_JOB,
+                            "target_id": transcoding_job.id,
+                            "details": {
+                                "job_name": transcoding_job.job_name.value,
+                                "bulk_retry": True,
+                            },
+                        }
+                    )
+                    retried_job_ids.append(transcoding_job.id)
+                    retried_video_ids.add(video.id)
+                    continue
+
+                video_moderations = moderations_by_video.get(video.id, [])
+                video_retried = False
+                for job in video_jobs:
+                    config = AI_JOB_CONFIG.get(job.job_name)
+                    if config is None:
+                        continue
+                    category, model_version, task_name = config
+                    moderation = next(
+                        (
+                            item
+                            for item in video_moderations
+                            if item.category == category
+                            and item.model_version == model_version
+                        ),
+                        None,
+                    )
+                    if (
+                        moderation is None
+                        or moderation.status != AIModerationStatus.FAILED
+                    ):
+                        continue
+
+                    moderation_ids_to_clear.append(moderation.id)
+                    moderation.status = AIModerationStatus.PENDING
+                    moderation.max_score = None
+                    job.status = JobStatus.PENDING
+                    job.error_message = None
+                    job.started_at = None
+                    job.completed_at = None
+                    outbox_items.append(
+                        {
+                            "task_name": task_name,
+                            "payload": {
+                                "video_id": str(video.id),
+                                "video_job_id": str(job.id),
+                            },
+                            "status": OutboxEventStatus.PENDING,
+                        }
+                    )
+                    audit_items.append(
+                        {
+                            "actor_id": actor.id,
+                            "actor_role": actor.role,
+                            "actor_username": actor.username,
+                            "action": AuditAction.JOB_RETRIED,
+                            "target_type": AuditTargetType.VIDEO_JOB,
+                            "target_id": job.id,
+                            "details": {
+                                "job_name": job.job_name.value,
+                                "bulk_retry": True,
+                            },
+                        }
+                    )
+                    retried_job_ids.append(job.id)
+                    video_retried = True
+
+                if video_retried:
+                    video.status = VideoStatus.AI_MODERATING
+                    retried_video_ids.add(video.id)
+
+            if moderation_ids_to_clear:
+                await self.db.execute(
+                    delete(AIModerationEvidence).where(
+                        AIModerationEvidence.ai_moderation_id.in_(
+                            moderation_ids_to_clear
+                        )
+                    )
+                )
+            if outbox_items:
+                await self.outbox_repo.create_many(outbox_items)
+            if audit_items:
+                await self.audit_repo.create_many(audit_items)
+
+            await self.db.commit()
+            return retried_job_ids, len(retried_video_ids)
+        except Exception:
+            await self.db.rollback()
+            raise

@@ -63,6 +63,17 @@ export interface AdminJobDetailResponse extends AdminJobResponse {
   } | null
 }
 
+export interface AdminJobBulkRetryPayload {
+  job_name?: JobName
+}
+
+export interface AdminJobBulkRetryResponse {
+  message: string
+  retried_count: number
+  retried_video_count: number
+  job_ids: string[]
+}
+
 export interface ModeratorActivityStats {
   moderator_id: string
   moderator_username: string

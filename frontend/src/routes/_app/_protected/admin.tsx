@@ -41,7 +41,13 @@ import { labelKeys } from '@/features/labels/hooks'
 import type { LabelResponse } from '@/features/labels/types'
 import { adminApi, adminKeys } from '@/features/admin/api'
 import { labelFormSchema } from '@/features/admin/schemas'
-import type { AdminJobResponse, AdminUserResponse, AuditLogResponse, ModeratorActivityStats } from '@/features/admin/types'
+import type {
+  AdminJobBulkRetryPayload,
+  AdminJobResponse,
+  AdminUserResponse,
+  AuditLogResponse,
+  ModeratorActivityStats,
+} from '@/features/admin/types'
 import { UserIdentity } from '@/components/shared'
 import {
   AlertBanner,
@@ -106,6 +112,7 @@ function AdminPage() {
   const [labelModalOpen, setLabelModalOpen] = useState(false)
   const [editingLabel, setEditingLabel] = useState<LabelResponse | null>(null)
   const [deleteLabelTarget, setDeleteLabelTarget] = useState<LabelResponse | null>(null)
+  const [confirmRetryAllOpen, setConfirmRetryAllOpen] = useState(false)
   const [savingLabel, setSavingLabel] = useState(false)
 
   const labelForm = useZodForm(labelFormSchema, { name: '', slug: '', description: '' })
@@ -209,6 +216,18 @@ function AdminPage() {
     onSuccess: () => {
       toast.success('Đã đưa tác vụ vào hàng đợi chạy lại.')
       void queryClient.invalidateQueries({ queryKey: ['admin', 'jobs'] })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'audit-logs'] })
+    },
+    onError: (err) => toast.error(getErrorMessage(err)),
+  })
+
+  const retryAllJobsMutation = useMutation({
+    mutationFn: (payload?: AdminJobBulkRetryPayload) => adminApi.retryAllJobs(payload),
+    onSuccess: (data) => {
+      setConfirmRetryAllOpen(false)
+      toast.success(data.message)
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'jobs'] })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'audit-logs'] })
     },
     onError: (err) => toast.error(getErrorMessage(err)),
   })
@@ -386,7 +405,7 @@ function AdminPage() {
               size="sm"
               variant="amber"
               leftIcon={<RotateCcw className="size-3.5" />}
-              isLoading={retryJobMutation.isPending}
+              isLoading={retryJobMutation.isPending && retryJobMutation.variables === row.id}
               onClick={() => retryJobMutation.mutate(row.id)}
             >
               Chạy lại
@@ -597,31 +616,47 @@ function AdminPage() {
 
       {tab === AdminTab.JOBS && (
         <Card>
-          <div className="flex flex-wrap items-center gap-3 border-b border-border-subtle px-4 py-3">
-            <Select
-              className="h-9 w-48 text-xs"
-              value={jobNameFilter}
-              onChange={(event) => setJobNameFilter(event.target.value as JobName | '')}
-            >
-              <option value="">Tất cả loại tác vụ</option>
-              {Object.entries(JOB_NAME_LABEL).map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
-            </Select>
-            <Select
-              className="h-9 w-40 text-xs"
-              value={jobStatusFilter}
-              onChange={(event) => setJobStatusFilter(event.target.value as JobStatus | '')}
-            >
-              <option value="">Tất cả trạng thái</option>
-              {Object.entries(JOB_STATUS_META).map(([key, meta]) => (
-                <option key={key} value={key}>
-                  {meta.label}
-                </option>
-              ))}
-            </Select>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle px-4 py-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <Select
+                className="h-9 w-48 text-xs"
+                value={jobNameFilter}
+                onChange={(event) => setJobNameFilter(event.target.value as JobName | '')}
+              >
+                <option value="">Tất cả loại tác vụ</option>
+                {Object.entries(JOB_NAME_LABEL).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+              <Select
+                className="h-9 w-40 text-xs"
+                value={jobStatusFilter}
+                onChange={(event) => setJobStatusFilter(event.target.value as JobStatus | '')}
+              >
+                <option value="">Tất cả trạng thái</option>
+                {Object.entries(JOB_STATUS_META).map(([key, meta]) => (
+                  <option key={key} value={key}>
+                    {meta.label}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            {jobStatusFilter === JobStatus.FAILED && jobNameFilter !== JobName.UPLOADING && (
+              <Button
+                size="sm"
+                variant="amber"
+                leftIcon={<RotateCcw className="size-3.5" />}
+                disabled={jobsQuery.isLoading || (jobsQuery.data?.total ?? 0) === 0 || retryAllJobsMutation.isPending}
+                isLoading={retryAllJobsMutation.isPending}
+                onClick={() => setConfirmRetryAllOpen(true)}
+              >
+                {jobNameFilter
+                  ? `Chạy lại tất cả (${JOB_NAME_LABEL[jobNameFilter]})`
+                  : 'Chạy lại tất cả'}
+              </Button>
+            )}
           </div>
           <DataTable
             columns={jobColumns}
@@ -844,6 +879,29 @@ function AdminPage() {
         isLoading={deleteUserMutation.isPending}
         onConfirm={() => deleteUserTarget && deleteUserMutation.mutate(deleteUserTarget.id)}
         onClose={() => setDeleteUserTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={confirmRetryAllOpen}
+        title={
+          jobNameFilter
+            ? `Chạy lại tất cả tác vụ ${JOB_NAME_LABEL[jobNameFilter]}`
+            : 'Chạy lại tất cả tác vụ thất bại'
+        }
+        description={
+          jobNameFilter
+            ? `Hệ thống sẽ chỉ chạy lại các tác vụ “${JOB_NAME_LABEL[jobNameFilter]}” đang ở trạng thái thất bại thuộc những video bị lỗi (chưa bị xóa).`
+            : 'Hệ thống sẽ chạy lại toàn bộ các tác vụ thất bại hợp lệ (không bao gồm tác vụ tải lên) thuộc những video bị lỗi chưa bị xóa.'
+        }
+        confirmLabel="Chạy lại tất cả"
+        variant="amber"
+        isLoading={retryAllJobsMutation.isPending}
+        onConfirm={() =>
+          retryAllJobsMutation.mutate(
+            jobNameFilter ? { job_name: jobNameFilter } : undefined,
+          )
+        }
+        onClose={() => setConfirmRetryAllOpen(false)}
       />
 
       <ConfirmDialog

@@ -1,5 +1,7 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import case, func, select
@@ -32,6 +34,16 @@ class ModeratorAuditStats:
 class AuditLogRepository(BaseRepository[AuditLog]):
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(db, AuditLog)
+
+    async def create_many(
+        self,
+        items: Sequence[dict[str, Any]],
+    ) -> list[AuditLog]:
+        logs = [AuditLog(**item) for item in items]
+        if logs:
+            self.db.add_all(logs)
+            await self.db.flush()
+        return logs
 
     async def get_with_filters(
         self,

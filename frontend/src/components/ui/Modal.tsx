@@ -86,7 +86,7 @@ export interface ConfirmDialogProps {
   description: string
   confirmLabel?: string
   cancelLabel?: string
-  variant?: 'danger' | 'primary'
+  variant?: 'danger' | 'primary' | 'amber'
   isLoading?: boolean
   onConfirm: () => void
   onClose: () => void

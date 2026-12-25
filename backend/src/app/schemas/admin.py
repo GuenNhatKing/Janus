@@ -108,6 +108,19 @@ class AdminJobRetryResponse(BaseModel):
     outbox_event_id: UUID
 
 
+class AdminJobBulkRetryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    job_name: JobName | None = None
+
+
+class AdminJobBulkRetryResponse(BaseModel):
+    message: str
+    retried_count: int
+    retried_video_count: int
+    job_ids: list[UUID]
+
+
 
 class ModeratorActivityStatsResponse(BaseModel):
     moderator_id: UUID

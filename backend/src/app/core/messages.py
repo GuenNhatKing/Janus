@@ -219,6 +219,8 @@ class AdminMessage(str, Enum):
         "Không thể retry job ở trạng thái hiện tại hoặc video đã bị xóa"
     )
     JOB_RETRY_SCHEDULED = "Đã tạo yêu cầu retry job"
+    JOBS_BULK_RETRY_SCHEDULED = "Đã tạo yêu cầu chạy lại {count} video job"
+    JOBS_BULK_RETRY_EMPTY = "Không có video job thất bại nào đủ điều kiện để chạy lại"
 
 
 class NotificationMessage(str, Enum):

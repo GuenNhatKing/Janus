@@ -23,6 +23,26 @@ class VideoRepository(BaseRepository[Video]):
         result = await self.db.execute(stmt)
         return result.scalar_one_or_none()
 
+    async def get_failed_by_ids_for_update(
+        self,
+        video_ids: Sequence[UUID],
+    ) -> list[Video]:
+        if not video_ids:
+            return []
+
+        stmt = (
+            select(Video)
+            .where(
+                Video.id.in_(video_ids),
+                Video.deleted_at.is_(None),
+                Video.status == VideoStatus.FAILED,
+            )
+            .order_by(Video.id.asc())
+            .with_for_update()
+        )
+        result = await self.db.execute(stmt)
+        return list(result.scalars().all())
+
     async def get_for_moderation(self, video_id: UUID) -> Video | None:
         stmt = (
             select(Video)

@@ -44,6 +44,7 @@ from app.models.video import Video
 from app.models.video_job import VideoJob
 from app.schemas.admin import (
     AdminDashboardStatsResponse,
+    AdminJobBulkRetryResponse,
     AdminJobDetailResponse,
     AdminJobListResponse,
     AdminUserResponse,
@@ -125,7 +126,7 @@ async def test_health_and_openapi_schema_contract(client: AsyncClient):
         for method in path_item
         if method.lower() in {"get", "post", "put", "patch", "delete"}
     )
-    assert total_operations == 93
+    assert total_operations == 94
 
 
 @pytest.mark.asyncio
@@ -428,6 +429,16 @@ async def test_core_dto_response_contracts(
         await client.get(f"{ADMIN_JOB_PREFIX}/{job.id}", headers=admin_headers)
     ).json()
     assert set(job_detail.keys()) == set(AdminJobDetailResponse.model_fields.keys())
+    bulk_retry = (
+        await client.post(
+            f"{ADMIN_JOB_PREFIX}/retry-all",
+            json={"job_name": JobName.TRANSCODING.value},
+            headers=admin_headers,
+        )
+    ).json()
+    assert set(bulk_retry.keys()) == set(
+        AdminJobBulkRetryResponse.model_fields.keys()
+    )
 
     stats = (
         await client.get(f"{ADMIN_PREFIX}/dashboard/stats", headers=admin_headers)

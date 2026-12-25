@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Body, Depends, Query, status
 
 from app.core.dependencies import (
     get_admin_service,
@@ -21,6 +21,8 @@ from app.models.user import User
 from app.schemas.admin import (
     AdminDashboardStatsResponse,
     AdminJobAIModerationResponse,
+    AdminJobBulkRetryRequest,
+    AdminJobBulkRetryResponse,
     AdminJobDetailResponse,
     AdminJobListResponse,
     AdminJobResponse,
@@ -235,6 +237,36 @@ async def get_admin_jobs(
         page=result.page,
         page_size=result.page_size,
         total_pages=result.total_pages,
+    )
+
+
+@router.post(
+    "/jobs/retry-all",
+    response_model=AdminJobBulkRetryResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Yêu cầu chạy lại hàng loạt video job thất bại",
+)
+async def retry_all_admin_jobs(
+    admin_service: Annotated[AdminService, Depends(get_admin_service)],
+    current_admin: Annotated[User, Depends(get_current_admin)],
+    payload: Annotated[AdminJobBulkRetryRequest | None, Body()] = None,
+) -> AdminJobBulkRetryResponse:
+    job_name = payload.job_name if payload is not None else None
+    job_ids, retried_video_count = await admin_service.retry_failed_jobs(
+        actor=current_admin,
+        job_name=job_name,
+    )
+    retried_count = len(job_ids)
+    message = (
+        AdminMessage.JOBS_BULK_RETRY_SCHEDULED.value.format(count=retried_count)
+        if retried_count > 0
+        else AdminMessage.JOBS_BULK_RETRY_EMPTY.value
+    )
+    return AdminJobBulkRetryResponse(
+        message=message,
+        retried_count=retried_count,
+        retried_video_count=retried_video_count,
+        job_ids=job_ids,
     )
 
 

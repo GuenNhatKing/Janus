@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from uuid import UUID
 
 from sqlalchemy import select
@@ -41,6 +42,27 @@ class AIModerationRepository(BaseRepository[AIModeration]):
             select(AIModeration)
             .where(AIModeration.video_id == video_id)
             .order_by(
+                AIModeration.category,
+                AIModeration.model_version,
+                AIModeration.id,
+            )
+            .with_for_update()
+        )
+        result = await self.db.execute(stmt)
+        return list(result.scalars().all())
+
+    async def get_by_video_ids_for_update(
+        self,
+        video_ids: Sequence[UUID],
+    ) -> list[AIModeration]:
+        if not video_ids:
+            return []
+
+        stmt = (
+            select(AIModeration)
+            .where(AIModeration.video_id.in_(video_ids))
+            .order_by(
+                AIModeration.video_id,
                 AIModeration.category,
                 AIModeration.model_version,
                 AIModeration.id,

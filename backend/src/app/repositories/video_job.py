@@ -1,10 +1,12 @@
+from collections.abc import Sequence
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.core.enums import JobName, JobStatus
+from app.core.enums import JobName, JobStatus, VideoStatus
+from app.models.video import Video
 from app.models.video_job import VideoJob
 from app.repositories.base import BaseRepository, Page
 
@@ -17,6 +19,56 @@ class VideoJobRepository(BaseRepository[VideoJob]):
         stmt = select(VideoJob).where(VideoJob.id == job_id).with_for_update()
         result = await self.db.execute(stmt)
         return result.scalar_one_or_none()
+
+    async def get_retryable_failed_video_ids(
+        self,
+        job_name: JobName | None = None,
+    ) -> list[UUID]:
+        conditions = [
+            VideoJob.status == JobStatus.FAILED,
+            Video.deleted_at.is_(None),
+            Video.status == VideoStatus.FAILED,
+        ]
+        if job_name is not None:
+            conditions.append(VideoJob.job_name == job_name)
+        else:
+            conditions.append(VideoJob.job_name != JobName.UPLOADING)
+
+        stmt = (
+            select(VideoJob.video_id)
+            .join(Video, Video.id == VideoJob.video_id)
+            .where(*conditions)
+            .distinct()
+            .order_by(VideoJob.video_id.asc())
+        )
+        result = await self.db.execute(stmt)
+        return list(result.scalars().all())
+
+    async def get_failed_by_video_ids_for_update(
+        self,
+        video_ids: Sequence[UUID],
+        job_name: JobName | None = None,
+    ) -> list[VideoJob]:
+        if not video_ids:
+            return []
+
+        conditions = [
+            VideoJob.video_id.in_(video_ids),
+            VideoJob.status == JobStatus.FAILED,
+        ]
+        if job_name is not None:
+            conditions.append(VideoJob.job_name == job_name)
+        else:
+            conditions.append(VideoJob.job_name != JobName.UPLOADING)
+
+        stmt = (
+            select(VideoJob)
+            .where(*conditions)
+            .order_by(VideoJob.id.asc())
+            .with_for_update()
+        )
+        result = await self.db.execute(stmt)
+        return list(result.scalars().all())
 
     async def get_latest_by_video_and_job_name(
         self,

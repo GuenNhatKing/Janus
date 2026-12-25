@@ -4,6 +4,8 @@ import type { AuditAction, AuditTargetType, JobName, JobStatus, UserRole } from 
 import type { LabelCreatePayload, LabelResponse, LabelUpdatePayload } from '@/features/labels/types'
 import type {
   AdminDashboardStatsResponse,
+  AdminJobBulkRetryPayload,
+  AdminJobBulkRetryResponse,
   AdminJobDetailResponse,
   AdminJobResponse,
   AdminUserResponse,
@@ -45,6 +47,12 @@ export const adminApi = {
   retryJob(jobId: string) {
     return apiPost<{ message: string; job_id: string; status: JobStatus; outbox_event_id: string }>(
       `/admin/jobs/${jobId}/retry`,
+    )
+  },
+  retryAllJobs(payload?: AdminJobBulkRetryPayload) {
+    return apiPost<AdminJobBulkRetryResponse, AdminJobBulkRetryPayload>(
+      '/admin/jobs/retry-all',
+      payload,
     )
   },
   listAuditLogs(
