@@ -61,6 +61,7 @@ export interface ModerationVideoInfoResponse {
   caption: string | null
   status: VideoStatus
   visibility: VideoVisibility
+  thumbnail_url: string | null
 }
 
 export interface ModerationReportResponse {

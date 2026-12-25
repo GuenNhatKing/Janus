@@ -178,7 +178,7 @@ function ModVideoPreviewModal({
       ? target.video.thumbnail_url
       : target?.mode === 'report'
         ? target.group.video.thumbnail_url
-        : videoDetailQuery.data?.thumbnail_url ?? null
+        : videoDetailQuery.data?.thumbnail_url ?? target?.appeal.video.thumbnail_url ?? null
 
   // Backend allows MODERATOR/ADMIN/SUPER_ADMIN to request playback URL for any non-deleted video.
   const playbackQuery = useVideoPlayback(videoId, Boolean(target && videoId))
@@ -1199,23 +1199,47 @@ function ModerationPage() {
               </div>
             ) : (
               (appealsQuery.data?.items ?? []).map((appeal) => (
-                <div key={appeal.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <StatusBadge meta={APPEAL_STATUS_META[appeal.status]} />
-                      <span className="text-xs text-muted tabular-nums">{formatDateTime(appeal.created_at)}</span>
-                    </div>
-                    <p className="text-sm font-medium text-primary">
-                      Video: {appeal.video.caption || appeal.video.id}
-                    </p>
-                    <p className="text-xs text-secondary">Lý do khiếu nại: “{appeal.detail}”</p>
+                <div key={appeal.id} className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between">
+                  <div className="flex min-w-0 flex-1 gap-3.5">
                     <button
                       type="button"
-                      onClick={() => setInspectUserId(appeal.appellant.id)}
-                      className="inline-flex items-center gap-1 text-xs text-brand-hover hover:underline"
+                      onClick={() => setPreviewTarget({ mode: 'appeal', appeal })}
+                      className="group relative aspect-video w-28 shrink-0 overflow-hidden rounded-lg border border-border-subtle bg-stage sm:w-32"
+                      title="Bấm để xem video"
                     >
-                      <UserCheck className="size-3.5" /> Người khiếu nại: @{appeal.appellant.username}
+                      {appeal.video.thumbnail_url ? (
+                        <img
+                          src={appeal.video.thumbnail_url}
+                          alt={appeal.video.caption || 'Thumbnail video'}
+                          className="size-full object-cover transition-transform group-hover:scale-105"
+                        />
+                      ) : (
+                        <div className="flex size-full items-center justify-center text-muted">
+                          <Film className="size-5" />
+                        </div>
+                      )}
+                      <span className="absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 transition-opacity group-hover:opacity-100">
+                        <Play className="size-5 fill-white text-white" />
+                      </span>
                     </button>
+
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <StatusBadge meta={APPEAL_STATUS_META[appeal.status]} />
+                        <span className="text-xs text-muted tabular-nums">{formatDateTime(appeal.created_at)}</span>
+                      </div>
+                      <p className="line-clamp-1 text-sm font-medium text-primary">
+                        Video: {appeal.video.caption || appeal.video.id}
+                      </p>
+                      <p className="text-xs text-secondary">Lý do khiếu nại: “{appeal.detail}”</p>
+                      <button
+                        type="button"
+                        onClick={() => setInspectUserId(appeal.appellant.id)}
+                        className="inline-flex items-center gap-1 text-xs text-brand-hover hover:underline"
+                      >
+                        <UserCheck className="size-3.5" /> Người khiếu nại: @{appeal.appellant.username}
+                      </button>
+                    </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <Button
