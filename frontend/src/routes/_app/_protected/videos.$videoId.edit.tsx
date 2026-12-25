@@ -169,11 +169,12 @@ function EditVideoPage() {
     try {
       await videosApi.uploadThumbnail(videoId, parsed.data)
       await queryClient.invalidateQueries({ queryKey: videoKeys.detail(videoId) })
-      toast.success('Đã cập nhật ảnh bìa video.')
+      toast.success('Đã tải ảnh bìa lên. Ảnh của bạn sẽ được áp dụng sau khi hoàn tất kiểm duyệt.')
     } catch (error) {
       toast.error(getErrorMessage(error, 'Không thể tải ảnh bìa.'))
     } finally {
       setThumbBusy(false)
+      if (thumbInputRef.current) thumbInputRef.current.value = ''
     }
   }
 
@@ -374,12 +375,15 @@ function EditVideoPage() {
           </Card>
 
           <Card>
-            <CardHeader title="Ảnh bìa tùy chỉnh" description="Chỉ áp dụng khi video đã xuất bản (JPEG, tối đa 5 MB)." />
+            <CardHeader
+              title="Ảnh bìa tùy chỉnh"
+              description="Chỉ áp dụng khi video đã xuất bản (JPEG, PNG hoặc WebP, tối đa 5 MB). Ảnh tải lên sẽ được áp dụng sau khi hoàn tất kiểm duyệt."
+            />
             <CardBody className="flex items-center justify-between gap-3">
               <input
                 ref={thumbInputRef}
                 type="file"
-                accept="image/jpeg"
+                accept="image/jpeg,image/png,image/webp"
                 hidden
                 onChange={(event) => void handleThumbnailChange(event.target.files?.[0])}
               />

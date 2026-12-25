@@ -19,6 +19,7 @@ import { Route as AuthVerifyEmailRouteImport } from './routes/_auth/verify-email
 import { Route as AppProtectedAdminRouteImport } from './routes/_app/_protected/admin'
 import { Route as AppProtectedFollowingRouteImport } from './routes/_app/_protected/following'
 import { Route as AppProtectedModerationRouteImport } from './routes/_app/_protected/moderation'
+import { Route as AppProtectedNotificationsRouteImport } from './routes/_app/_protected/notifications'
 import { Route as AppProtectedProfileRouteImport } from './routes/_app/_protected/profile'
 import { Route as AppProtectedUploadRouteImport } from './routes/_app/_protected/upload'
 import { Route as AppLabelsSlugRouteImport } from './routes/_app/labels.$slug'
@@ -73,6 +74,12 @@ const AppProtectedModerationRoute = AppProtectedModerationRouteImport.update({
   path: '/moderation',
   getParentRoute: () => AppProtectedRoute,
 } as any)
+const AppProtectedNotificationsRoute =
+  AppProtectedNotificationsRouteImport.update({
+    id: '/notifications',
+    path: '/notifications',
+    getParentRoute: () => AppProtectedRoute,
+  } as any)
 const AppProtectedProfileRoute = AppProtectedProfileRouteImport.update({
   id: '/profile',
   path: '/profile',
@@ -113,6 +120,7 @@ export interface FileRoutesByFullPath {
   '/admin': typeof AppProtectedAdminRoute
   '/following': typeof AppProtectedFollowingRoute
   '/moderation': typeof AppProtectedModerationRoute
+  '/notifications': typeof AppProtectedNotificationsRoute
   '/profile': typeof AppProtectedProfileRoute
   '/upload': typeof AppProtectedUploadRoute
   '/labels/$slug': typeof AppLabelsSlugRoute
@@ -128,6 +136,7 @@ export interface FileRoutesByTo {
   '/admin': typeof AppProtectedAdminRoute
   '/following': typeof AppProtectedFollowingRoute
   '/moderation': typeof AppProtectedModerationRoute
+  '/notifications': typeof AppProtectedNotificationsRoute
   '/profile': typeof AppProtectedProfileRoute
   '/upload': typeof AppProtectedUploadRoute
   '/labels/$slug': typeof AppLabelsSlugRoute
@@ -147,6 +156,7 @@ export interface FileRoutesById {
   '/_app/_protected/admin': typeof AppProtectedAdminRoute
   '/_app/_protected/following': typeof AppProtectedFollowingRoute
   '/_app/_protected/moderation': typeof AppProtectedModerationRoute
+  '/_app/_protected/notifications': typeof AppProtectedNotificationsRoute
   '/_app/_protected/profile': typeof AppProtectedProfileRoute
   '/_app/_protected/upload': typeof AppProtectedUploadRoute
   '/_app/labels/$slug': typeof AppLabelsSlugRoute
@@ -164,6 +174,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/following'
     | '/moderation'
+    | '/notifications'
     | '/profile'
     | '/upload'
     | '/labels/$slug'
@@ -179,6 +190,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/following'
     | '/moderation'
+    | '/notifications'
     | '/profile'
     | '/upload'
     | '/labels/$slug'
@@ -197,6 +209,7 @@ export interface FileRouteTypes {
     | '/_app/_protected/admin'
     | '/_app/_protected/following'
     | '/_app/_protected/moderation'
+    | '/_app/_protected/notifications'
     | '/_app/_protected/profile'
     | '/_app/_protected/upload'
     | '/_app/labels/$slug'
@@ -282,6 +295,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppProtectedModerationRouteImport
       parentRoute: typeof AppProtectedRoute
     }
+    '/_app/_protected/notifications': {
+      id: '/_app/_protected/notifications'
+      path: '/notifications'
+      fullPath: '/notifications'
+      preLoaderRoute: typeof AppProtectedNotificationsRouteImport
+      parentRoute: typeof AppProtectedRoute
+    }
     '/_app/_protected/profile': {
       id: '/_app/_protected/profile'
       path: '/profile'
@@ -331,6 +351,7 @@ interface AppProtectedRouteChildren {
   AppProtectedAdminRoute: typeof AppProtectedAdminRoute
   AppProtectedFollowingRoute: typeof AppProtectedFollowingRoute
   AppProtectedModerationRoute: typeof AppProtectedModerationRoute
+  AppProtectedNotificationsRoute: typeof AppProtectedNotificationsRoute
   AppProtectedProfileRoute: typeof AppProtectedProfileRoute
   AppProtectedUploadRoute: typeof AppProtectedUploadRoute
   AppProtectedVideosVideoIdEditRoute: typeof AppProtectedVideosVideoIdEditRoute
@@ -340,6 +361,7 @@ const AppProtectedRouteChildren: AppProtectedRouteChildren = {
   AppProtectedAdminRoute: AppProtectedAdminRoute,
   AppProtectedFollowingRoute: AppProtectedFollowingRoute,
   AppProtectedModerationRoute: AppProtectedModerationRoute,
+  AppProtectedNotificationsRoute: AppProtectedNotificationsRoute,
   AppProtectedProfileRoute: AppProtectedProfileRoute,
   AppProtectedUploadRoute: AppProtectedUploadRoute,
   AppProtectedVideosVideoIdEditRoute: AppProtectedVideosVideoIdEditRoute,

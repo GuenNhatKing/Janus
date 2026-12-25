@@ -85,8 +85,11 @@ export const avatarFileSchema = z
   .refine((file) => file.size > 0 && file.size <= AVATAR_MAX_SIZE_BYTES, 'Dung lượng ảnh tối đa 5 MB.')
 
 export const thumbnailFileSchema = z
-  .instanceof(File, { message: 'Vui lòng chọn ảnh bìa JPEG.' })
-  .refine((file) => file.type === 'image/jpeg', 'Ảnh bìa tùy chỉnh phải có định dạng JPEG.')
+  .instanceof(File, { message: 'Vui lòng chọn ảnh bìa.' })
+  .refine(
+    (file) => (AVATAR_MIME_TYPES as readonly string[]).includes(file.type),
+    'Chỉ hỗ trợ ảnh bìa JPEG, PNG hoặc WebP.',
+  )
   .refine((file) => file.size > 0 && file.size <= AVATAR_MAX_SIZE_BYTES, 'Dung lượng ảnh bìa tối đa 5 MB.')
 
 export function toSlug(input: string): string {

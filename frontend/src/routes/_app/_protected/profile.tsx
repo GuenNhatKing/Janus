@@ -187,11 +187,12 @@ function ProfilePage() {
     try {
       const updated = await usersApi.uploadAvatar(parsed.data)
       setUser(updated)
-      toast.success('Đã cập nhật ảnh đại diện.')
+      toast.success('Đã tải ảnh đại diện lên. Ảnh của bạn sẽ được áp dụng sau khi hoàn tất kiểm duyệt.')
     } catch (error) {
       toast.error(getErrorMessage(error, 'Không thể tải ảnh đại diện.'))
     } finally {
       setAvatarBusy(false)
+      if (avatarInputRef.current) avatarInputRef.current.value = ''
     }
   }
 

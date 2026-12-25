@@ -1,5 +1,6 @@
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import {
+  Bell,
   Bookmark,
   Home,
   LayoutGrid,
@@ -18,6 +19,7 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { isAdminRole, isStaffRole, ROLE_META, UserRole } from '@/lib/enum-labels'
 import { useAuth } from '@/features/auth/AuthContext'
+import { useNotificationUnreadPolling } from '@/features/notifications/hooks'
 import { Badge, Button } from '@/components/ui'
 import { UserIdentity } from '@/components/shared'
 
@@ -26,13 +28,19 @@ interface NavLinkItem {
   label: string
   icon: typeof Home
   search?: Record<string, string>
+  badgeCount?: number
   show: boolean
   isActive: (pathname: string, searchStr: string) => boolean
+}
+
+function formatBadgeCount(count: number): string {
+  return count > 99 ? '99+' : String(count)
 }
 
 function getPageTitle(pathname: string): string {
   if (pathname === '/') return 'Dành cho bạn'
   if (pathname.startsWith('/following')) return 'Đang theo dõi'
+  if (pathname.startsWith('/notifications')) return 'Thông báo'
   if (pathname.startsWith('/upload')) return 'Tải video lên'
   if (pathname.startsWith('/profile')) return 'Hồ sơ của tôi'
   if (pathname.startsWith('/moderation')) return 'Kiểm duyệt nội dung'
@@ -58,6 +66,8 @@ export function MainLayout({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
   const { location } = useRouterState()
   const [searchText, setSearchText] = useState('')
+  const unreadQuery = useNotificationUnreadPolling(isAuthenticated)
+  const unreadCount = unreadQuery.data?.unread_count ?? 0
 
   const pathname = location.pathname
   const searchStr = location.searchStr ?? ''
@@ -86,6 +96,14 @@ export function MainLayout({ children }: { children: ReactNode }) {
         icon: Users,
         show: isAuthenticated,
         isActive: (p: string) => p.startsWith('/following'),
+      },
+      {
+        to: '/notifications',
+        label: 'Thông báo',
+        icon: Bell,
+        badgeCount: unreadCount,
+        show: isAuthenticated,
+        isActive: (p: string) => p.startsWith('/notifications'),
       },
       {
         to: '/upload',
@@ -194,7 +212,12 @@ export function MainLayout({ children }: { children: ReactNode }) {
                 )}
               >
                 <Icon className={cn('size-[18px]', active && 'text-brand')} />
-                <span>{item.label}</span>
+                <span className="flex-1">{item.label}</span>
+                {item.badgeCount !== undefined && item.badgeCount > 0 && (
+                  <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-brand px-1.5 py-0.5 text-[10px] leading-none font-bold text-white tabular-nums">
+                    {formatBadgeCount(item.badgeCount)}
+                  </span>
+                )}
               </Link>
             )
           })}
@@ -250,6 +273,21 @@ export function MainLayout({ children }: { children: ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2.5">
+            {isAuthenticated && (
+              <Link
+                to="/notifications"
+                aria-label="Thông báo"
+                className="relative grid size-8 place-items-center rounded-full border border-border-subtle bg-surface-1 text-secondary transition-colors hover:bg-surface-2 hover:text-primary lg:hidden"
+              >
+                <Bell className="size-4" />
+                {unreadCount > 0 && (
+                  <span className="absolute -top-1 -right-1 inline-flex min-w-4 items-center justify-center rounded-full bg-brand px-1 text-[9px] leading-4 font-bold text-white tabular-nums">
+                    {formatBadgeCount(unreadCount)}
+                  </span>
+                )}
+              </Link>
+            )}
+
             {isAuthenticated && user && user.role !== UserRole.USER && (
               <Badge tone={ROLE_META[user.role].tone} dot className="hidden sm:inline-flex">
                 {ROLE_META[user.role].label}

@@ -299,3 +299,51 @@ export function isPendingVideoStatus(status: VideoStatus): boolean {
     status === VideoStatus.PROCESSING
   )
 }
+
+export const NotificationCategory = {
+  VIDEO_STATUS: 'VIDEO_STATUS',
+  IMAGE_MODERATION: 'IMAGE_MODERATION',
+  APPEAL: 'APPEAL',
+  MODERATION_AND_VIOLATION: 'MODERATION_AND_VIOLATION',
+  SOCIAL: 'SOCIAL',
+} as const
+export type NotificationCategory = (typeof NotificationCategory)[keyof typeof NotificationCategory]
+
+export const NotificationType = {
+  VIDEO_PUBLISHED: 'VIDEO_PUBLISHED',
+  VIDEO_PENDING_REVIEW: 'VIDEO_PENDING_REVIEW',
+  VIDEO_REJECTED: 'VIDEO_REJECTED',
+  VIDEO_FAILED: 'VIDEO_FAILED',
+  THUMBNAIL_APPROVED: 'THUMBNAIL_APPROVED',
+  THUMBNAIL_REJECTED: 'THUMBNAIL_REJECTED',
+  AVATAR_APPROVED: 'AVATAR_APPROVED',
+  AVATAR_REJECTED: 'AVATAR_REJECTED',
+  APPEAL_APPROVED: 'APPEAL_APPROVED',
+  APPEAL_REJECTED: 'APPEAL_REJECTED',
+  COMMENT_REMOVED: 'COMMENT_REMOVED',
+  USER_WARNED: 'USER_WARNED',
+  USER_SUSPENDED: 'USER_SUSPENDED',
+  VIDEO_DELETED: 'VIDEO_DELETED',
+  NEW_FOLLOWER: 'NEW_FOLLOWER',
+  VIDEO_COMMENTED: 'VIDEO_COMMENTED',
+  COMMENT_REPLIED: 'COMMENT_REPLIED',
+  VIDEO_LIKED: 'VIDEO_LIKED',
+  COMMENT_LIKED: 'COMMENT_LIKED',
+} as const
+export type NotificationType = (typeof NotificationType)[keyof typeof NotificationType]
+
+export const NOTIFICATION_CATEGORY_LABEL: Record<NotificationCategory, string> = {
+  VIDEO_STATUS: 'Video',
+  IMAGE_MODERATION: 'Ảnh tải lên',
+  APPEAL: 'Khiếu nại',
+  MODERATION_AND_VIOLATION: 'Vi phạm & Quản trị',
+  SOCIAL: 'Tương tác',
+}
+
+export const NOTIFICATION_CATEGORY_META: Record<NotificationCategory, EnumMeta> = {
+  VIDEO_STATUS: { label: 'Video', tone: 'info' },
+  IMAGE_MODERATION: { label: 'Ảnh tải lên', tone: 'accent' },
+  APPEAL: { label: 'Khiếu nại', tone: 'warning' },
+  MODERATION_AND_VIOLATION: { label: 'Vi phạm', tone: 'danger' },
+  SOCIAL: { label: 'Tương tác', tone: 'brand' },
+}
