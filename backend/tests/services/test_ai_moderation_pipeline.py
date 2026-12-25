@@ -14,6 +14,7 @@ from app.ai.violence.schemas import (
     ViolenceModerationEvidenceResult,
     ViolenceModerationResult,
 )
+from app.core.constants import VIDEO_EMBEDDING_SYNC_TASK, VIDEO_FEED_SYNC_TASK
 from app.core.enums import (
     AIModerationCategory,
     AIModerationStatus,
@@ -189,6 +190,36 @@ async def test_schedule_and_allow_both_publishes_video(db_session: AsyncSession)
     assert nsfw_job.status == JobStatus.SUCCEEDED
     assert nsfw_event.status == OutboxEventStatus.COMPLETED
 
+    feed_sync_events = (
+        (
+            await db_session.execute(
+                select(OutboxEvent).where(
+                    OutboxEvent.task_name == VIDEO_FEED_SYNC_TASK
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(feed_sync_events) == 1
+    assert feed_sync_events[0].status == OutboxEventStatus.PENDING
+    assert feed_sync_events[0].payload == {"video_id": str(video.id)}
+
+    embedding_sync_events = (
+        (
+            await db_session.execute(
+                select(OutboxEvent).where(
+                    OutboxEvent.task_name == VIDEO_EMBEDDING_SYNC_TASK
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(embedding_sync_events) == 1
+    assert embedding_sync_events[0].status == OutboxEventStatus.PENDING
+    assert embedding_sync_events[0].payload == {"video_id": str(video.id)}
+
     evidences = (await db_session.execute(select(AIModerationEvidence))).scalars().all()
     assert len(evidences) == 1
     assert evidences[0].start_time_ms == 0
@@ -240,6 +271,19 @@ async def test_check_ai_moderations_status_matrix(
     await db_session.commit()
     await db_session.refresh(video)
     assert video.status == expected_video_status
+
+    feed_sync_events = (
+        (
+            await db_session.execute(
+                select(OutboxEvent).where(
+                    OutboxEvent.task_name == VIDEO_FEED_SYNC_TASK
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert feed_sync_events == []
 
 
 @pytest.mark.asyncio

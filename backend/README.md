@@ -49,16 +49,20 @@ API (FastAPI Router) -> Service (Business Logic & Transaction) -> Repository (Da
 
 ### Kiến trúc Worker & Transactional Outbox
 
-Mọi tác vụ nền (gửi email OTP/cảnh báo, transcode video, chạy AI moderation) đều được ghi vào bảng `outbox_events` trong **cùng transaction DB** với thao tác nghiệp vụ, sau đó được `dispatcher` đọc và đẩy sang hàng đợi Redis tương ứng:
+Mọi tác vụ nền đều được ghi vào bảng `outbox_events` trong **cùng transaction DB** với thao tác nghiệp vụ, và được tách rõ thành 2 nhóm hoàn toàn độc lập về Redis:
 
-| Tiến trình | Entrypoint | Redis Queue | Trách nhiệm |
-| --- | --- | --- | --- |
-| `dispatcher` | `arq worker.WorkerSettings` | `janus:outbox:queue` | Quét định kỳ bảng `outbox_events` (`PENDING`) và đẩy job sang queue đích; đồng thời chạy cron flush tracking events về PostgreSQL (`flush_video_tracking_events`) và decay điểm trending hằng ngày (`decay_video_trending_labels`). |
-| `email-worker` | `arq email_worker.EmailWorkerSettings` | `arq:queue` | Gửi email mã OTP xác thực tài khoản và thông báo cảnh cáo/đình chỉ từ Moderator. |
-| `video-worker` | `arq video_worker.VideoWorkerSettings` | `janus:video:queue` | Tải video gốc, đọc metadata qua FFprobe, trích xuất thumbnail, encode HLS và khởi tạo 2 job AI moderation. |
-| `nsfw-worker` | `arq nsfw_worker.NSFWWorkerSettings` | `janus:nsfw:queue` | Nạp model `ResNet50FCN` khi khởi động và phân tích nội dung nhạy cảm (NSFW). |
-| `violence-worker` | `arq violence_worker.ViolenceWorkerSettings` | `janus:violence:queue` | Nạp model `SlowFast R50` khi khởi động và phân tích hành vi bạo lực (Violence). |
-| `embedding-worker` | `arq embedding_worker.VideoEmbeddingWorkerSettings` | `janus:embedding:queue` | Chạy lúc startup và cron mỗi 5 phút để đồng bộ vector embedding `BAAI/bge-m3` cho các video `PUBLISHED` vào bảng `video_embeddings` (`pgvector`). |
+- **Nhóm Web (`compose_web.yaml`, dùng chung Redis của Web):** `web-worker` và `email-worker` — luôn chạy 24/7 cho Email OTP/cảnh báo, đồng bộ Feed index, flush tracking và decay trending.
+- **Nhóm Workers nặng (`compose_workers.yaml`, mỗi máy dùng `worker-redis` riêng):** `dispatcher`, `video-worker`, `nsfw-worker`, `violence-worker`, `embedding-worker` — có thể mở thêm nhiều máy chạy song song chỉ với kết nối PostgreSQL & S3.
+
+| Tiến trình | Nhóm / Redis | Entrypoint | Redis Queue | Trách nhiệm |
+| --- | --- | --- | --- | --- |
+| `web-worker` | Web (`redis`) | `arq web_worker.WebWorkerSettings` | `janus:web:queue` | Warm-up feed index nếu Redis trống, điều phối email outbox (`EMAIL_*`), xử lý `sync_video_feed_index`, chạy cron `flush_video_tracking_events` và `decay_video_trending_labels`. |
+| `email-worker` | Web (`redis`) | `arq email_worker.EmailWorkerSettings` | `arq:queue` | Gửi email mã OTP xác thực tài khoản và thông báo cảnh cáo/đình chỉ từ Moderator. |
+| `dispatcher` | Workers (`worker-redis`) | `arq worker.WorkerSettings` | `janus:outbox:queue` | Quét bảng `outbox_events` (`PENDING`) cho các queue nặng có `:health-check` sống trên `worker-redis` cục bộ, giới hạn số lượng theo slot trống (`WORKER_HEAVY_QUEUE_MAX_DEPTH`). |
+| `video-worker` | Workers (`worker-redis`) | `arq video_worker.VideoWorkerSettings` | `janus:video:queue` | Tải video gốc, đọc metadata qua FFprobe, trích xuất thumbnail, encode HLS và khởi tạo 2 job AI moderation. |
+| `nsfw-worker` | Workers (`worker-redis`) | `arq nsfw_worker.NSFWWorkerSettings` | `janus:nsfw:queue` | Nạp model `ResNet50FCN` khi khởi động và phân tích nội dung nhạy cảm (NSFW). |
+| `violence-worker` | Workers (`worker-redis`) | `arq violence_worker.ViolenceWorkerSettings` | `janus:violence:queue` | Nạp model `SlowFast R50` khi khởi động và phân tích hành vi bạo lực (Violence). |
+| `embedding-worker` | Workers (`worker-redis`) | `arq embedding_worker.VideoEmbeddingWorkerSettings` | `janus:embedding:queue` | Xử lý outbox event `sync_video_embedding` để đồng bộ hoặc xóa vector embedding `BAAI/bge-m3` trong bảng `video_embeddings` (`pgvector`) khi video publish, sửa metadata/nhãn hoặc bị xóa. |
 
 ### Cấu trúc thư mục
 
@@ -80,7 +84,8 @@ backend/
 │   │   ├── services/         # Lớp xử lý nghiệp vụ
 │   │   └── main.py           # Khởi tạo FastAPI app, lifespan Redis, CORS, /health
 │   ├── model-weights/        # Thư mục đặt file trọng số AI (.pth) - được Git ignore
-│   ├── worker.py             # Outbox dispatcher worker
+│   ├── web_worker.py         # Web outbox, feed sync, tracking flush & trending decay ARQ worker
+│   ├── worker.py             # Heavy-task outbox dispatcher worker (multi-machine safe)
 │   ├── email_worker.py       # Email ARQ worker
 │   ├── video_worker.py       # Video transcoding ARQ worker
 │   ├── nsfw_worker.py        # NSFW AI moderation ARQ worker
@@ -161,8 +166,9 @@ PYTHONPATH=src uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 Chạy các tiến trình xử lý nền (mỗi worker mở trên một terminal hoặc quản lý qua Docker Compose):
 
 ```bash
-PYTHONPATH=src uv run arq worker.WorkerSettings
+PYTHONPATH=src uv run arq web_worker.WebWorkerSettings
 PYTHONPATH=src uv run arq email_worker.EmailWorkerSettings
+PYTHONPATH=src uv run arq worker.WorkerSettings
 PYTHONPATH=src uv run arq video_worker.VideoWorkerSettings
 PYTHONPATH=src uv run arq nsfw_worker.NSFWWorkerSettings
 PYTHONPATH=src uv run arq violence_worker.ViolenceWorkerSettings
@@ -405,7 +411,7 @@ Hệ thống ghi nhận tương tác người dùng bất đồng bộ bằng Re
 - **Lịch sử & Hồ sơ người dùng:** `user:seen:{user_id}` (Sorted Set, tối đa `200` video, TTL 3 ngày), `user:labels:{user_id}` (Sorted Set điểm sở thích theo nhãn, TTL 30 ngày).
 - **Chỉ mục video & Xu hướng:** `video:stats:{video_id}` (Hash chứa `view`, `like`, `comment`, `follow`, `replay`, `owner_id`, `published_at`, `created_at`, `duration`, `labels`), `videos:latest` (tối đa `100`), `label:videos:{label_id}` (tối đa `50`), `trending:labels`.
 - **Đồng bộ lifecycle:** `VideoFeedIndexService` cập nhật hoặc gỡ video/nhãn khỏi Redis khi video được xuất bản qua AI/Moderation/Appeal, đổi `visibility`, đổi `labels`, bị xóa bởi Owner/Admin, hoặc khi Admin xóa nhãn.
-- **Background Cron (`worker.py`):**
+- **Background Cron (`web_worker.py`):**
   - `flush_video_tracking_events` (mỗi phút): Chuyển batch tối đa `500` event từ `tracking:events` sang `tracking:processing`, bỏ qua event lỗi, insert chống trùng (`ON CONFLICT DO NOTHING` theo `event_id`) vào bảng `video_tracking_logs` và cộng dồn `Video.view_count` cho các `VIEW` hợp lệ mới.
   - `decay_video_trending_labels` (00:00 hằng ngày): Nhân điểm `trending:labels` với `0.9` và xóa nhãn có điểm `< 0.1`.
 
@@ -429,7 +435,7 @@ Bộ kiểm thử tự động gồm **102 test cases** chạy độc lập trê
 - **`tests/services/`** — Kiểm thử chuyên sâu logic service & pipeline nền:
   - `test_ai_moderation_pipeline.py`: Ma trận hợp nhất trạng thái AI moderation (NSFW & Violence), lưu trữ evidence, xử lý lỗi và tính idempotent khi nhận message trùng.
   - `test_video_tracking_pipeline.py`: Kiểm thử `VideoFeedIndexService` (trim index, giữ counter bằng `hsetnx`, remove label/video, nuốt `RedisError`), `VideoTrackingService` (giới hạn `user:seen`, `find_recent_video_by_owner`, hành vi lỗi Redis), `VideoTrackingFlushService` (crash recovery từ `tracking:processing`, bỏ qua event hỏng, dedup `event_id`, cộng `Video.view_count`), `decay_trending_labels` và các helper xếp hạng của `VideoFeedService`.
-  - `test_video_embedding_search.py`: Kiểm thử `VideoEmbeddingService` (ghép text, `encode_query` + fallback, `sync_published_videos` upsert/skip/delete stale/rollback), `VideoService.list_videos` (`keyword`, `hybrid`, fallback) và validate `search_mode` của `GET /api/v1/videos/`. *(Lưu ý: truy vấn `pgvector` `cosine_distance` và `ON CONFLICT DO UPDATE` cần integration test với PostgreSQL + `pgvector`.)*
+  - `test_video_embedding_search.py`: Kiểm thử `VideoEmbeddingService` (ghép text, `encode_query` + fallback, `sync_video` upsert/skip/delete stale/rollback), `VideoService.list_videos` (`keyword`, `hybrid`, fallback) và validate `search_mode` của `GET /api/v1/videos/`. *(Lưu ý: truy vấn `pgvector` `cosine_distance` và `ON CONFLICT DO UPDATE` cần integration test với PostgreSQL + `pgvector`.)*
 
 ```bash
 cd backend

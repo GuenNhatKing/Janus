@@ -20,11 +20,15 @@ def _make_video(
     *,
     caption: str | None = None,
     description: str | None = None,
+    status: VideoStatus = VideoStatus.PUBLISHED,
+    deleted_at: object = None,
 ) -> MagicMock:
     video = MagicMock(spec=Video)
     video.id = uuid4()
     video.caption = caption
     video.description = description
+    video.status = status
+    video.deleted_at = deleted_at
     return video
 
 
@@ -99,29 +103,16 @@ async def test_encode_query_success_and_fallback(monkeypatch: pytest.MonkeyPatch
 
 
 @pytest.mark.asyncio
-async def test_sync_published_videos_upserts_changed_and_skips_unchanged(
+async def test_sync_video_upserts_new_and_model_changed(
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     db = AsyncMock(spec=AsyncSession)
     service = VideoEmbeddingService(db)
 
-    unchanged_video = _make_video(caption="Same", description="Desc")
-    unchanged_text = "Caption: Same\nDescription: Desc"
-    unchanged_hash = hashlib.sha256(unchanged_text.encode("utf-8")).hexdigest()
-
     new_video = _make_video(caption="New", description=None)
-    model_changed_video = _make_video(caption="OldModel", description=None)
-    old_model_text = "Caption: OldModel"
-    old_model_hash = hashlib.sha256(old_model_text.encode("utf-8")).hexdigest()
+    old_model_video = _make_video(caption="OldModel", description=None)
+    old_model_hash = hashlib.sha256(b"Caption: OldModel").hexdigest()
 
-    service.video_repo.get_embedding_sources = AsyncMock(
-        return_value=[
-            (unchanged_video, None, unchanged_hash, settings.embedding_model_name),
-            (new_video, "cats", None, None),
-            (new_video, "funny", None, None),
-            (model_changed_video, None, old_model_hash, "other/model"),
-        ]
-    )
     service.embedding_repo.upsert_many = AsyncMock()
     service.embedding_repo.delete_by_video_ids = AsyncMock()
 
@@ -129,7 +120,7 @@ async def test_sync_published_videos_upserts_changed_and_skips_unchanged(
 
     def _fake_encode_corpus(texts: list[str]) -> list[list[float]]:
         captured_texts.extend(texts)
-        return [[float(idx)] for idx, _ in enumerate(texts)]
+        return [[float(len(captured_texts))]]
 
     monkeypatch.setattr(
         video_embedding_services,
@@ -137,38 +128,38 @@ async def test_sync_published_videos_upserts_changed_and_skips_unchanged(
         _fake_encode_corpus,
     )
 
-    updated_count = await service.sync_published_videos()
+    service.video_repo.get_embedding_source = AsyncMock(
+        return_value=(new_video, ["cats", "funny"], None, None)
+    )
+    assert await service.sync_video(new_video.id) is True
 
-    assert updated_count == 2
+    service.video_repo.get_embedding_source = AsyncMock(
+        return_value=(old_model_video, [], old_model_hash, "other/model")
+    )
+    assert await service.sync_video(old_model_video.id) is True
+
     assert captured_texts == [
         "Caption: New\nTopics: cats, funny",
         "Caption: OldModel",
     ]
-    service.embedding_repo.delete_by_video_ids.assert_awaited_once_with([])
-    upserted_records = service.embedding_repo.upsert_many.call_args.args[0]
-    assert [r["video_id"] for r in upserted_records] == [
-        new_video.id,
-        model_changed_video.id,
-    ]
-    assert all(
-        r["model_name"] == settings.embedding_model_name for r in upserted_records
-    )
-    db.commit.assert_awaited_once()
+    service.embedding_repo.delete_by_video_ids.assert_not_awaited()
+    assert service.embedding_repo.upsert_many.await_count == 2
+    assert db.commit.await_count == 2
     db.rollback.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_sync_published_videos_noop_when_up_to_date(
+async def test_sync_video_noop_when_up_to_date(
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     db = AsyncMock(spec=AsyncSession)
     service = VideoEmbeddingService(db)
 
     video = _make_video(caption="Steady")
     content_hash = hashlib.sha256(b"Caption: Steady").hexdigest()
 
-    service.video_repo.get_embedding_sources = AsyncMock(
-        return_value=[(video, None, content_hash, settings.embedding_model_name)]
+    service.video_repo.get_embedding_source = AsyncMock(
+        return_value=(video, [], content_hash, settings.embedding_model_name)
     )
     service.embedding_repo.upsert_many = AsyncMock()
     service.embedding_repo.delete_by_video_ids = AsyncMock()
@@ -182,7 +173,7 @@ async def test_sync_published_videos_noop_when_up_to_date(
 
     monkeypatch.setattr(video_embedding_services, "_encode_corpus", _fake_encode)
 
-    assert await service.sync_published_videos() == 0
+    assert await service.sync_video(video.id) is False
     assert not encode_called
     service.embedding_repo.upsert_many.assert_not_awaited()
     service.embedding_repo.delete_by_video_ids.assert_not_awaited()
@@ -190,28 +181,32 @@ async def test_sync_published_videos_noop_when_up_to_date(
 
 
 @pytest.mark.asyncio
-async def test_sync_published_videos_deletes_stale_and_rolls_back_on_error(
+async def test_sync_video_deletes_stale_and_rolls_back_on_error(
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     db = AsyncMock(spec=AsyncSession)
-    db.commit = AsyncMock(side_effect=RuntimeError("db failure"))
     service = VideoEmbeddingService(db)
-
-    stale_video = _make_video(caption="   ", description="")
-    service.video_repo.get_embedding_sources = AsyncMock(
-        return_value=[(stale_video, None, "oldhash", settings.embedding_model_name)]
-    )
     service.embedding_repo.upsert_many = AsyncMock()
     service.embedding_repo.delete_by_video_ids = AsyncMock()
-    monkeypatch.setattr(video_embedding_services, "_encode_corpus", lambda _: [])
+    monkeypatch.setattr(video_embedding_services, "_encode_corpus", lambda _: [[1.0]])
 
-    with pytest.raises(RuntimeError, match="db failure"):
-        await service.sync_published_videos()
-
+    # Video rỗng text đang có embedding cũ -> xóa embedding
+    stale_video = _make_video(caption="   ", description="")
+    service.video_repo.get_embedding_source = AsyncMock(
+        return_value=(stale_video, [], "oldhash", settings.embedding_model_name)
+    )
+    assert await service.sync_video(stale_video.id) is True
     service.embedding_repo.delete_by_video_ids.assert_awaited_once_with(
         [stale_video.id]
     )
-    service.embedding_repo.upsert_many.assert_awaited_once_with([])
+    db.commit.assert_awaited_once()
+
+    # Lỗi DB khi xóa -> rollback đúng chuẩn
+    db.commit = AsyncMock(side_effect=RuntimeError("db failure"))
+    missing_id = uuid4()
+    service.video_repo.get_embedding_source = AsyncMock(return_value=None)
+    with pytest.raises(RuntimeError, match="db failure"):
+        await service.sync_video(missing_id)
     db.rollback.assert_awaited_once()
 
 

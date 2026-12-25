@@ -4,7 +4,14 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.enums import AuditAction, AuditTargetType, VideoStatus, VideoVisibility
+from app.core.constants import VIDEO_EMBEDDING_SYNC_TASK
+from app.core.enums import (
+    AuditAction,
+    AuditTargetType,
+    OutboxEventStatus,
+    VideoStatus,
+    VideoVisibility,
+)
 from app.core.exceptions import LabelAlreadyExistsException, LabelNotFoundException
 from app.models.label import Label
 from app.models.user import User
@@ -13,6 +20,7 @@ from app.models.video_label import VideoLabel
 from app.repositories.audit_log import AuditLogRepository
 from app.repositories.base import Page
 from app.repositories.label import LabelRepository
+from app.repositories.outbox_event import OutboxEventRepository
 from app.repositories.video import VideoRepository
 from app.repositories.video_label import VideoLabelRepository
 from app.schemas.label import LabelCreateRequest, LabelUpdateRequest
@@ -31,6 +39,7 @@ class LabelService:
             VideoFeedIndexService(redis_service) if redis_service is not None else None
         )
         self.label_repo = LabelRepository(db)
+        self.outbox_repo = OutboxEventRepository(db)
         self.video_repo = VideoRepository(db)
         self.video_label_repo = VideoLabelRepository(db)
         self.audit_repo = AuditLogRepository(db)
@@ -108,7 +117,24 @@ class LabelService:
             raise LabelAlreadyExistsException()
 
         try:
+            name_changed = "name" in update_data and update_data["name"] != label.name
             await self.label_repo.update(label, update_data)
+            if name_changed:
+                video_ids = (
+                    await self.video_label_repo.get_published_video_ids_by_label_id(
+                        label.id
+                    )
+                )
+                await self.outbox_repo.create_many(
+                    [
+                        {
+                            "task_name": VIDEO_EMBEDDING_SYNC_TASK,
+                            "payload": {"video_id": str(video_id)},
+                            "status": OutboxEventStatus.PENDING,
+                        }
+                        for video_id in video_ids
+                    ]
+                )
             await self.audit_repo.create(
                 {
                     "actor_id": actor.id,
@@ -142,8 +168,23 @@ class LabelService:
             raise LabelNotFoundException()
 
         try:
+            affected_video_ids = (
+                await self.video_label_repo.get_published_video_ids_by_label_id(
+                    label.id
+                )
+            )
             await self.video_label_repo.delete_by_label_id(label.id)
             await self.label_repo.delete(label)
+            await self.outbox_repo.create_many(
+                [
+                    {
+                        "task_name": VIDEO_EMBEDDING_SYNC_TASK,
+                        "payload": {"video_id": str(video_id)},
+                        "status": OutboxEventStatus.PENDING,
+                    }
+                    for video_id in affected_video_ids
+                ]
+            )
             await self.audit_repo.create(
                 {
                     "actor_id": actor.id,

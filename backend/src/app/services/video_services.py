@@ -10,7 +10,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.constants import PLAYBACK_TOKEN_EXPIRE_SECONDS, VIDEO_PROCESSING_TASK
+from app.core.constants import (
+    PLAYBACK_TOKEN_EXPIRE_SECONDS,
+    VIDEO_EMBEDDING_SYNC_TASK,
+    VIDEO_PROCESSING_TASK,
+)
 from app.core.enums import (
     AppealStatus,
     JobName,
@@ -680,8 +684,21 @@ class VideoService:
                     raise ThumbnailNotFoundException()
 
         if update_data:
+            embedding_text_changed = any(
+                field in update_data
+                and update_data[field] != getattr(video, field)
+                for field in ("caption", "description")
+            )
             try:
                 await self.video_repo.update(video, update_data)
+                if video.status == VideoStatus.PUBLISHED and embedding_text_changed:
+                    await self.outbox_repo.create(
+                        {
+                            "task_name": VIDEO_EMBEDDING_SYNC_TASK,
+                            "payload": {"video_id": str(video.id)},
+                            "status": OutboxEventStatus.PENDING,
+                        }
+                    )
                 await self.db.commit()
                 await self.db.refresh(video)
                 await self._sync_feed_index(video.id)
@@ -709,6 +726,14 @@ class VideoService:
         try:
             await self.video_label_repo.delete_by_video_id(video.id)
             await self.video_label_repo.create_many(video.id, unique_label_ids)
+            if video.status == VideoStatus.PUBLISHED:
+                await self.outbox_repo.create(
+                    {
+                        "task_name": VIDEO_EMBEDDING_SYNC_TASK,
+                        "payload": {"video_id": str(video.id)},
+                        "status": OutboxEventStatus.PENDING,
+                    }
+                )
             await self.db.commit()
             await self._sync_feed_index(video_id)
         except Exception:

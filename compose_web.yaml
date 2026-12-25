@@ -36,6 +36,36 @@ services:
       retries: 5
       start_period: 15s
 
+  web-worker:
+    image: janus-backend
+    command: ["arq", "web_worker.WebWorkerSettings"]
+    env_file: ./backend/.env
+    environment:
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      PYTHONPATH: /app/src
+      DB_POOL_SIZE: "2"
+      DB_MAX_OVERFLOW: "3"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  email-worker:
+    image: janus-backend
+    command: ["arq", "email_worker.EmailWorkerSettings"]
+    env_file: ./backend/.env
+    environment:
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      PYTHONPATH: /app/src
+      DB_POOL_SIZE: "2"
+      DB_MAX_OVERFLOW: "3"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      redis:
+        condition: service_healthy
+
   frontend:
     build: ./frontend
     env_file:

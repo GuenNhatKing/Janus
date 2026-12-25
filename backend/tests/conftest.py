@@ -205,6 +205,7 @@ class FakeRedisClient:
         self.lists: dict[str, list[str]] = {}
         self.zsets: dict[str, dict[str, float]] = {}
         self.ttls: dict[str, int] = {}
+        self.enqueued_jobs: list[dict[str, Any]] = []
         self.fail_error: Exception | None = None
 
     def _check_error(self) -> None:
@@ -220,6 +221,7 @@ class FakeRedisClient:
         self.lists.clear()
         self.zsets.clear()
         self.ttls.clear()
+        self.enqueued_jobs.clear()
         self.fail_error = None
 
     async def set(
@@ -394,6 +396,29 @@ class FakeRedisClient:
         if reverse:
             items.reverse()
         return items
+
+    async def enqueue_job(
+        self,
+        function_name: str,
+        *args: Any,
+        _job_id: str | None = None,
+        _queue_name: str = "arq:queue",
+        _expires: Any = None,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        self._check_error()
+        job = {
+            "function_name": function_name,
+            "args": args,
+            "kwargs": kwargs,
+            "job_id": _job_id,
+            "queue_name": _queue_name,
+            "expires": _expires,
+        }
+        self.enqueued_jobs.append(job)
+        if _job_id is not None:
+            self.zsets.setdefault(_queue_name, {})[str(_job_id)] = 1.0
+        return job
 
     async def zadd(self, key: str, mapping: dict[str, float]) -> int:
         self._check_error()

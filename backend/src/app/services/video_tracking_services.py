@@ -83,10 +83,18 @@ class VideoFeedIndexService:
     def __init__(self, redis_service: RedisService) -> None:
         self.redis = redis_service.client
 
-    async def sync_video(self, video: Video, labels: list[Label]) -> None:
+    async def sync_video(
+        self,
+        video: Video,
+        labels: list[Label],
+        *,
+        raise_on_error: bool = False,
+    ) -> None:
         try:
             await self._sync_video(video, labels)
         except (RedisError, OSError, TimeoutError):
+            if raise_on_error:
+                raise
             logger.exception("Could not synchronize feed index for video %s", video.id)
 
     async def _sync_video(self, video: Video, labels: list[Label]) -> None:
@@ -153,10 +161,17 @@ class VideoFeedIndexService:
             )
         await pipeline.execute()
 
-    async def remove_video(self, video_id: UUID) -> None:
+    async def remove_video(
+        self,
+        video_id: UUID,
+        *,
+        raise_on_error: bool = False,
+    ) -> None:
         try:
             await self._remove_video(video_id)
         except (RedisError, OSError, TimeoutError):
+            if raise_on_error:
+                raise
             logger.exception("Could not remove video %s from feed index", video_id)
 
     async def _remove_video(self, video_id: UUID) -> None:

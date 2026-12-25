@@ -29,6 +29,10 @@ EMAIL_QUEUE_NAME = "arq:queue"
 DEFAULT_COUNT = 0
 
 OUTBOX_QUEUE_NAME = "janus:outbox:queue"
+WEB_WORKER_QUEUE_NAME = "janus:web:queue"
+EMBEDDING_QUEUE_NAME = "janus:embedding:queue"
+VIDEO_FEED_SYNC_TASK = "sync_video_feed_index"
+VIDEO_EMBEDDING_SYNC_TASK = "sync_video_embedding"
 VIDEO_PROCESSING_TASK = "process_video"
 PLAYBACK_TOKEN_EXPIRE_SECONDS = 3600
 VIDEO_QUEUE_NAME = "janus:video:queue"

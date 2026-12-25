@@ -3,7 +3,10 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.constants import EMAIL_MODERATION_ACTION_TASK
+from app.core.constants import (
+    EMAIL_MODERATION_ACTION_TASK,
+    VIDEO_EMBEDDING_SYNC_TASK,
+)
 from app.core.enums import (
     AppealStatus,
     AuditAction,
@@ -339,6 +342,13 @@ class ModerationService:
                 video.status = VideoStatus.PUBLISHED
                 if video.published_at is None:
                     video.published_at = now
+                await self.outbox_repo.create(
+                    {
+                        "task_name": VIDEO_EMBEDDING_SYNC_TASK,
+                        "payload": {"video_id": str(video.id)},
+                        "status": OutboxEventStatus.PENDING,
+                    }
+                )
 
             await self.audit_repo.create(
                 {
@@ -483,6 +493,13 @@ class ModerationService:
                 video.status = VideoStatus.PUBLISHED
                 if video.published_at is None:
                     video.published_at = datetime.now(timezone.utc)
+                await self.outbox_repo.create(
+                    {
+                        "task_name": VIDEO_EMBEDDING_SYNC_TASK,
+                        "payload": {"video_id": str(video.id)},
+                        "status": OutboxEventStatus.PENDING,
+                    }
+                )
             else:
                 video.status = VideoStatus.REJECTED
                 await self.user_action_repo.create(

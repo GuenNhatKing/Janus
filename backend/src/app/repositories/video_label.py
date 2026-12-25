@@ -3,7 +3,9 @@ from uuid import UUID
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.enums import VideoStatus
 from app.models.label import Label
+from app.models.video import Video
 from app.models.video_label import VideoLabel
 from app.repositories.base import BaseRepository
 
@@ -18,6 +20,22 @@ class VideoLabelRepository(BaseRepository[VideoLabel]):
             .join(VideoLabel, VideoLabel.label_id == Label.id)
             .where(VideoLabel.video_id == video_id)
             .order_by(Label.name, Label.id)
+        )
+        result = await self.db.execute(stmt)
+        return list(result.scalars().all())
+
+    async def get_published_video_ids_by_label_id(
+        self,
+        label_id: UUID,
+    ) -> list[UUID]:
+        stmt = (
+            select(VideoLabel.video_id)
+            .join(Video, Video.id == VideoLabel.video_id)
+            .where(
+                VideoLabel.label_id == label_id,
+                Video.deleted_at.is_(None),
+                Video.status == VideoStatus.PUBLISHED,
+            )
         )
         result = await self.db.execute(stmt)
         return list(result.scalars().all())

@@ -18,8 +18,8 @@ Janus/
 ├── backend/              # FastAPI REST API, AI pipelines, ARQ workers, Alembic & Pytest
 ├── frontend/             # Ứng dụng Web Next.js
 ├── compose.yaml          # Khởi chạy toàn bộ hệ thống (include web + workers)
-├── compose.web.yaml      # Nhóm Web (redis, backend, frontend)
-└── compose.workers.yaml  # Nhóm Workers (dispatcher, email, video, nsfw, violence, embedding)
+├── compose_web.yaml      # Nhóm Web 24/7 (redis, backend, web-worker, email-worker, frontend)
+└── compose_workers.yaml  # Nhóm Workers nặng (worker-redis, dispatcher, video, nsfw, violence, embedding)
 ```
 
 ## Khởi chạy nhanh
@@ -30,20 +30,20 @@ Chạy toàn bộ hệ thống:
 docker compose up --build -d
 ```
 
-Chạy tách riêng 2 nhóm:
+Chạy tách riêng nhóm Web (24/7) và nhiều máy Workers nặng (không cần mở port Redis Web):
 
 ```bash
-# Nhóm Web (redis, backend, frontend)
-docker compose -f compose.web.yaml up --build -d
+# Máy Web 24/7 (redis, backend, web-worker, email-worker, frontend)
+docker compose -f compose_web.yaml up --build -d
 
-# Nhóm Workers (cùng máy, tự kết nối redis://redis:6379)
-docker compose -f compose.workers.yaml up --build -d
+# Máy Worker đầy đủ (tự dùng worker-redis nội bộ, chỉ cần kết nối PostgreSQL + S3)
+docker compose -f compose_workers.yaml up --build -d
 
-# Nhóm Workers trỏ tới Redis ở máy/server khác
-REDIS_URL=redis://<redis-host>:6379 docker compose -f compose.workers.yaml up --build -d
+# Máy Worker phụ chỉ chạy AI Moderation (NSFW & Violence)
+docker compose -f compose_workers.yaml up --build -d worker-redis dispatcher nsfw-worker violence-worker
 ```
 
-> Khi chạy workers ở máy khác, mở bind Redis ở máy chạy web bằng `REDIS_BIND_ADDRESS=0.0.0.0 docker compose -f compose.web.yaml up -d` (nhớ giới hạn firewall/network nội bộ).
+> Mỗi máy worker tự chạy `worker-redis` riêng. `dispatcher` chỉ nhận đúng loại task của worker đang sống trên máy đó (kiểm tra `:health-check` của ARQ) và giới hạn số job kéo về theo slot trống (`WORKER_HEAVY_QUEUE_MAX_DEPTH`, mặc định `1`), giúp nhiều máy chia tải đều qua PostgreSQL.
 
 - **Frontend:** http://localhost:3000
 - **Backend Swagger UI:** http://localhost:8000/docs

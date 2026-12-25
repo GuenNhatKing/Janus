@@ -15,6 +15,8 @@ class Settings(BaseSettings):
 
     redis_url: str = "redis://localhost:6379"
     redis_pool_max_connections: int = 20
+    worker_heavy_queue_max_depth: int = 1
+    worker_email_queue_max_depth: int = 10
 
     embedding_model_name: str = "BAAI/bge-m3"
     embedding_cache_dir: str = "/app/model-cache"
@@ -33,10 +35,10 @@ class Settings(BaseSettings):
 
     backend_cors_origins: list[str] = ["http://localhost:3000"]
 
-    smtp_host: str
+    smtp_host: str = ""
     smtp_port: int = 587
-    smtp_user: str
-    smtp_password: str
+    smtp_user: str = ""
+    smtp_password: str = ""
 
 
 settings = Settings()

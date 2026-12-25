@@ -56,9 +56,50 @@ class VideoRepository(BaseRepository[Video]):
         result = await self.db.execute(stmt)
         return list(result.all())
 
-    async def get_embedding_sources(
+    async def get_latest_published_for_feed_index(
         self,
-    ) -> list[tuple[Video, str | None, str | None, str | None]]:
+        limit: int,
+    ) -> list[tuple[Video, list[Label]]]:
+        video_ids_stmt = (
+            select(Video.id)
+            .where(
+                Video.deleted_at.is_(None),
+                Video.visibility == VideoVisibility.PUBLIC,
+                Video.status == VideoStatus.PUBLISHED,
+                Video.hls_master_path.is_not(None),
+            )
+            .order_by(
+                Video.published_at.desc().nulls_last(),
+                Video.created_at.desc(),
+                Video.id.desc(),
+            )
+            .limit(limit)
+        )
+        video_ids = list((await self.db.execute(video_ids_stmt)).scalars().all())
+        if not video_ids:
+            return []
+
+        rows_stmt = (
+            select(Video, Label)
+            .outerjoin(VideoLabel, VideoLabel.video_id == Video.id)
+            .outerjoin(Label, Label.id == VideoLabel.label_id)
+            .where(Video.id.in_(video_ids))
+            .order_by(Label.name)
+        )
+        grouped: dict[UUID, tuple[Video, list[Label]]] = {}
+        for video, label in (await self.db.execute(rows_stmt)).all():
+            item = grouped.get(video.id)
+            if item is None:
+                grouped[video.id] = (video, [label] if label is not None else [])
+            elif label is not None:
+                item[1].append(label)
+
+        return [grouped[video_id] for video_id in video_ids if video_id in grouped]
+
+    async def get_embedding_source(
+        self,
+        video_id: UUID,
+    ) -> tuple[Video, list[str], str | None, str | None] | None:
         stmt = (
             select(
                 Video,
@@ -69,13 +110,16 @@ class VideoRepository(BaseRepository[Video]):
             .outerjoin(VideoLabel, VideoLabel.video_id == Video.id)
             .outerjoin(Label, Label.id == VideoLabel.label_id)
             .outerjoin(VideoEmbedding, VideoEmbedding.video_id == Video.id)
-            .where(
-                Video.deleted_at.is_(None),
-                Video.status == VideoStatus.PUBLISHED,
-            )
-            .order_by(Video.id, Label.name)
+            .where(Video.id == video_id)
+            .order_by(Label.name)
         )
-        return list((await self.db.execute(stmt)).all())
+        rows = list((await self.db.execute(stmt)).all())
+        if not rows:
+            return None
+
+        video, _, current_hash, current_model = rows[0]
+        labels = [label_name for _, label_name, _, _ in rows if label_name is not None]
+        return video, labels, current_hash, current_model
 
     async def get_with_hybrid_search(
         self,

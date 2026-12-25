@@ -8,13 +8,12 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.models.video import Video
+from app.core.enums import VideoStatus
 from app.repositories.video import VideoRepository
 from app.repositories.video_embedding import VideoEmbeddingRepository
 
 logger = logging.getLogger(__name__)
 
-EMBEDDING_BATCH_SIZE = 8
 EMBEDDING_MAX_LENGTH = 512
 
 _model: Any | None = None
@@ -40,6 +39,10 @@ def _get_model() -> Any:
     return _model
 
 
+def preload_embedding_model() -> None:
+    _get_model()
+
+
 def _encode_query(query: str) -> list[float]:
     result = _get_model().encode_queries(
         [query],
@@ -55,7 +58,7 @@ def _encode_query(query: str) -> list[float]:
 def _encode_corpus(texts: list[str]) -> list[list[float]]:
     result = _get_model().encode_corpus(
         texts,
-        batch_size=EMBEDDING_BATCH_SIZE,
+        batch_size=max(len(texts), 1),
         max_length=EMBEDDING_MAX_LENGTH,
         return_dense=True,
         return_sparse=False,
@@ -99,62 +102,57 @@ class VideoEmbeddingService:
             parts.append(f"Topics: {', '.join(labels)}")
         return "\n".join(parts)
 
-    async def sync_published_videos(self) -> int:
-        rows = await self.video_repo.get_embedding_sources()
-        sources: dict[UUID, tuple[Video, list[str], str | None, str | None]] = {}
-
-        for video, label_name, content_hash, model_name in rows:
-            if video.id not in sources:
-                sources[video.id] = (video, [], content_hash, model_name)
-            if label_name is not None:
-                sources[video.id][1].append(label_name)
-
-        pending: list[tuple[UUID, str, str]] = []
-        stale_video_ids: list[UUID] = []
-        for video_id, (video, labels, current_hash, current_model) in sources.items():
-            content = self._build_embedding_text(
-                video.caption,
-                video.description,
-                labels,
-            )
-            if not content:
-                if current_hash is not None:
-                    stale_video_ids.append(video_id)
-                continue
-            content_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
-            if (
-                content_hash != current_hash
-                or current_model != settings.embedding_model_name
-            ):
-                pending.append((video_id, content, content_hash))
-
-        vectors = (
-            await asyncio.to_thread(
-                _encode_corpus,
-                [content for _, content, _ in pending],
-            )
-            if pending
-            else []
-        )
-        records = [
-            {
-                "video_id": video_id,
-                "embedding": vector,
-                "model_name": settings.embedding_model_name,
-                "content_hash": content_hash,
-            }
-            for (video_id, _, content_hash), vector in zip(pending, vectors)
-        ]
-
-        if not records and not stale_video_ids:
-            return 0
-
+    async def _delete_embedding(self, video_id: UUID) -> None:
         try:
-            await self.embedding_repo.delete_by_video_ids(stale_video_ids)
-            await self.embedding_repo.upsert_many(records)
+            await self.embedding_repo.delete_by_video_ids([video_id])
             await self.db.commit()
         except Exception:
             await self.db.rollback()
             raise
 
-        return len(records)
+    async def sync_video(self, video_id: UUID) -> bool:
+        source = await self.video_repo.get_embedding_source(video_id)
+        if source is None:
+            await self._delete_embedding(video_id)
+            return True
+
+        video, labels, current_hash, current_model = source
+        if video.deleted_at is not None or video.status != VideoStatus.PUBLISHED:
+            if current_hash is not None:
+                await self._delete_embedding(video_id)
+                return True
+            return False
+
+        content = self._build_embedding_text(
+            video.caption,
+            video.description,
+            labels,
+        )
+        if not content:
+            if current_hash is not None:
+                await self._delete_embedding(video_id)
+                return True
+            return False
+
+        content_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        if (
+            content_hash == current_hash
+            and current_model == settings.embedding_model_name
+        ):
+            return False
+
+        vectors = await asyncio.to_thread(_encode_corpus, [content])
+        record = {
+            "video_id": video_id,
+            "embedding": vectors[0],
+            "model_name": settings.embedding_model_name,
+            "content_hash": content_hash,
+        }
+        try:
+            await self.embedding_repo.upsert_many([record])
+            await self.db.commit()
+        except Exception:
+            await self.db.rollback()
+            raise
+
+        return True
