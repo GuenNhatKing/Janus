@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Sequence
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, or_
@@ -315,12 +316,14 @@ class UserService:
         user_id: UUID,
         page: int,
         page_size: int,
+        search: str | None = None,
     ) -> Page[User]:
         user = await self.get_user(user_id)
         return await self.user_follow_repo.get_followings(
             user_id=user.id,
             page=page,
             page_size=page_size,
+            search=search,
         )
 
     async def get_user_followers(
@@ -328,12 +331,26 @@ class UserService:
         user_id: UUID,
         page: int,
         page_size: int,
+        search: str | None = None,
     ) -> Page[User]:
         user = await self.get_user(user_id)
         return await self.user_follow_repo.get_followers(
             user_id=user.id,
             page=page,
             page_size=page_size,
+            search=search,
+        )
+
+    async def get_following_user_ids(
+        self,
+        current_user: User | None,
+        target_user_ids: Sequence[UUID],
+    ) -> set[UUID]:
+        if current_user is None or not target_user_ids:
+            return set()
+        return await self.user_follow_repo.get_following_user_ids(
+            follower_id=current_user.id,
+            target_user_ids=target_user_ids,
         )
 
     async def follow_user(

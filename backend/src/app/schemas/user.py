@@ -51,6 +51,7 @@ class UserPublicResponse(BaseModel):
     display_name: str
     bio: str | None
     avatar_url: str | None
+    is_following: bool = False
     created_at: datetime
     updated_at: datetime
 

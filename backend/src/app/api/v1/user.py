@@ -52,22 +52,37 @@ async def _get_user_response(
 async def _get_user_public_response(
     user: User,
     user_service: UserService,
+    current_user: User | None = None,
 ) -> UserPublicResponse:
     response = UserPublicResponse.model_validate(user)
     response.avatar_url = await user_service.get_avatar_download_url(user.avatar_url)
+    if current_user is not None and current_user.id != user.id:
+        following_ids = await user_service.get_following_user_ids(
+            current_user=current_user,
+            target_user_ids=[user.id],
+        )
+        response.is_following = user.id in following_ids
     return response
 
 
 async def _get_user_public_responses(
     users: list[User],
     user_service: UserService,
+    current_user: User | None = None,
 ) -> list[UserPublicResponse]:
     avatar_urls = await user_service.get_avatar_download_urls(
         [user.avatar_url for user in users]
     )
+    following_ids = await user_service.get_following_user_ids(
+        current_user=current_user,
+        target_user_ids=[user.id for user in users],
+    )
     return [
         UserPublicResponse.model_validate(user).model_copy(
-            update={"avatar_url": avatar_url}
+            update={
+                "avatar_url": avatar_url,
+                "is_following": user.id in following_ids,
+            }
         )
         for user, avatar_url in zip(users, avatar_urls, strict=True)
     ]
@@ -81,6 +96,7 @@ async def _get_user_public_responses(
 )
 async def get_users(
     user_service: Annotated[UserService, Depends(get_user_service)],
+    current_user: Annotated[User | None, Depends(get_optional_current_active_user)],
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
     search: Annotated[str | None, Query(max_length=300)] = None,
@@ -91,7 +107,9 @@ async def get_users(
         search=search,
     )
     return UserListResponse(
-        items=await _get_user_public_responses(result.items, user_service),
+        items=await _get_user_public_responses(
+            result.items, user_service, current_user
+        ),
         total=result.total,
         page=result.page,
         page_size=result.page_size,
@@ -277,16 +295,21 @@ async def get_my_appeals(
 async def get_user_followings(
     user_id: UUID,
     user_service: Annotated[UserService, Depends(get_user_service)],
+    current_user: Annotated[User | None, Depends(get_optional_current_active_user)],
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    search: Annotated[str | None, Query(max_length=300)] = None,
 ) -> UserListResponse:
     result = await user_service.get_user_followings(
         user_id=user_id,
         page=page,
         page_size=page_size,
+        search=search,
     )
     return UserListResponse(
-        items=await _get_user_public_responses(result.items, user_service),
+        items=await _get_user_public_responses(
+            result.items, user_service, current_user
+        ),
         total=result.total,
         page=result.page,
         page_size=result.page_size,
@@ -303,16 +326,21 @@ async def get_user_followings(
 async def get_user_followers(
     user_id: UUID,
     user_service: Annotated[UserService, Depends(get_user_service)],
+    current_user: Annotated[User | None, Depends(get_optional_current_active_user)],
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    search: Annotated[str | None, Query(max_length=300)] = None,
 ) -> UserListResponse:
     result = await user_service.get_user_followers(
         user_id=user_id,
         page=page,
         page_size=page_size,
+        search=search,
     )
     return UserListResponse(
-        items=await _get_user_public_responses(result.items, user_service),
+        items=await _get_user_public_responses(
+            result.items, user_service, current_user
+        ),
         total=result.total,
         page=result.page,
         page_size=result.page_size,
@@ -410,6 +438,7 @@ async def get_user_avatar_download_url(
 async def get_user(
     user_id: UUID,
     user_service: Annotated[UserService, Depends(get_user_service)],
+    current_user: Annotated[User | None, Depends(get_optional_current_active_user)],
 ) -> UserPublicResponse:
     user = await user_service.get_user(user_id)
-    return await _get_user_public_response(user, user_service)
+    return await _get_user_public_response(user, user_service, current_user)

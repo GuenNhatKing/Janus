@@ -173,16 +173,33 @@ async def test_update_me_flow_and_validation(
 
 @pytest.mark.asyncio
 async def test_get_user_by_id(client: AsyncClient, db_session: AsyncSession):
-    _, alice_id = await register_and_login(client, db_session, USER_1_DATA)
+    alice_headers, alice_id = await register_and_login(client, db_session, USER_1_DATA)
     _, bob_id = await register_and_login(client, db_session, USER_2_DATA)
 
-    # User active -> 200, không lộ email
+    # User active -> 200, không lộ email, khách thấy is_following=False
     res_ok = await client.get(f"{USER_PREFIX}/{alice_id}")
     assert res_ok.status_code == 200
     body = res_ok.json()
     assert body["id"] == alice_id
     assert body["username"] == USER_1_DATA["username"]
+    assert body["is_following"] is False
     assert "email" not in body
+
+    # Alice follow Bob -> kiểm tra is_following=True trên detail và list
+    assert (
+        await client.put(f"{USER_PREFIX}/{bob_id}/follow", headers=alice_headers)
+    ).status_code == 204
+    res_bob_auth = await client.get(
+        f"{USER_PREFIX}/{bob_id}", headers=alice_headers
+    )
+    assert res_bob_auth.status_code == 200
+    assert res_bob_auth.json()["is_following"] is True
+
+    res_list_auth = await client.get(f"{USER_PREFIX}/", headers=alice_headers)
+    assert res_list_auth.status_code == 200
+    by_id = {item["id"]: item for item in res_list_auth.json()["items"]}
+    assert by_id[bob_id]["is_following"] is True
+    assert by_id[alice_id]["is_following"] is False
 
     # User không tồn tại -> 404
     assert (await client.get(f"{USER_PREFIX}/{uuid4()}")).status_code == 404

@@ -84,10 +84,62 @@ async def test_follow_unfollow_and_lists_pagination(
     assert len(body["items"]) == 1
     assert "email" not in body["items"][0]
 
-    # GET followers của Bob -> có Alice
+    # GET followers của Bob -> có Alice (khách thấy is_following=False)
     res_followers = await client.get(f"{USER_PREFIX}/{bob_id}/followers")
     assert res_followers.status_code == 200
     assert [u["id"] for u in res_followers.json()["items"]] == [alice_id]
+    assert res_followers.json()["items"][0]["is_following"] is False
+
+    # Tìm kiếm trong followings theo username, display_name, khoảng trắng, không khớp
+    res_search_username = await client.get(
+        f"{USER_PREFIX}/{alice_id}/followings",
+        params={"search": "CHARLIE"},
+        headers=alice_headers,
+    )
+    assert res_search_username.status_code == 200
+    search_items = res_search_username.json()["items"]
+    assert [u["id"] for u in search_items] == [charlie_id]
+    assert search_items[0]["is_following"] is True
+
+    res_search_name = await client.get(
+        f"{USER_PREFIX}/{alice_id}/followings",
+        params={"search": "tran"},
+        headers=alice_headers,
+    )
+    assert res_search_name.status_code == 200
+    assert [u["id"] for u in res_search_name.json()["items"]] == [bob_id]
+    assert res_search_name.json()["items"][0]["is_following"] is True
+
+    res_search_blank = await client.get(
+        f"{USER_PREFIX}/{alice_id}/followings",
+        params={"search": "   "},
+        headers=alice_headers,
+    )
+    assert res_search_blank.status_code == 200
+    assert res_search_blank.json()["total"] == 2
+
+    res_search_none = await client.get(
+        f"{USER_PREFIX}/{alice_id}/followings",
+        params={"search": "nonexistent"},
+    )
+    assert res_search_none.status_code == 200
+    assert res_search_none.json()["total"] == 0
+    assert res_search_none.json()["items"] == []
+
+    # Tìm kiếm trên followers của Bob
+    res_follower_search = await client.get(
+        f"{USER_PREFIX}/{bob_id}/followers",
+        params={"search": "nguyen"},
+    )
+    assert res_follower_search.status_code == 200
+    assert [u["id"] for u in res_follower_search.json()["items"]] == [alice_id]
+
+    res_follower_empty = await client.get(
+        f"{USER_PREFIX}/{bob_id}/followers",
+        params={"search": "charlie"},
+    )
+    assert res_follower_empty.status_code == 200
+    assert res_follower_empty.json()["total"] == 0
 
     # Query params phân trang không hợp lệ -> 422
     assert (
