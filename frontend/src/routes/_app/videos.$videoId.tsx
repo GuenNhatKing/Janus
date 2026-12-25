@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { ArrowLeft, Bookmark, Clock, Eye, Flag, Heart, MessageCircle, Pencil } from 'lucide-react'
+import { ArrowLeft, Bookmark, Clock, Eye, Flag, Heart, MessageCircle, Pencil, UploadCloud } from 'lucide-react'
 import { useState } from 'react'
 import { z } from 'zod'
 import { cn } from '@/lib/cn'
@@ -127,6 +127,13 @@ function VideoDetailPage() {
         </Link>
         <div className="flex items-center gap-2">
           {video.status !== VideoStatus.PUBLISHED && <StatusBadge meta={VIDEO_STATUS_META[video.status]} />}
+          {isOwner && video.status === VideoStatus.UPLOADING && (
+            <Link to="/videos/$videoId/edit" params={{ videoId: video.id }}>
+              <Button size="sm" leftIcon={<UploadCloud className="size-3.5" />}>
+                Tải lên
+              </Button>
+            </Link>
+          )}
           {isOwner && (
             <Link to="/videos/$videoId/edit" params={{ videoId: video.id }}>
               <Button variant="secondary" size="sm" leftIcon={<Pencil className="size-3.5" />}>
@@ -152,6 +159,21 @@ function VideoDetailPage() {
               autoPlay
               onNeedRefreshUrl={() => void playbackQuery.refetch()}
             />
+          ) : isOwner && video.status === VideoStatus.UPLOADING ? (
+            <div className="flex size-full flex-col items-center justify-center gap-3 p-6 text-center">
+              <div className="grid size-12 place-items-center rounded-2xl bg-brand-soft text-brand">
+                <UploadCloud className="size-6" />
+              </div>
+              <div className="space-y-1">
+                <p className="text-sm font-medium text-primary">Video chưa được tải lên hoàn tất</p>
+                <p className="text-xs text-secondary">Vui lòng tải tệp video MP4 lên để hệ thống xử lý.</p>
+              </div>
+              <Link to="/videos/$videoId/edit" params={{ videoId: video.id }}>
+                <Button size="sm" leftIcon={<UploadCloud className="size-3.5" />}>
+                  Tải video lên
+                </Button>
+              </Link>
+            </div>
           ) : (
             <div className="flex size-full items-center justify-center p-6 text-center text-sm text-secondary">
               {playbackQuery.isLoading

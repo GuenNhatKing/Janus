@@ -1,10 +1,16 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
-import { ArrowLeft, ImagePlus, Trash2 } from 'lucide-react'
+import { ArrowLeft, ImagePlus, Trash2, UploadCloud } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { uploadToPresignedUrl } from '@/lib/api-client'
 import { getErrorMessage } from '@/lib/api-error'
-import { VIDEO_STATUS_META, VideoStatus, VideoVisibility } from '@/lib/enum-labels'
-import { thumbnailFileSchema, VIDEO_CAPTION_MAX_LENGTH } from '@/lib/schemas'
+import {
+  isPendingVideoStatus,
+  VIDEO_STATUS_META,
+  VideoStatus,
+  VideoVisibility,
+} from '@/lib/enum-labels'
+import { thumbnailFileSchema, VIDEO_CAPTION_MAX_LENGTH, videoFileSchema } from '@/lib/schemas'
 import { useZodForm } from '@/lib/use-zod-form'
 import { useAuth } from '@/features/auth/AuthContext'
 import { videosApi } from '@/features/videos/api'
@@ -41,14 +47,23 @@ function EditVideoPage() {
   const toast = useToast()
   const { user } = useAuth()
   const thumbInputRef = useRef<HTMLInputElement>(null)
+  const videoInputRef = useRef<HTMLInputElement>(null)
 
-  const videoQuery = useVideoDetail(videoId)
+  const videoQuery = useVideoDetail(videoId, {
+    refetchInterval: (query) => {
+      const status = query.state.data?.status
+      if (status && status !== VideoStatus.UPLOADING && isPendingVideoStatus(status)) return 3000
+      return false
+    },
+  })
   const video = videoQuery.data
   const playbackQuery = useVideoPlayback(videoId, Boolean(video?.hls_master_path))
 
   const [labelIds, setLabelIds] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
   const [thumbBusy, setThumbBusy] = useState(false)
+  const [uploadingVideo, setUploadingVideo] = useState(false)
+  const [uploadProgress, setUploadProgress] = useState(0)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [appealOpen, setAppealOpen] = useState(false)
 
@@ -143,6 +158,33 @@ function EditVideoPage() {
     }
   }
 
+  async function handleResumeUpload(file: File | undefined): Promise<void> {
+    if (!file || !video) return
+    const parsed = videoFileSchema.safeParse(file)
+    if (!parsed.success) {
+      toast.error(parsed.error.issues[0]?.message ?? 'Tệp video không hợp lệ.')
+      return
+    }
+    setUploadingVideo(true)
+    setUploadProgress(0)
+    try {
+      const contentType = video.mime_type || 'video/mp4'
+      const renewed = await videosApi.renewUploadUrl(videoId)
+      await uploadToPresignedUrl(renewed.upload_url, parsed.data, contentType, setUploadProgress)
+      await videosApi.completeUpload(videoId)
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: videoKeys.detail(videoId) }),
+        queryClient.invalidateQueries({ queryKey: ['users'] }),
+      ])
+      toast.success('Đã tải video lên thành công! Hệ thống đang chuyển mã và kiểm duyệt AI.')
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Tải video thất bại.'))
+    } finally {
+      setUploadingVideo(false)
+      if (videoInputRef.current) videoInputRef.current.value = ''
+    }
+  }
+
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6 px-4 py-6 lg:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -156,6 +198,26 @@ function EditVideoPage() {
           </div>
         </div>
         <div className="flex items-center gap-2">
+          {video.status === VideoStatus.UPLOADING && (
+            <>
+              <input
+                ref={videoInputRef}
+                type="file"
+                accept="video/mp4,.mp4"
+                hidden
+                disabled={uploadingVideo}
+                onChange={(event) => void handleResumeUpload(event.target.files?.[0])}
+              />
+              <Button
+                size="sm"
+                isLoading={uploadingVideo}
+                leftIcon={<UploadCloud className="size-3.5" />}
+                onClick={() => videoInputRef.current?.click()}
+              >
+                {uploadingVideo ? `Đang tải lên (${uploadProgress}%)` : 'Tải video lên'}
+              </Button>
+            </>
+          )}
           {video.status === VideoStatus.REJECTED && (
             <Button variant="amber" size="sm" onClick={() => setAppealOpen(true)}>
               Gửi khiếu nại
@@ -249,6 +311,35 @@ function EditVideoPage() {
             <div className="aspect-video bg-stage">
               {playbackQuery.data?.playback_url ? (
                 <HlsVideoPlayer src={playbackQuery.data.playback_url} thumbnailUrl={video.thumbnail_url} />
+              ) : video.status === VideoStatus.UPLOADING ? (
+                <div className="flex size-full flex-col items-center justify-center gap-3 p-6 text-center">
+                  <div className="grid size-11 place-items-center rounded-2xl bg-brand-soft text-brand">
+                    <UploadCloud className="size-5" />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-sm font-medium text-primary">Video chưa được tải lên hoàn tất</p>
+                    <p className="text-xs text-muted">Chọn tệp MP4 để tiếp tục tải lên và xử lý.</p>
+                  </div>
+                  {uploadingVideo && (
+                    <div className="w-full max-w-[220px] space-y-1">
+                      <div className="h-1.5 overflow-hidden rounded-full bg-surface-3">
+                        <div
+                          className="h-full rounded-full bg-brand transition-all duration-150"
+                          style={{ width: `${uploadProgress}%` }}
+                        />
+                      </div>
+                      <p className="text-[11px] font-medium tabular-nums text-secondary">{uploadProgress}%</p>
+                    </div>
+                  )}
+                  <Button
+                    size="sm"
+                    isLoading={uploadingVideo}
+                    leftIcon={<UploadCloud className="size-3.5" />}
+                    onClick={() => videoInputRef.current?.click()}
+                  >
+                    {uploadingVideo ? `Đang tải lên (${uploadProgress}%)` : 'Chọn video tải lên'}
+                  </Button>
+                </div>
               ) : (
                 <div className="flex size-full items-center justify-center p-4 text-center text-xs text-muted">
                   Luồng phát HLS chưa sẵn sàng.
