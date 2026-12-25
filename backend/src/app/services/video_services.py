@@ -56,6 +56,7 @@ from app.core.exceptions import (
 )
 from app.core.messages import VideoMessage
 from app.core.security import create_playback_token, decode_token
+from app.models.ai_moderation import AIModeration
 from app.models.label import Label
 from app.models.user import User
 from app.models.video import Video
@@ -63,6 +64,7 @@ from app.models.video_appeal import VideoAppeal
 from app.models.video_comment import VideoComment
 from app.models.video_comment_report import VideoCommentReport
 from app.models.video_report import VideoReport
+from app.repositories.ai_moderation import AIModerationRepository
 from app.repositories.base import Page
 from app.repositories.label import LabelRepository
 from app.repositories.outbox_event import OutboxEventRepository
@@ -142,6 +144,7 @@ class VideoService:
         self.video_comment_like_repo = VideoCommentLikeRepository(db)
         self.video_report_repo = VideoReportRepository(db)
         self.video_appeal_repo = VideoAppealRepository(db)
+        self.ai_moderation_repo = AIModerationRepository(db)
 
     async def _sync_feed_index(self, video_id: UUID) -> None:
         if self.feed_index_service is None:
@@ -646,6 +649,19 @@ class VideoService:
 
         self._ensure_video_is_visible(video, current_user)
         return video
+
+    async def get_ai_moderations(
+        self,
+        video_id: UUID,
+        owner_id: UUID,
+    ) -> list[AIModeration]:
+        await self._get_owned_video(video_id, owner_id)
+        results = await self.ai_moderation_repo.get_by_video_with_evidences(video_id)
+        latest_by_category: dict[str, AIModeration] = {}
+        for item in results:
+            if item.category not in latest_by_category:
+                latest_by_category[item.category] = item
+        return list(latest_by_category.values())
 
     async def track_video_view(
         self,

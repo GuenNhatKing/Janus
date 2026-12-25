@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
@@ -25,6 +26,8 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.enums import (
+    AIModerationCategory,
+    AIModerationStatus,
     AppealStatus,
     JobName,
     JobStatus,
@@ -34,6 +37,8 @@ from app.core.enums import (
     VideoStatus,
     VideoViolationType,
 )
+from app.models.ai_moderation import AIModeration
+from app.models.ai_moderation_evidence import AIModerationEvidence
 from app.models.moderation_review import ModerationReview
 from app.models.video import Video
 from app.models.video_job import VideoJob
@@ -57,6 +62,8 @@ from app.schemas.moderation import (
 from app.schemas.user import UserListResponse, UserPublicResponse
 from app.schemas.video import (
     ThumbnailUploadResponse,
+    VideoAIEvidenceResponse,
+    VideoAIModerationResponse,
     VideoCommentResponse,
     VideoListResponse,
     VideoPlaybackResponse,
@@ -115,7 +122,7 @@ async def test_health_and_openapi_schema_contract(client: AsyncClient):
         for method in path_item
         if method.lower() in {"get", "post", "put", "patch", "delete"}
     )
-    assert total_operations == 84
+    assert total_operations == 86
 
 
 @pytest.mark.asyncio
@@ -235,6 +242,39 @@ async def test_core_dto_response_contracts(
     video_list = (await client.get(f"{VIDEO_PREFIX}/")).json()
     assert set(video_list.keys()) == set(VideoListResponse.model_fields.keys())
     assert set(video_list["items"][0].keys()) == set(VideoResponse.model_fields.keys())
+
+    ai_mod = AIModeration(
+        video_id=UUID(video_id),
+        category=AIModerationCategory.NSFW,
+        status=AIModerationStatus.REVIEW,
+        max_score=Decimal("0.7200"),
+        review_threshold=Decimal("0.6000"),
+        block_threshold=Decimal("0.9800"),
+        model_version="resnet50_nsfw_v1",
+    )
+    db_session.add(ai_mod)
+    await db_session.flush()
+    db_session.add(
+        AIModerationEvidence(
+            ai_moderation_id=ai_mod.id,
+            start_time_ms=1000,
+            end_time_ms=3000,
+            max_score=Decimal("0.7200"),
+        )
+    )
+    await db_session.commit()
+    ai_mod_body = (
+        await client.get(
+            f"{VIDEO_PREFIX}/{video_id}/ai-moderations", headers=owner_headers
+        )
+    ).json()
+    assert len(ai_mod_body) == 1
+    assert set(ai_mod_body[0].keys()) == set(
+        VideoAIModerationResponse.model_fields.keys()
+    )
+    assert set(ai_mod_body[0]["evidences"][0].keys()) == set(
+        VideoAIEvidenceResponse.model_fields.keys()
+    )
 
     view_body = (
         await client.post(

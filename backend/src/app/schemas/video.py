@@ -1,10 +1,13 @@
 from datetime import datetime
+from decimal import Decimal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.constants import VIDEO_CAPTION_MAX_LENGTH
 from app.core.enums import (
+    AIModerationCategory,
+    AIModerationStatus,
     AppealStatus,
     ReportStatus,
     ThumbnailMimeType,
@@ -221,3 +224,23 @@ class VideoAppealListResponse(BaseModel):
     page: int
     page_size: int
     total_pages: int
+
+
+class VideoAIEvidenceResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    start_time_ms: int
+    end_time_ms: int
+    max_score: Decimal
+
+
+class VideoAIModerationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    category: AIModerationCategory
+    status: AIModerationStatus
+    max_score: Decimal | None
+    created_at: datetime
+    evidences: list[VideoAIEvidenceResponse]

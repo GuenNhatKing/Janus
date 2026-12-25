@@ -17,6 +17,7 @@ from app.models.user import User
 from app.schemas.video import (
     ThumbnailUploadRequest,
     ThumbnailUploadResponse,
+    VideoAIModerationResponse,
     VideoAppealCreateRequest,
     VideoAppealResponse,
     VideoCommentCreateRequest,
@@ -405,6 +406,24 @@ async def create_video_comment(
         payload=payload,
     )
     return VideoCommentResponse.model_validate(comment)
+
+
+@router.get(
+    "/{video_id}/ai-moderations",
+    response_model=list[VideoAIModerationResponse],
+    status_code=status.HTTP_200_OK,
+    summary="Lấy kết quả kiểm duyệt AI của video",
+)
+async def get_video_ai_moderations(
+    video_id: UUID,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    video_service: Annotated[VideoService, Depends(get_video_service)],
+) -> list[VideoAIModerationResponse]:
+    results = await video_service.get_ai_moderations(
+        video_id=video_id,
+        owner_id=current_user.id,
+    )
+    return [VideoAIModerationResponse.model_validate(item) for item in results]
 
 
 @router.get(

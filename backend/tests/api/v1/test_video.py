@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from urllib.parse import parse_qs, urlparse
 from uuid import UUID, uuid4
 
@@ -10,13 +11,24 @@ from helpers import (
     make_user_data,
     make_video_payload,
     register_and_login,
+    set_user_role,
 )
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.enums import JobName, JobStatus, VideoStatus, VideoVisibility
+from app.core.enums import (
+    AIModerationCategory,
+    AIModerationStatus,
+    JobName,
+    JobStatus,
+    UserRole,
+    VideoStatus,
+    VideoVisibility,
+)
 from app.core.security import create_playback_token
+from app.models.ai_moderation import AIModeration
+from app.models.ai_moderation_evidence import AIModerationEvidence
 from app.models.video import Video
 from app.models.video_job import VideoJob
 
@@ -617,3 +629,128 @@ async def test_video_edge_cases_empty_upload_and_permissions(
     )
     assert res_filtered.status_code == 200
     assert [item["id"] for item in res_filtered.json()["items"]] == [video_id]
+
+
+@pytest.mark.asyncio
+async def test_get_owner_video_ai_moderations(
+    client: AsyncClient, db_session: AsyncSession
+):
+    owner_headers, _ = await register_and_login(client, db_session, OWNER_DATA)
+    other_headers, _ = await register_and_login(client, db_session, OTHER_USER_DATA)
+    mod_data = make_user_data("modownerai", "modownerai@example.com", "Mod User")
+    mod_headers, mod_id = await register_and_login(client, db_session, mod_data)
+    await set_user_role(db_session, mod_id, UserRole.MODERATOR)
+
+    video_id = await create_video_id(client, owner_headers)
+    deleted_video_id = await create_video_id(client, owner_headers)
+    deleted_video = await db_session.get(Video, deleted_video_id)
+    deleted_video.deleted_at = datetime.now(timezone.utc)
+    await db_session.commit()
+
+    # Chưa đăng nhập -> 401
+    assert (
+        await client.get(f"{VIDEO_PREFIX}/{video_id}/ai-moderations")
+    ).status_code == 401
+
+    # Không tồn tại hoặc đã xóa -> 404
+    assert (
+        await client.get(
+            f"{VIDEO_PREFIX}/{uuid4()}/ai-moderations", headers=owner_headers
+        )
+    ).status_code == 404
+    assert (
+        await client.get(
+            f"{VIDEO_PREFIX}/{deleted_video_id}/ai-moderations", headers=owner_headers
+        )
+    ).status_code == 404
+
+    # Không phải owner (user khác hoặc moderator gọi endpoint owner) -> 403
+    assert (
+        await client.get(
+            f"{VIDEO_PREFIX}/{video_id}/ai-moderations", headers=other_headers
+        )
+    ).status_code == 403
+    assert (
+        await client.get(
+            f"{VIDEO_PREFIX}/{video_id}/ai-moderations", headers=mod_headers
+        )
+    ).status_code == 403
+
+    # Mới tạo chưa chạy AI -> 200 []
+    res_empty = await client.get(
+        f"{VIDEO_PREFIX}/{video_id}/ai-moderations", headers=owner_headers
+    )
+    assert res_empty.status_code == 200
+    assert res_empty.json() == []
+
+    # Tạo 2 bản ghi NSFW (khác model_version) và 1 bản ghi VIOLENCE
+    now = datetime.now(timezone.utc)
+    nsfw_old = AIModeration(
+        video_id=video_id,
+        category=AIModerationCategory.NSFW,
+        status=AIModerationStatus.ALLOW,
+        max_score=Decimal("0.1000"),
+        review_threshold=Decimal("0.6000"),
+        block_threshold=Decimal("0.9800"),
+        model_version="resnet50_nsfw_v1",
+        created_at=now - timedelta(minutes=5),
+    )
+    nsfw_latest = AIModeration(
+        video_id=video_id,
+        category=AIModerationCategory.NSFW,
+        status=AIModerationStatus.REVIEW,
+        max_score=Decimal("0.7500"),
+        review_threshold=Decimal("0.6000"),
+        block_threshold=Decimal("0.9800"),
+        model_version="resnet50_nsfw_v2",
+        created_at=now,
+    )
+    violence_mod = AIModeration(
+        video_id=video_id,
+        category=AIModerationCategory.VIOLENCE,
+        status=AIModerationStatus.ALLOW,
+        max_score=Decimal("0.0500"),
+        review_threshold=Decimal("0.1500"),
+        block_threshold=Decimal("0.8500"),
+        model_version="slowfast_r50_violence_v1",
+        created_at=now,
+    )
+    db_session.add_all([nsfw_old, nsfw_latest, violence_mod])
+    await db_session.flush()
+
+    ev_late = AIModerationEvidence(
+        ai_moderation_id=nsfw_latest.id,
+        start_time_ms=8000,
+        end_time_ms=10000,
+        max_score=Decimal("0.7500"),
+    )
+    ev_early = AIModerationEvidence(
+        ai_moderation_id=nsfw_latest.id,
+        start_time_ms=2000,
+        end_time_ms=4000,
+        max_score=Decimal("0.6800"),
+    )
+    db_session.add_all([ev_late, ev_early])
+    await db_session.commit()
+
+    res = await client.get(
+        f"{VIDEO_PREFIX}/{video_id}/ai-moderations", headers=owner_headers
+    )
+    assert res.status_code == 200
+    items = res.json()
+    assert len(items) == 2
+    assert [item["category"] for item in items] == [
+        AIModerationCategory.NSFW.value,
+        AIModerationCategory.VIOLENCE.value,
+    ]
+    assert items[0]["id"] == str(nsfw_latest.id)
+    assert items[0]["status"] == AIModerationStatus.REVIEW.value
+    assert [ev["start_time_ms"] for ev in items[0]["evidences"]] == [2000, 8000]
+    assert items[1]["id"] == str(violence_mod.id)
+    assert items[1]["evidences"] == []
+
+    # Không lộ các trường cấu hình kỹ thuật nội bộ
+    for item in items:
+        assert "model_version" not in item
+        assert "review_threshold" not in item
+        assert "block_threshold" not in item
