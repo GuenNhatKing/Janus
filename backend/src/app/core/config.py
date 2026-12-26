@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     worker_heartbeat_interval_seconds: int = 60
     worker_heartbeat_timeout_seconds: int = 150
     worker_offline_retention_seconds: int = 86_400
+    worker_orphan_job_timeout_seconds: int = 180
+    worker_running_job_timeout_seconds: int = 3900
 
     embedding_model_name: str = "BAAI/bge-m3"
     embedding_cache_dir: str = "/app/model-cache"

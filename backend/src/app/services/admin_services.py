@@ -5,14 +5,9 @@ from uuid import UUID
 from sqlalchemy import delete, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.nsfw.constants import MODEL_VERSION as NSFW_MODEL_VERSION
-from app.ai.nsfw.constants import NSFW_MODERATION_TASK
-from app.ai.violence.constants import MODEL_VERSION as VIOLENCE_MODEL_VERSION
-from app.ai.violence.constants import VIOLENCE_MODERATION_TASK
 from app.core.config import settings
 from app.core.constants import VIDEO_PROCESSING_TASK
 from app.core.enums import (
-    AIModerationCategory,
     AIModerationStatus,
     AppealStatus,
     AuditAction,
@@ -60,6 +55,7 @@ from app.repositories.video_job import VideoJobRepository
 from app.repositories.video_report import VideoReportRepository
 from app.repositories.worker_node import WorkerNodeRepository
 from app.schemas.admin import AdminUserUpdateRequest
+from app.services.ai_moderation_services import AI_JOB_CONFIG
 from app.services.avatar_services import (
     get_avatar_download_urls as get_signed_avatar_download_urls,
 )
@@ -67,19 +63,7 @@ from app.services.notification_services import NotificationService
 from app.services.redis_services import RedisService
 from app.services.storage_services import StorageService
 from app.services.video_tracking_services import VideoFeedIndexService
-
-AI_JOB_CONFIG = {
-    JobName.NSFW_MODERATING: (
-        AIModerationCategory.NSFW,
-        NSFW_MODEL_VERSION,
-        NSFW_MODERATION_TASK,
-    ),
-    JobName.VIOLENCE_MODERATING: (
-        AIModerationCategory.VIOLENCE,
-        VIOLENCE_MODEL_VERSION,
-        VIOLENCE_MODERATION_TASK,
-    ),
-}
+from app.services.worker_heartbeat_services import resolve_worker_node_online_state
 
 
 class AdminService:
@@ -502,7 +486,10 @@ class AdminService:
                 moderation.max_score = None
                 video.status = VideoStatus.AI_MODERATING
 
+            await self.outbox_repo.expire_if_active(job.active_outbox_event_id)
+
             job.status = JobStatus.PENDING
+            job.retry_count = 0
             job.error_message = None
             job.started_at = None
             job.completed_at = None
@@ -517,6 +504,7 @@ class AdminService:
                     "status": OutboxEventStatus.PENDING,
                 }
             )
+            job.active_outbox_event_id = event.id
             await self.audit_repo.create(
                 {
                     "actor_id": actor.id,
@@ -579,6 +567,7 @@ class AdminService:
 
             moderation_ids_to_clear: list[UUID] = []
             outbox_items: list[dict[str, object]] = []
+            retried_jobs_for_events: list[VideoJob] = []
             audit_items: list[dict[str, object]] = []
             retried_job_ids: list[UUID] = []
             retried_video_ids: set[UUID] = set()
@@ -597,11 +586,16 @@ class AdminService:
                     None,
                 )
                 if transcoding_job is not None:
+                    await self.outbox_repo.expire_if_active(
+                        transcoding_job.active_outbox_event_id
+                    )
                     transcoding_job.status = JobStatus.PENDING
+                    transcoding_job.retry_count = 0
                     transcoding_job.error_message = None
                     transcoding_job.started_at = None
                     transcoding_job.completed_at = None
                     video.status = VideoStatus.TRANSCODING
+                    retried_jobs_for_events.append(transcoding_job)
                     outbox_items.append(
                         {
                             "task_name": VIDEO_PROCESSING_TASK,
@@ -652,13 +646,18 @@ class AdminService:
                     ):
                         continue
 
+                    await self.outbox_repo.expire_if_active(
+                        job.active_outbox_event_id
+                    )
                     moderation_ids_to_clear.append(moderation.id)
                     moderation.status = AIModerationStatus.PENDING
                     moderation.max_score = None
                     job.status = JobStatus.PENDING
+                    job.retry_count = 0
                     job.error_message = None
                     job.started_at = None
                     job.completed_at = None
+                    retried_jobs_for_events.append(job)
                     outbox_items.append(
                         {
                             "task_name": task_name,
@@ -699,7 +698,13 @@ class AdminService:
                     )
                 )
             if outbox_items:
-                await self.outbox_repo.create_many(outbox_items)
+                created_events = await self.outbox_repo.create_many(outbox_items)
+                for target_job, created_event in zip(
+                    retried_jobs_for_events,
+                    created_events,
+                    strict=True,
+                ):
+                    target_job.active_outbox_event_id = created_event.id
             if audit_items:
                 await self.audit_repo.create_many(audit_items)
 
@@ -735,20 +740,13 @@ class AdminService:
         offline_count = 0
 
         for node in nodes:
-            last_hb = node.last_heartbeat_at
-            if last_hb.tzinfo is None:
-                last_hb = last_hb.replace(tzinfo=timezone.utc)
-            started_at = node.started_at
-            if started_at.tzinfo is None:
-                started_at = started_at.replace(tzinfo=timezone.utc)
-
-            is_stale = (now - last_hb).total_seconds() > timeout_seconds
-            effective_status = (
-                WorkerStatus.OFFLINE
-                if is_stale or node.status == WorkerStatus.OFFLINE
-                else node.status
+            effective_status, is_online, started_at, last_hb = (
+                resolve_worker_node_online_state(
+                    node=node,
+                    now=now,
+                    timeout_seconds=timeout_seconds,
+                )
             )
-            is_online = effective_status != WorkerStatus.OFFLINE
             active_jobs_count = node.active_jobs_count if is_online else 0
             current_job_id = node.current_job_id if is_online else None
 

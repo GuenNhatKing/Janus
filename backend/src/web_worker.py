@@ -32,6 +32,7 @@ from app.repositories.video import VideoRepository
 from app.repositories.video_label import VideoLabelRepository
 from app.services.notification_services import NotificationService
 from app.services.redis_services import RedisService
+from app.services.stale_job_recovery_services import recover_stale_video_jobs
 from app.services.video_tracking_services import (
     LATEST_VIDEO_INDEX_MAX_ITEMS,
     VideoFeedIndexService,
@@ -346,6 +347,7 @@ class WebWorkerSettings:
         dispatch_web_outbox_events,
         flush_video_tracking_events,
         decay_video_trending_labels,
+        recover_stale_video_jobs,
     ]
     cron_jobs = [
         cron(
@@ -354,6 +356,7 @@ class WebWorkerSettings:
         ),
         cron(flush_video_tracking_events, second=0),
         cron(decay_video_trending_labels, hour=0, minute=0, second=0),
+        cron(recover_stale_video_jobs, second=30),
     ]
     on_startup = _on_startup
     on_shutdown = _on_shutdown

@@ -1,7 +1,8 @@
 from collections.abc import Sequence
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -120,3 +121,55 @@ class VideoJobRepository(BaseRepository[VideoJob]):
         )
         result = await self.db.execute(stmt)
         return result.scalar_one_or_none()
+
+    async def get_stale_running_video_ids(
+        self,
+        orphan_cutoff: datetime,
+    ) -> list[UUID]:
+        stmt = (
+            select(VideoJob.video_id)
+            .where(
+                VideoJob.status == JobStatus.RUNNING,
+                VideoJob.job_name.in_(
+                    (
+                        JobName.TRANSCODING,
+                        JobName.NSFW_MODERATING,
+                        JobName.VIOLENCE_MODERATING,
+                    )
+                ),
+                or_(
+                    VideoJob.started_at <= orphan_cutoff,
+                    and_(
+                        VideoJob.started_at.is_(None),
+                        VideoJob.created_at <= orphan_cutoff,
+                    ),
+                ),
+            )
+            .distinct()
+            .order_by(VideoJob.video_id.asc())
+        )
+        result = await self.db.execute(stmt)
+        return list(result.scalars().all())
+
+    async def get_running_by_video_id_for_update(
+        self,
+        video_id: UUID,
+    ) -> list[VideoJob]:
+        stmt = (
+            select(VideoJob)
+            .where(
+                VideoJob.video_id == video_id,
+                VideoJob.status == JobStatus.RUNNING,
+                VideoJob.job_name.in_(
+                    (
+                        JobName.TRANSCODING,
+                        JobName.NSFW_MODERATING,
+                        JobName.VIOLENCE_MODERATING,
+                    )
+                ),
+            )
+            .order_by(VideoJob.id.asc())
+            .with_for_update()
+        )
+        result = await self.db.execute(stmt)
+        return list(result.scalars().all())

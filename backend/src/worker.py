@@ -27,6 +27,7 @@ from app.core.constants import (
 from app.core.db_session import AsyncSessionLocal
 from app.core.enums import ImageModerationTargetType, OutboxEventStatus, WorkerType
 from app.repositories.outbox_event import OutboxEventRepository
+from app.services.stale_job_recovery_services import recover_stale_video_jobs
 from app.services.worker_heartbeat_services import build_worker_hooks
 
 logger = logging.getLogger(__name__)
@@ -139,12 +140,13 @@ _on_startup, _on_shutdown, _on_job_start, _after_job_end = build_worker_hooks(
 
 
 class WorkerSettings:
-    functions = [dispatch_outbox_events]
+    functions = [dispatch_outbox_events, recover_stale_video_jobs]
     cron_jobs = [
         cron(
             dispatch_outbox_events,
             second={0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55},
         ),
+        cron(recover_stale_video_jobs, second=30),
     ]
     on_startup = _on_startup
     on_shutdown = _on_shutdown

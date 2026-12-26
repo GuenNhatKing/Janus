@@ -39,7 +39,11 @@ from app.models.outbox_event import OutboxEvent
 from app.models.video import Video
 from app.models.video_job import VideoJob
 from app.repositories.ai_moderation import AIModerationRepository
-from app.repositories.outbox_event import OutboxEventRepository
+from app.repositories.outbox_event import (
+    TERMINAL_OUTBOX_STATUSES,
+    OutboxEventRepository,
+    abort_if_job_event_inactive,
+)
 from app.repositories.video import VideoRepository
 from app.repositories.video_job import VideoJobRepository
 from app.services.notification_services import NotificationService
@@ -55,11 +59,6 @@ SUCCESSFUL_MODERATION_STATUSES = {
     AIModerationStatus.ALLOW,
     AIModerationStatus.REVIEW,
     AIModerationStatus.BLOCK,
-}
-TERMINAL_OUTBOX_STATUSES = {
-    OutboxEventStatus.COMPLETED,
-    OutboxEventStatus.FAILED,
-    OutboxEventStatus.EXPIRED,
 }
 MODERATION_DEFINITIONS = (
     (
@@ -79,6 +78,10 @@ MODERATION_DEFINITIONS = (
         VIOLENCE_MODERATION_TASK,
     ),
 )
+AI_JOB_CONFIG: dict[JobName, tuple[AIModerationCategory, str, str]] = {
+    job_name: (category, model_version, task_name)
+    for category, model_version, _, _, job_name, task_name in MODERATION_DEFINITIONS
+}
 
 
 class AIModerationService:
@@ -157,6 +160,10 @@ class AIModerationService:
             )
         ]
         self.db.add_all(events)
+        await self.db.flush()
+
+        for job, event in zip(jobs, events, strict=True):
+            job.active_outbox_event_id = event.id
         await self.db.flush()
 
     async def check_ai_moderations(self, video_id: UUID) -> None:
@@ -244,6 +251,63 @@ class AIModerationService:
             )
 
     # Lock order: Video -> AIModeration rows -> VideoJob -> OutboxEvent.
+    async def resolve_moderation_storage_path(
+        self,
+        *,
+        video_id: UUID,
+        video_job_id: UUID,
+        outbox_event_id: UUID,
+        category: AIModerationCategory,
+        model_version: str,
+        job_name: JobName,
+        task_name: str,
+    ) -> str | None:
+        video = await self.video_repo.get_by_id(video_id)
+        job = await self.video_job_repo.get_by_id(video_job_id)
+        event = await self.outbox_repo.get_by_id(outbox_event_id)
+
+        if event is not None and event.status in TERMINAL_OUTBOX_STATUSES:
+            return None
+        if (
+            job is not None
+            and event is not None
+            and job.active_outbox_event_id is not None
+            and job.active_outbox_event_id != event.id
+        ):
+            await self.outbox_repo.expire_if_active(outbox_event_id)
+            await self.db.commit()
+            return None
+
+        if (
+            video is None
+            or job is None
+            or event is None
+            or video.deleted_at is not None
+            or job.video_id != video_id
+            or job.job_name != job_name
+            or event.task_name != task_name
+        ):
+            raise VideoProcessingError(
+                AIModerationMessage.MODERATION_JOB_INVALID.value
+            )
+
+        if video.status == VideoStatus.FAILED:
+            await self.mark_moderation_failed(
+                video_id,
+                video_job_id,
+                outbox_event_id,
+                category,
+                model_version,
+                job_name,
+                task_name,
+                AIModerationMessage.VIDEO_ALREADY_FAILED.value,
+            )
+            return None
+        if video.status != VideoStatus.AI_MODERATING:
+            raise ValueError(AIModerationMessage.MODERATION_JOB_INVALID.value)
+
+        return video.storage_path
+
     async def process_moderation(
         self,
         video_id: UUID,
@@ -279,7 +343,10 @@ class AIModerationService:
                 raise VideoProcessingError(
                     AIModerationMessage.MODERATION_JOB_INVALID.value
                 )
-            if event.status in TERMINAL_OUTBOX_STATUSES:
+            should_abort, mutated = abort_if_job_event_inactive(job, event)
+            if should_abort:
+                if mutated:
+                    await self.db.commit()
                 return
 
             if moderation.status in SUCCESSFUL_MODERATION_STATUSES:
@@ -357,10 +424,17 @@ class AIModerationService:
                 category,
                 model_version,
             )
-            if video is None or moderation is None:
+            job = await self.video_job_repo.get_by_id_for_update(video_job_id)
+            event = await self.outbox_repo.get_by_id_for_update(outbox_event_id)
+            if video is None or moderation is None or job is None or event is None:
                 raise VideoProcessingError(
                     AIModerationMessage.MODERATION_COMPLETION_DATA_NOT_FOUND.value
                 )
+            should_abort, mutated = abort_if_job_event_inactive(job, event)
+            if should_abort:
+                if mutated:
+                    await self.db.commit()
+                return
 
             if video.deleted_at is not None:
                 moderation.status = AIModerationStatus.FAILED
@@ -372,13 +446,6 @@ class AIModerationService:
 
             if video.deleted_at is None:
                 await self.check_ai_moderations(video_id)
-
-            job = await self.video_job_repo.get_by_id_for_update(video_job_id)
-            event = await self.outbox_repo.get_by_id_for_update(outbox_event_id)
-            if job is None or event is None:
-                raise VideoProcessingError(
-                    AIModerationMessage.MODERATION_COMPLETION_DATA_NOT_FOUND.value
-                )
 
             if moderation.status in SUCCESSFUL_MODERATION_STATUSES:
                 self._complete_job(job, event)
@@ -412,6 +479,15 @@ class AIModerationService:
                 category,
                 model_version,
             )
+            job = await self.video_job_repo.get_by_id_for_update(video_job_id)
+            event = await self.outbox_repo.get_by_id_for_update(outbox_event_id)
+
+            if event is not None:
+                should_abort, mutated = abort_if_job_event_inactive(job, event)
+                if should_abort:
+                    if mutated:
+                        await self.db.commit()
+                    return
 
             if moderation is None:
                 if video is not None and video.status == VideoStatus.AI_MODERATING:
@@ -429,9 +505,6 @@ class AIModerationService:
 
             if video is not None and video.deleted_at is None and moderation is not None:
                 await self.check_ai_moderations(video_id)
-
-            job = await self.video_job_repo.get_by_id_for_update(video_job_id)
-            event = await self.outbox_repo.get_by_id_for_update(outbox_event_id)
 
             if moderation is not None and moderation.status in (
                 SUCCESSFUL_MODERATION_STATUSES

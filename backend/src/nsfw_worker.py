@@ -26,15 +26,8 @@ from app.core.enums import (
     AIModerationCategory,
     ImageModerationTargetType,
     JobName,
-    OutboxEventStatus,
-    VideoStatus,
     WorkerType,
 )
-from app.core.exceptions import VideoProcessingError
-from app.core.messages import AIModerationMessage
-from app.repositories.outbox_event import OutboxEventRepository
-from app.repositories.video import VideoRepository
-from app.repositories.video_job import VideoJobRepository
 from app.services.ai_moderation_services import AIModerationService
 from app.services.image_moderation_services import ImageModerationService
 from app.services.storage_services import StorageService
@@ -67,43 +60,19 @@ async def process_nsfw_moderation(
 
     try:
         async with AsyncSessionLocal() as db:
-            video = await VideoRepository(db).get_by_id(video_uuid)
-            job = await VideoJobRepository(db).get_by_id(video_job_uuid)
-            event = await OutboxEventRepository(db).get_by_id(outbox_event_uuid)
-
-            if event is not None and event.status in {
-                OutboxEventStatus.COMPLETED,
-                OutboxEventStatus.FAILED,
-                OutboxEventStatus.EXPIRED,
-            }:
+            storage_path = await AIModerationService(
+                db
+            ).resolve_moderation_storage_path(
+                video_id=video_uuid,
+                video_job_id=video_job_uuid,
+                outbox_event_id=outbox_event_uuid,
+                category=AIModerationCategory.NSFW,
+                model_version=MODEL_VERSION,
+                job_name=JobName.NSFW_MODERATING,
+                task_name=NSFW_MODERATION_TASK,
+            )
+            if storage_path is None:
                 return
-            if (
-                video is None
-                or job is None
-                or event is None
-                or video.deleted_at is not None
-                or job.video_id != video_uuid
-                or job.job_name != JobName.NSFW_MODERATING
-                or event.task_name != NSFW_MODERATION_TASK
-            ):
-                raise VideoProcessingError(AIModerationMessage.MODERATION_JOB_INVALID.value)
-
-            if video.status == VideoStatus.FAILED:
-                await AIModerationService(db).mark_moderation_failed(
-                    video_uuid,
-                    video_job_uuid,
-                    outbox_event_uuid,
-                    AIModerationCategory.NSFW,
-                    MODEL_VERSION,
-                    JobName.NSFW_MODERATING,
-                    NSFW_MODERATION_TASK,
-                    AIModerationMessage.VIDEO_ALREADY_FAILED.value,
-                )
-                return
-            if video.status != VideoStatus.AI_MODERATING:
-                raise ValueError(AIModerationMessage.MODERATION_JOB_INVALID.value)
-
-            storage_path = video.storage_path
 
         await asyncio.to_thread(work_dir.mkdir, parents=True, exist_ok=True)
         await StorageService().download_file(storage_path, video_path)

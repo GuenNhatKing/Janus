@@ -21,7 +21,10 @@ from app.core.enums import (
 from app.core.exceptions import VideoDurationExceededError, VideoProcessingError
 from app.core.messages import VideoMessage
 from app.repositories.ai_moderation import AIModerationRepository
-from app.repositories.outbox_event import OutboxEventRepository
+from app.repositories.outbox_event import (
+    OutboxEventRepository,
+    abort_if_job_event_inactive,
+)
 from app.repositories.video import VideoRepository
 from app.repositories.video_job import VideoJobRepository
 from app.services.ai_moderation_services import AIModerationService
@@ -43,6 +46,11 @@ async def _finish_failed(
         video = await VideoRepository(db).get_by_id_for_update(video_id)
         job = await VideoJobRepository(db).get_by_id_for_update(job_id)
         event = await OutboxEventRepository(db).get_by_id_for_update(event_id)
+        should_abort, mutated = abort_if_job_event_inactive(job, event)
+        if should_abort:
+            if mutated:
+                await db.commit()
+            return
         if video is not None:
             previous_status = video.status
             video.status = VideoStatus.FAILED
@@ -87,11 +95,15 @@ async def process_video(
         job = await job_repo.get_by_id_for_update(job_uuid)
         event = await event_repo.get_by_id_for_update(event_uuid)
 
-        if event is None or event.status in {
-            OutboxEventStatus.COMPLETED,
-            OutboxEventStatus.FAILED,
-            OutboxEventStatus.EXPIRED,
-        }:
+        should_abort, mutated = abort_if_job_event_inactive(job, event)
+        if should_abort:
+            if mutated:
+                await db.commit()
+            return
+        if job is not None and job.status == JobStatus.SUCCEEDED:
+            event.status = OutboxEventStatus.COMPLETED
+            event.payload = None
+            await db.commit()
             return
         event.status = OutboxEventStatus.ENQUEUED
         event.payload = None
@@ -108,10 +120,6 @@ async def process_video(
                 video_uuid, job_uuid, event_uuid,
                 VideoMessage.TRANSCODING_JOB_INVALID.value,
             )
-            return
-        if job.status == JobStatus.SUCCEEDED:
-            event.status = OutboxEventStatus.COMPLETED
-            await db.commit()
             return
         job.status = JobStatus.RUNNING
         job.retry_count += 1
@@ -154,6 +162,11 @@ async def process_video(
             raise VideoProcessingError(
                 VideoMessage.VIDEO_JOB_COMPLETION_DATA_NOT_FOUND.value
             )
+        should_abort, mutated = abort_if_job_event_inactive(job, event)
+        if should_abort:
+            if mutated:
+                await db.commit()
+            return
         if video.deleted_at is not None:
             video.status = VideoStatus.FAILED
             job.status = JobStatus.FAILED

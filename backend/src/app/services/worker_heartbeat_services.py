@@ -21,6 +21,29 @@ def _is_cron_job(job_id: str) -> bool:
     return job_id.startswith("cron:")
 
 
+def ensure_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def resolve_worker_node_online_state(
+    node: WorkerNode,
+    now: datetime,
+    timeout_seconds: int,
+) -> tuple[WorkerStatus, bool, datetime, datetime]:
+    started_at = ensure_utc(node.started_at)
+    last_hb = ensure_utc(node.last_heartbeat_at)
+    is_stale = (now - last_hb).total_seconds() > timeout_seconds
+    effective_status = (
+        WorkerStatus.OFFLINE
+        if is_stale or node.status == WorkerStatus.OFFLINE
+        else node.status
+    )
+    is_online = effective_status != WorkerStatus.OFFLINE
+    return effective_status, is_online, started_at, last_hb
+
+
 def _resolve_host_identity() -> tuple[str, str]:
     raw_hostname = socket.gethostname() or "unknown"
     node_name = settings.worker_node_name.strip()

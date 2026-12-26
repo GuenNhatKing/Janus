@@ -49,6 +49,14 @@ class VideoJob(Base):
         Integer, default=DEFAULT_COUNT, nullable=False
     )
 
+    # Khóa phân quyền (fencing token) trỏ tới outbox event đang có hiệu lực
+    active_outbox_event_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("outbox_events.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+        default=None,
+    )
+
     # Các mốc thời gian vòng đời của Job
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

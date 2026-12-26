@@ -15,7 +15,10 @@ from app.core.enums import (
     OutboxEventStatus,
 )
 from app.core.exceptions import InvalidImageError, StorageError
-from app.repositories.outbox_event import OutboxEventRepository
+from app.repositories.outbox_event import (
+    TERMINAL_OUTBOX_STATUSES,
+    OutboxEventRepository,
+)
 from app.repositories.user import UserRepository
 from app.repositories.video import VideoRepository
 from app.services.notification_services import NotificationService
@@ -25,12 +28,6 @@ if TYPE_CHECKING:
     from app.ai.nsfw.main import NSFWVideoModerator
 
 logger = logging.getLogger(__name__)
-
-TERMINAL_OUTBOX_STATUSES = {
-    OutboxEventStatus.COMPLETED,
-    OutboxEventStatus.FAILED,
-    OutboxEventStatus.EXPIRED,
-}
 
 
 class ImageModerationService:

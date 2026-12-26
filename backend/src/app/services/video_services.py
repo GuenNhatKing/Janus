@@ -376,7 +376,7 @@ class VideoService:
                         "status": JobStatus.PENDING,
                     }
                 )
-                await self.outbox_repo.create(
+                event = await self.outbox_repo.create(
                     {
                         "task_name": VIDEO_PROCESSING_TASK,
                         "payload": {
@@ -386,6 +386,7 @@ class VideoService:
                         "status": OutboxEventStatus.PENDING,
                     }
                 )
+                transcoding_job.active_outbox_event_id = event.id
             video.status = VideoStatus.TRANSCODING
             await self.db.commit()
         except Exception:
