@@ -17,11 +17,8 @@ services:
     env_file: ./backend/.env
     environment:
       REDIS_URL: ${WEB_REDIS_URL:-redis://redis:6379}
-      HF_HOME: /app/model-cache
       DB_POOL_SIZE: "5"
       DB_MAX_OVERFLOW: "10"
-    volumes:
-      - embedding-model-cache:/app/model-cache
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -85,4 +82,3 @@ services:
 
 volumes:
   redis-data:
-  embedding-model-cache:

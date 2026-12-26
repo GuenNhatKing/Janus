@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     embedding_model_name: str = "BAAI/bge-m3"
     embedding_cache_dir: str = "/app/model-cache"
     embedding_max_cosine_distance: float = 0.5
+    embedding_api_base_url: str = ""
+    embedding_api_key: str = ""
+    embedding_api_model: str = "@cf/baai/bge-m3"
+    embedding_api_timeout_seconds: float = 5.0
     nsfw_image_threshold: float = 0.80
 
     s3_access_key_id: str

@@ -85,21 +85,90 @@ def test_build_embedding_text_formats_and_skips_empty_fields():
 
 
 @pytest.mark.asyncio
-async def test_encode_query_success_and_fallback(monkeypatch: pytest.MonkeyPatch):
+async def test_encode_query_via_external_api_and_fallbacks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     service = VideoEmbeddingService(AsyncMock(spec=AsyncSession))
+
+    # 1. Chưa cấu hình API ngoài -> trả về None ngay, không gọi HTTP hay nạp model local
+    monkeypatch.setattr(settings, "embedding_api_base_url", "")
+    monkeypatch.setattr(settings, "embedding_api_key", "")
+    assert await service.encode_query("cat video") is None
+
+    # 2. Cấu hình OpenAI-compatible API -> POST /embeddings
+    monkeypatch.setattr(
+        settings,
+        "embedding_api_base_url",
+        "https://api.cloudflare.com/client/v4/accounts/acc123/ai/v1/",
+    )
+    monkeypatch.setattr(settings, "embedding_api_key", "cf-secret-token")
+    monkeypatch.setattr(settings, "embedding_api_model", "@cf/baai/bge-m3")
+    monkeypatch.setattr(settings, "embedding_api_timeout_seconds", 4.5)
+
+    expected_vec = [0.25] * video_embedding_services.EMBEDDING_VECTOR_DIM
+    captured_call: dict[str, object] = {}
+
+    class _FakeResponse:
+        def __init__(self, payload: object, should_fail: bool = False) -> None:
+            self._payload = payload
+            self._should_fail = should_fail
+
+        def raise_for_status(self) -> None:
+            if self._should_fail:
+                raise RuntimeError("upstream 503")
+
+        def json(self) -> object:
+            return self._payload
+
+    class _FakeHttpClient:
+        is_closed = False
+
+        def __init__(self, response: _FakeResponse) -> None:
+            self._response = response
+
+        async def post(self, url: str, **kwargs: object) -> _FakeResponse:
+            captured_call["url"] = url
+            captured_call.update(kwargs)
+            return self._response
 
     monkeypatch.setattr(
         video_embedding_services,
-        "_encode_query",
-        lambda query: [0.1, 0.2, 0.3],
+        "_get_http_client",
+        lambda: _FakeHttpClient(
+            _FakeResponse({"data": [{"embedding": expected_vec, "index": 0}]})
+        ),
     )
-    assert await service.encode_query("cat video") == [0.1, 0.2, 0.3]
 
-    def _boom(query: str) -> list[float]:
-        raise RuntimeError("model load failed")
+    result = await service.encode_query("Xin chào")
+    assert result == expected_vec
+    assert (
+        captured_call["url"]
+        == "https://api.cloudflare.com/client/v4/accounts/acc123/ai/v1/embeddings"
+    )
+    assert captured_call["headers"] == {"Authorization": "Bearer cf-secret-token"}
+    assert captured_call["json"] == {
+        "model": "@cf/baai/bge-m3",
+        "input": ["Xin chào"],
+    }
+    assert captured_call["timeout"] == 4.5
 
-    monkeypatch.setattr(video_embedding_services, "_encode_query", _boom)
-    assert await service.encode_query("cat video") is None
+    # 3. Vector trả về sai số chiều (!= 1024) -> fallback về None
+    monkeypatch.setattr(
+        video_embedding_services,
+        "_get_http_client",
+        lambda: _FakeHttpClient(
+            _FakeResponse({"data": [{"embedding": [0.1, 0.2, 0.3]}]})
+        ),
+    )
+    assert await service.encode_query("Xin chào") is None
+
+    # 4. API ngoài lỗi HTTP / timeout -> fallback về None
+    monkeypatch.setattr(
+        video_embedding_services,
+        "_get_http_client",
+        lambda: _FakeHttpClient(_FakeResponse({}, should_fail=True)),
+    )
+    assert await service.encode_query("Xin chào") is None
 
 
 @pytest.mark.asyncio
@@ -306,7 +375,7 @@ async def test_get_videos_api_search_mode_validation_and_hybrid(
     assert invalid_res.status_code == 422
 
     # Hybrid fallback when encoder raises -> still returns 200 via keyword match
-    def _boom(query: str) -> list[float]:
+    async def _boom(query: str) -> list[float] | None:
         raise RuntimeError("encoder unavailable")
 
     monkeypatch.setattr(video_embedding_services, "_encode_query", _boom)
@@ -321,45 +390,15 @@ async def test_get_videos_api_search_mode_validation_and_hybrid(
 
 
 @pytest.mark.asyncio
-async def test_lifespan_preloads_embedding_model(monkeypatch: pytest.MonkeyPatch):
-    from app import main as app_main
-
-    fake_pool = MagicMock()
-    fake_pool.disconnect = AsyncMock()
-    fake_redis_client = MagicMock()
-    preloaded = MagicMock()
-
-    monkeypatch.setattr(
-        app_main.redis.ConnectionPool,
-        "from_url",
-        lambda *args, **kwargs: fake_pool,
-    )
-    monkeypatch.setattr(
-        app_main.redis,
-        "Redis",
-        lambda connection_pool: fake_redis_client,
-    )
-    monkeypatch.setattr(app_main, "preload_embedding_model", preloaded)
-
-    async with app_main.lifespan(app_main.app):
-        assert app_main.app.state.redis_client is fake_redis_client
-        preloaded.assert_called_once_with()
-
-    fake_pool.disconnect.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-async def test_lifespan_continues_if_embedding_preload_fails(
+async def test_lifespan_manages_redis_and_closes_embedding_http_client(
     monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     from app import main as app_main
 
     fake_pool = MagicMock()
     fake_pool.disconnect = AsyncMock()
     fake_redis_client = MagicMock()
-
-    def _boom() -> None:
-        raise RuntimeError("model unavailable")
+    close_http = AsyncMock()
 
     monkeypatch.setattr(
         app_main.redis.ConnectionPool,
@@ -371,9 +410,11 @@ async def test_lifespan_continues_if_embedding_preload_fails(
         "Redis",
         lambda connection_pool: fake_redis_client,
     )
-    monkeypatch.setattr(app_main, "preload_embedding_model", _boom)
+    monkeypatch.setattr(app_main, "close_embedding_http_client", close_http)
 
     async with app_main.lifespan(app_main.app):
         assert app_main.app.state.redis_client is fake_redis_client
+        assert not hasattr(app_main, "preload_embedding_model")
 
+    close_http.assert_awaited_once_with()
     fake_pool.disconnect.assert_awaited_once()

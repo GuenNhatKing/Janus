@@ -117,8 +117,12 @@ cp .env.example .env
 | **Database** | `DATABASE_URL` | *(bắt buộc)* | Chuỗi kết nối PostgreSQL async, ví dụ `postgresql+asyncpg://user:pass@localhost:5432/janus_db`. |
 | **Redis** | `REDIS_URL` | `redis://localhost:6379` | Địa chỉ kết nối Redis cho cache/ARQ queue. |
 | **Redis** | `REDIS_POOL_MAX_CONNECTIONS` | `20` | Số kết nối tối đa trong Redis connection pool. |
-| **Semantic Search** | `EMBEDDING_MODEL_NAME` | `BAAI/bge-m3` | Tên model HuggingFace dùng cho hybrid search. |
-| **Semantic Search** | `EMBEDDING_CACHE_DIR` | `/app/model-cache` | Thư mục cache weights của model embedding. |
+| **Semantic Search** | `EMBEDDING_MODEL_NAME` | `BAAI/bge-m3` | Tên model HuggingFace local cho `embedding-worker` đồng bộ vector video. |
+| **Semantic Search** | `EMBEDDING_CACHE_DIR` | `/app/model-cache` | Thư mục cache weights của model embedding trên `embedding-worker`. |
+| **Semantic Search** | `EMBEDDING_API_BASE_URL` | `""` | Base URL chuẩn OpenAI-compatible để `backend` tạo vector truy vấn tìm kiếm (ví dụ Cloudflare Workers AI `/ai/v1`). |
+| **Semantic Search** | `EMBEDDING_API_KEY` | `""` | API key/token cho dịch vụ embedding ngoài khi tìm kiếm hybrid. |
+| **Semantic Search** | `EMBEDDING_API_MODEL` | `@cf/baai/bge-m3` | Tên model truyền lên API embedding ngoài (phải trả về vector `1024` chiều khớp `BAAI/bge-m3`). |
+| **Semantic Search** | `EMBEDDING_API_TIMEOUT_SECONDS` | `5.0` | Thời gian chờ tối đa (giây) khi gọi API embedding ngoài trước khi tự động fallback về tìm kiếm từ khóa. |
 | **Storage (S3)** | `S3_ACCESS_KEY_ID` | *(bắt buộc)* | Access key cho S3 / MinIO / Cloudflare R2. |
 | **Storage (S3)** | `S3_SECRET_ACCESS_KEY` | *(bắt buộc)* | Secret key cho S3-compatible storage. |
 | **Storage (S3)** | `S3_BUCKET_NAME` | *(bắt buộc)* | Tên bucket lưu trữ raw video, HLS và thumbnail. |

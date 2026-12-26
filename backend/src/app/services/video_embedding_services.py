@@ -5,6 +5,7 @@ from threading import Lock
 from typing import Any
 from uuid import UUID
 
+import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -15,9 +16,25 @@ from app.repositories.video_embedding import VideoEmbeddingRepository
 logger = logging.getLogger(__name__)
 
 EMBEDDING_MAX_LENGTH = 512
+EMBEDDING_VECTOR_DIM = 1024
 
 _model: Any | None = None
 _model_lock = Lock()
+_http_client: httpx.AsyncClient | None = None
+
+
+def _get_http_client() -> httpx.AsyncClient:
+    global _http_client
+    if _http_client is None or _http_client.is_closed:
+        _http_client = httpx.AsyncClient()
+    return _http_client
+
+
+async def close_embedding_http_client() -> None:
+    global _http_client
+    if _http_client is not None and not _http_client.is_closed:
+        await _http_client.aclose()
+    _http_client = None
 
 
 def _get_model() -> Any:
@@ -43,16 +60,42 @@ def preload_embedding_model() -> None:
     _get_model()
 
 
-def _encode_query(query: str) -> list[float]:
-    result = _get_model().encode_queries(
-        [query],
-        batch_size=1,
-        max_length=EMBEDDING_MAX_LENGTH,
-        return_dense=True,
-        return_sparse=False,
-        return_colbert_vecs=False,
+async def _encode_query(query: str) -> list[float] | None:
+    base_url = settings.embedding_api_base_url.strip()
+    api_key = settings.embedding_api_key.strip()
+    api_model = settings.embedding_api_model.strip()
+
+    if not base_url or not api_key or not api_model:
+        logger.warning(
+            "External embedding API is not configured; falling back to keyword search"
+        )
+        return None
+
+    endpoint = base_url.rstrip("/")
+    if not endpoint.endswith("/embeddings"):
+        endpoint = f"{endpoint}/embeddings"
+
+    response = await _get_http_client().post(
+        endpoint,
+        headers={"Authorization": f"Bearer {api_key}"},
+        json={
+            "model": api_model,
+            "input": [query],
+        },
+        timeout=settings.embedding_api_timeout_seconds,
     )
-    return [float(value) for value in result["dense_vecs"][0]]
+    response.raise_for_status()
+    payload = response.json()
+    raw_vector = payload["data"][0]["embedding"]
+    if not isinstance(raw_vector, list):
+        raise ValueError("Invalid embedding payload format")
+
+    vector = [float(value) for value in raw_vector]
+    if len(vector) != EMBEDDING_VECTOR_DIM:
+        raise ValueError(
+            f"Expected embedding dimension {EMBEDDING_VECTOR_DIM}, got {len(vector)}"
+        )
+    return vector
 
 
 def _encode_corpus(texts: list[str]) -> list[list[float]]:
@@ -78,7 +121,7 @@ class VideoEmbeddingService:
 
     async def encode_query(self, query: str) -> list[float] | None:
         try:
-            return await asyncio.to_thread(_encode_query, query)
+            return await _encode_query(query)
         except Exception:
             logger.warning(
                 "Could not create semantic query embedding; "
