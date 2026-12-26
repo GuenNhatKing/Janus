@@ -384,17 +384,18 @@ export function CommentDrawer({
 
   if (variant === 'panel') {
     if (!open) return null
+    const displayCount = commentsQuery.data?.total ?? commentCount
     return (
       <>
         <div
-          className="flex h-full w-full flex-col bg-surface-1"
+          className="flex h-full w-full flex-col overflow-hidden rounded-2xl border border-border-subtle bg-surface-1 shadow-2xl"
           role="region"
           aria-label="Bình luận"
         >
-          <div className="flex items-start justify-between gap-3 border-b border-border-subtle px-5 py-4">
-            <div className="min-w-0">
-              <h2 className="text-base font-semibold text-primary">Bình luận</h2>
-              <p className="mt-0.5 truncate text-xs text-secondary">{subtitle}</p>
+          <div className="flex items-center justify-between gap-3 border-b border-border-subtle px-5 py-3.5">
+            <div className="flex min-w-0 items-baseline gap-2">
+              <h2 className="text-base font-bold text-primary">Bình luận</h2>
+              <span className="text-xs font-medium tabular-nums text-secondary">{displayCount}</span>
             </div>
             <IconButton onClick={onClose} aria-label="Đóng bình luận">
               <X className="size-4" />

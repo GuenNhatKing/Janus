@@ -48,7 +48,6 @@ function getPageTitle(pathname: string): string {
   if (pathname.startsWith('/labels/')) return 'Khám phá theo nhãn'
   if (pathname.startsWith('/users/')) return 'Hồ sơ người dùng'
   if (pathname.endsWith('/edit')) return 'Chỉnh sửa video'
-  if (pathname.startsWith('/videos/')) return 'Chi tiết video'
   return 'Janus'
 }
 

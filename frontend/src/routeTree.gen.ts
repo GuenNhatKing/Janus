@@ -24,7 +24,6 @@ import { Route as AppProtectedProfileRouteImport } from './routes/_app/_protecte
 import { Route as AppProtectedUploadRouteImport } from './routes/_app/_protected/upload'
 import { Route as AppLabelsSlugRouteImport } from './routes/_app/labels.$slug'
 import { Route as AppUsersUserIdRouteImport } from './routes/_app/users.$userId'
-import { Route as AppVideosVideoIdRouteImport } from './routes/_app/videos.$videoId'
 import { Route as AppProtectedVideosVideoIdEditRouteImport } from './routes/_app/_protected/videos.$videoId.edit'
 
 const AppRoute = AppRouteImport.update({
@@ -100,11 +99,6 @@ const AppUsersUserIdRoute = AppUsersUserIdRouteImport.update({
   path: '/users/$userId',
   getParentRoute: () => AppRoute,
 } as any)
-const AppVideosVideoIdRoute = AppVideosVideoIdRouteImport.update({
-  id: '/videos/$videoId',
-  path: '/videos/$videoId',
-  getParentRoute: () => AppRoute,
-} as any)
 const AppProtectedVideosVideoIdEditRoute =
   AppProtectedVideosVideoIdEditRouteImport.update({
     id: '/videos/$videoId/edit',
@@ -125,7 +119,6 @@ export interface FileRoutesByFullPath {
   '/upload': typeof AppProtectedUploadRoute
   '/labels/$slug': typeof AppLabelsSlugRoute
   '/users/$userId': typeof AppUsersUserIdRoute
-  '/videos/$videoId': typeof AppVideosVideoIdRoute
   '/videos/$videoId/edit': typeof AppProtectedVideosVideoIdEditRoute
 }
 export interface FileRoutesByTo {
@@ -141,7 +134,6 @@ export interface FileRoutesByTo {
   '/upload': typeof AppProtectedUploadRoute
   '/labels/$slug': typeof AppLabelsSlugRoute
   '/users/$userId': typeof AppUsersUserIdRoute
-  '/videos/$videoId': typeof AppVideosVideoIdRoute
   '/videos/$videoId/edit': typeof AppProtectedVideosVideoIdEditRoute
 }
 export interface FileRoutesById {
@@ -161,7 +153,6 @@ export interface FileRoutesById {
   '/_app/_protected/upload': typeof AppProtectedUploadRoute
   '/_app/labels/$slug': typeof AppLabelsSlugRoute
   '/_app/users/$userId': typeof AppUsersUserIdRoute
-  '/_app/videos/$videoId': typeof AppVideosVideoIdRoute
   '/_app/_protected/videos/$videoId/edit': typeof AppProtectedVideosVideoIdEditRoute
 }
 export interface FileRouteTypes {
@@ -179,7 +170,6 @@ export interface FileRouteTypes {
     | '/upload'
     | '/labels/$slug'
     | '/users/$userId'
-    | '/videos/$videoId'
     | '/videos/$videoId/edit'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -195,7 +185,6 @@ export interface FileRouteTypes {
     | '/upload'
     | '/labels/$slug'
     | '/users/$userId'
-    | '/videos/$videoId'
     | '/videos/$videoId/edit'
   id:
     | '__root__'
@@ -214,7 +203,6 @@ export interface FileRouteTypes {
     | '/_app/_protected/upload'
     | '/_app/labels/$slug'
     | '/_app/users/$userId'
-    | '/_app/videos/$videoId'
     | '/_app/_protected/videos/$videoId/edit'
   fileRoutesById: FileRoutesById
 }
@@ -330,13 +318,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppUsersUserIdRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/videos/$videoId': {
-      id: '/_app/videos/$videoId'
-      path: '/videos/$videoId'
-      fullPath: '/videos/$videoId'
-      preLoaderRoute: typeof AppVideosVideoIdRouteImport
-      parentRoute: typeof AppRoute
-    }
     '/_app/_protected/videos/$videoId/edit': {
       id: '/_app/_protected/videos/$videoId/edit'
       path: '/videos/$videoId/edit'
@@ -376,7 +357,6 @@ interface AppRouteChildren {
   AppIndexRoute: typeof AppIndexRoute
   AppLabelsSlugRoute: typeof AppLabelsSlugRoute
   AppUsersUserIdRoute: typeof AppUsersUserIdRoute
-  AppVideosVideoIdRoute: typeof AppVideosVideoIdRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -384,7 +364,6 @@ const AppRouteChildren: AppRouteChildren = {
   AppIndexRoute: AppIndexRoute,
   AppLabelsSlugRoute: AppLabelsSlugRoute,
   AppUsersUserIdRoute: AppUsersUserIdRoute,
-  AppVideosVideoIdRoute: AppVideosVideoIdRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

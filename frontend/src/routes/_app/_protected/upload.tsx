@@ -215,9 +215,16 @@ function UploadPage() {
               <Button variant="ghost" onClick={resetAll}>
                 Tải video khác
               </Button>
-              <Link to="/videos/$videoId" params={{ videoId: uploadedVideoId }}>
-                <Button>Xem chi tiết video</Button>
+              <Link to="/videos/$videoId/edit" params={{ videoId: uploadedVideoId }}>
+                <Button variant={currentStatus === VideoStatus.PUBLISHED ? 'secondary' : 'primary'}>
+                  Quản lý video
+                </Button>
               </Link>
+              {currentStatus === VideoStatus.PUBLISHED && (
+                <Link to="/" search={{ view: 'video', videoId: uploadedVideoId }}>
+                  <Button>Xem trên feed</Button>
+                </Link>
+              )}
             </div>
           </CardBody>
         </Card>

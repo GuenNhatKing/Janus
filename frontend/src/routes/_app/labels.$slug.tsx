@@ -75,7 +75,18 @@ function LabelVideosPage() {
               <VideoThumbnailCard
                 key={video.id}
                 video={video}
-                onClick={() => void navigate({ to: '/videos/$videoId', params: { videoId: video.id } })}
+                onClick={() =>
+                  void navigate({
+                    to: '/',
+                    search: {
+                      source: 'label',
+                      labelSlug: slug,
+                      view: 'video',
+                      videoId: video.id,
+                      page,
+                    },
+                  })
+                }
               />
             ))}
           </div>

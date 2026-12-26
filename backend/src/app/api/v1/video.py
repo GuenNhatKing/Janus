@@ -237,6 +237,27 @@ async def create_thumbnail_upload_url(
     )
 
 
+@router.get(
+    "/{video_id}/labels",
+    response_model=VideoLabelsResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Lấy danh sách nhãn của video",
+)
+async def get_video_labels(
+    video_id: UUID,
+    current_user: Annotated[User | None, Depends(get_optional_current_active_user)],
+    video_service: Annotated[VideoService, Depends(get_video_service)],
+) -> VideoLabelsResponse:
+    labels = await video_service.get_video_labels(
+        video_id=video_id,
+        current_user=current_user,
+    )
+    return VideoLabelsResponse(
+        video_id=video_id,
+        labels=labels,
+    )
+
+
 @router.put(
     "/{video_id}/labels",
     response_model=VideoLabelsResponse,

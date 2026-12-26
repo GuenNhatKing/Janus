@@ -135,7 +135,18 @@ function PublicUserProfilePage() {
                   key={video.id}
                   video={video}
                   showStatus={isMe}
-                  onClick={() => void navigate({ to: '/videos/$videoId', params: { videoId: video.id } })}
+                  onClick={() =>
+                    void navigate({
+                      to: '/',
+                      search: {
+                        source: 'user',
+                        userId,
+                        view: 'video',
+                        videoId: video.id,
+                        page,
+                      },
+                    })
+                  }
                 />
               ))}
             </div>

@@ -59,6 +59,9 @@ export const videosApi = {
   remove(videoId: string) {
     return apiDelete<MessageResponse>(`/videos/${videoId}`)
   },
+  getLabels(videoId: string) {
+    return apiGet<{ video_id: string; labels: LabelResponse[] }>(`/videos/${videoId}/labels`)
+  },
   updateLabels(videoId: string, labelIds: string[]) {
     return apiPut<{ video_id: string; labels: LabelResponse[] }, { label_ids: string[] }>(
       `/videos/${videoId}/labels`,

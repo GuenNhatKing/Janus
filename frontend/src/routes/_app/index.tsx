@@ -7,12 +7,19 @@ import { cn } from '@/lib/cn'
 import { getErrorMessage } from '@/lib/api-error'
 import { pageParamSchema } from '@/lib/schemas'
 import { useAuth } from '@/features/auth/AuthContext'
-import { useLabels } from '@/features/labels/hooks'
+import { labelsApi } from '@/features/labels/api'
+import { labelKeys, useLabels } from '@/features/labels/hooks'
 import { usersApi } from '@/features/users/api'
 import { useMyFollowingsIds, userKeys } from '@/features/users/hooks'
 import { videosApi } from '@/features/videos/api'
 import type { VideoFeedItem, VideoResponse } from '@/features/videos/types'
-import { useBookmarkedVideoIds, useLikedVideoIds, videoKeys } from '@/features/videos/hooks'
+import {
+  useBookmarkedVideoIds,
+  useLikedVideoIds,
+  useVideoDetail,
+  videoKeys,
+} from '@/features/videos/hooks'
+import { VideoDetailDrawer } from '@/features/videos/components/VideoDetailDrawer'
 import { VideoSlide } from '@/features/videos/components/VideoSlide'
 import { CommentDrawer } from '@/features/comments/components/CommentDrawer'
 import { UserIdentity, VideoThumbnailCard } from '@/components/shared'
@@ -25,7 +32,10 @@ const searchSchema = z.object({
   tab: z.enum(['videos', 'users']).optional(),
   page: pageParamSchema.optional(),
   videoId: z.string().optional(),
-  source: z.enum(['bookmarks', 'grid']).optional(),
+  source: z.enum(['bookmarks', 'liked', 'grid', 'label', 'user']).optional(),
+  labelSlug: z.string().optional(),
+  userId: z.string().optional(),
+  panel: z.enum(['comments', 'details']).optional(),
 })
 
 export const Route = createFileRoute('/_app/')({
@@ -34,13 +44,29 @@ export const Route = createFileRoute('/_app/')({
 })
 
 function HomeFeedPage() {
-  const { q, mode = 'hybrid', view, tab = 'videos', page = 1, videoId, source } = Route.useSearch()
+  const {
+    q,
+    mode = 'hybrid',
+    view,
+    tab = 'videos',
+    page = 1,
+    videoId,
+    source,
+    labelSlug,
+    userId,
+    panel,
+  } = Route.useSearch()
   const navigate = useNavigate()
   const { user, isAuthenticated, isLoading: authLoading } = useAuth()
   const [searchDraft, setSearchDraft] = useState<string | null>(null)
   const searchInput = searchDraft ?? q ?? ''
   const [activeIndex, setActiveIndex] = useState(0)
-  const [commentsOpen, setCommentsOpen] = useState(false)
+  const [activePanelState, setActivePanelState] = useState<'comments' | 'details' | null | undefined>(
+    undefined,
+  )
+  const activePanel = activePanelState === undefined ? (panel ?? null) : activePanelState
+  const [likeCountsByVideo, setLikeCountsByVideo] = useState<Record<string, number>>({})
+  const [followStatesByOwner, setFollowStatesByOwner] = useState<Record<string, boolean>>({})
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true,
   )
@@ -56,10 +82,26 @@ function HomeFeedPage() {
 
   const effectiveView = view === 'video' ? 'video' : q || view === 'grid' ? 'grid' : 'video'
   const isBookmarksVideoFeed = effectiveView === 'video' && source === 'bookmarks'
-  const isSearchVideoFeed = effectiveView === 'video' && Boolean(q) && !isBookmarksVideoFeed
+  const isLikedVideoFeed = effectiveView === 'video' && source === 'liked'
+  const isLabelVideoFeed = effectiveView === 'video' && source === 'label' && Boolean(labelSlug)
+  const isUserVideoFeed = effectiveView === 'video' && source === 'user' && Boolean(userId)
+  const isSearchVideoFeed =
+    effectiveView === 'video' &&
+    Boolean(q) &&
+    !isBookmarksVideoFeed &&
+    !isLikedVideoFeed &&
+    !isLabelVideoFeed &&
+    !isUserVideoFeed
   const isGridVideoFeed = effectiveView === 'video' && !q && source === 'grid'
   const isPublicListVideoFeed = isSearchVideoFeed || isGridVideoFeed
-  const isDefaultVideoFeed = effectiveView === 'video' && !isPublicListVideoFeed && !isBookmarksVideoFeed
+  const isDefaultVideoFeed =
+    effectiveView === 'video' &&
+    !isPublicListVideoFeed &&
+    !isBookmarksVideoFeed &&
+    !isLikedVideoFeed &&
+    !isLabelVideoFeed &&
+    !isUserVideoFeed
+
   const labelsQuery = useLabels(20)
   const likedIdsQuery = useLikedVideoIds(isAuthenticated)
   const bookmarkedIdsQuery = useBookmarkedVideoIds(isAuthenticated)
@@ -103,6 +145,28 @@ function HomeFeedPage() {
     enabled: isBookmarksVideoFeed && isAuthenticated && !authLoading,
   })
 
+  const likedFeedQuery = useQuery({
+    queryKey: userKeys.liked(page),
+    queryFn: () => usersApi.getLikedVideos({ page, page_size: 12 }),
+    enabled: isLikedVideoFeed && isAuthenticated && !authLoading,
+  })
+
+  const labelFeedQuery = useQuery({
+    queryKey: labelKeys.videos(labelSlug ?? '', page),
+    queryFn: () => labelsApi.getVideos(labelSlug!, { page, page_size: 16 }),
+    enabled: isLabelVideoFeed,
+  })
+
+  const userFeedQuery = useQuery({
+    queryKey: userKeys.videos(userId ?? '', { page, page_size: 12 }),
+    queryFn: () => usersApi.getUserVideos(userId!, { page, page_size: 12 }),
+    enabled: isUserVideoFeed,
+  })
+
+  const pinnedVideoQuery = useVideoDetail(
+    effectiveView === 'video' && isDefaultVideoFeed && videoId ? videoId : null,
+  )
+
   const searchContextKey = `${q ?? ''}|${mode}|${page}`
   const [extraSearchState, setExtraSearchState] = useState<{
     key: string
@@ -133,6 +197,15 @@ function HomeFeedPage() {
       const seen = new Set(base.map((item) => item.id))
       return [...base, ...extra.filter((item) => !seen.has(item.id))]
     }
+    if (isLikedVideoFeed) {
+      return likedFeedQuery.data?.items ?? []
+    }
+    if (isLabelVideoFeed) {
+      return labelFeedQuery.data?.items ?? []
+    }
+    if (isUserVideoFeed) {
+      return userFeedQuery.data?.items ?? []
+    }
     if (isPublicListVideoFeed) {
       const base = publicVideosQuery.data?.items ?? []
       const extra = extraSearchState.key === searchContextKey ? extraSearchState.items : []
@@ -140,15 +213,28 @@ function HomeFeedPage() {
       const seen = new Set(base.map((item) => item.id))
       return [...base, ...extra.filter((item) => !seen.has(item.id))]
     }
-    if (isAuthenticated) {
-      return feedItems.length > 0 ? feedItems : (feedQuery.data?.items ?? [])
+    const baseFeed = isAuthenticated
+      ? feedItems.length > 0
+        ? feedItems
+        : (feedQuery.data?.items ?? [])
+      : (guestVerticalQuery.data?.pages.flatMap((p) => p.items) ?? [])
+
+    const pinned = pinnedVideoQuery.data
+    if (pinned && videoId && !baseFeed.some((item) => item.id === pinned.id)) {
+      return [pinned, ...baseFeed]
     }
-    return guestVerticalQuery.data?.pages.flatMap((p) => p.items) ?? []
+    return baseFeed
   }, [
     isBookmarksVideoFeed,
     bookmarksFeedQuery.data?.items,
     extraBookmarksState,
     bookmarksContextKey,
+    isLikedVideoFeed,
+    likedFeedQuery.data?.items,
+    isLabelVideoFeed,
+    labelFeedQuery.data?.items,
+    isUserVideoFeed,
+    userFeedQuery.data?.items,
     isPublicListVideoFeed,
     publicVideosQuery.data?.items,
     extraSearchState,
@@ -157,6 +243,8 @@ function HomeFeedPage() {
     feedItems,
     feedQuery.data?.items,
     guestVerticalQuery.data?.pages,
+    pinnedVideoQuery.data,
+    videoId,
   ])
 
   const loadMoreAuthFeed = useCallback(async () => {
@@ -255,12 +343,14 @@ function HomeFeedPage() {
       void loadMoreBookmarksFeed()
     } else if (isPublicListVideoFeed) {
       void loadMoreSearchFeed()
-    } else if (isAuthenticated) {
-      if (feedHasMore && !feedLoadingMore && feedQuery.data) {
-        void loadMoreAuthFeed()
+    } else if (isDefaultVideoFeed) {
+      if (isAuthenticated) {
+        if (feedHasMore && !feedLoadingMore && feedQuery.data) {
+          void loadMoreAuthFeed()
+        }
+      } else if (guestVerticalQuery.hasNextPage && !guestVerticalQuery.isFetchingNextPage) {
+        void guestVerticalQuery.fetchNextPage()
       }
-    } else if (guestVerticalQuery.hasNextPage && !guestVerticalQuery.isFetchingNextPage) {
-      void guestVerticalQuery.fetchNextPage()
     }
   }, [
     activeIndex,
@@ -268,6 +358,7 @@ function HomeFeedPage() {
     verticalItems.length,
     isBookmarksVideoFeed,
     isPublicListVideoFeed,
+    isDefaultVideoFeed,
     isAuthenticated,
     feedHasMore,
     feedLoadingMore,
@@ -280,7 +371,7 @@ function HomeFeedPage() {
 
   useEffect(() => {
     if (effectiveView !== 'video' || !videoId || verticalItems.length === 0) return
-    const key = `${source ?? 'feed'}|${q ?? ''}|${mode}|${page}|${videoId}`
+    const key = `${source ?? 'feed'}|${labelSlug ?? ''}|${userId ?? ''}|${q ?? ''}|${mode}|${page}|${videoId}`
     if (scrolledVideoKeyRef.current === key) return
     const targetIdx = verticalItems.findIndex((item) => item.id === videoId)
     if (targetIdx === -1) return
@@ -292,7 +383,7 @@ function HomeFeedPage() {
     scrolledVideoKeyRef.current = key
     targetSlide.scrollIntoView({ behavior: 'auto', block: 'start' })
     setActiveIndex(targetIdx)
-  }, [effectiveView, mode, page, q, source, verticalItems, videoId])
+  }, [effectiveView, labelSlug, mode, page, q, source, userId, verticalItems, videoId])
 
   useEffect(() => {
     if (effectiveView !== 'video') return
@@ -356,19 +447,40 @@ function HomeFeedPage() {
     })
   }
 
+  function togglePanel(target: 'comments' | 'details'): void {
+    setActivePanelState((prev) => {
+      const current = prev === undefined ? (panel ?? null) : prev
+      return current === target ? null : target
+    })
+  }
+
   if (effectiveView === 'video') {
     const isLoading = isBookmarksVideoFeed
       ? authLoading || bookmarksFeedQuery.isLoading
-      : isPublicListVideoFeed
-        ? publicVideosQuery.isLoading
-        : authLoading || (isAuthenticated ? feedQuery.isLoading : guestVerticalQuery.isLoading)
+      : isLikedVideoFeed
+        ? authLoading || likedFeedQuery.isLoading
+        : isLabelVideoFeed
+          ? labelFeedQuery.isLoading
+          : isUserVideoFeed
+            ? userFeedQuery.isLoading
+            : isPublicListVideoFeed
+              ? publicVideosQuery.isLoading
+              : authLoading ||
+                (Boolean(videoId) && pinnedVideoQuery.isLoading && verticalItems.length === 0) ||
+                (isAuthenticated ? feedQuery.isLoading : guestVerticalQuery.isLoading)
     const activeError = isBookmarksVideoFeed
       ? bookmarksFeedQuery.error
-      : isPublicListVideoFeed
-        ? publicVideosQuery.error
-        : isAuthenticated
-          ? feedQuery.error
-          : guestVerticalQuery.error
+      : isLikedVideoFeed
+        ? likedFeedQuery.error
+        : isLabelVideoFeed
+          ? labelFeedQuery.error
+          : isUserVideoFeed
+            ? userFeedQuery.error
+            : isPublicListVideoFeed
+              ? publicVideosQuery.error
+              : isAuthenticated
+                ? feedQuery.error
+                : guestVerticalQuery.error
 
     if (isLoading) return <PageLoader label="Đang tải luồng video…" />
 
@@ -381,11 +493,17 @@ function HomeFeedPage() {
             onClick={() =>
               isBookmarksVideoFeed
                 ? bookmarksFeedQuery.refetch()
-                : isPublicListVideoFeed
-                  ? publicVideosQuery.refetch()
-                  : isAuthenticated
-                    ? feedQuery.refetch()
-                    : guestVerticalQuery.refetch()
+                : isLikedVideoFeed
+                  ? likedFeedQuery.refetch()
+                  : isLabelVideoFeed
+                    ? labelFeedQuery.refetch()
+                    : isUserVideoFeed
+                      ? userFeedQuery.refetch()
+                      : isPublicListVideoFeed
+                        ? publicVideosQuery.refetch()
+                        : isAuthenticated
+                          ? feedQuery.refetch()
+                          : guestVerticalQuery.refetch()
             }
           >
             Thử lại
@@ -402,9 +520,15 @@ function HomeFeedPage() {
             title={
               isBookmarksVideoFeed
                 ? 'Bạn chưa lưu video nào'
-                : isSearchVideoFeed
-                  ? 'Không tìm thấy video phù hợp'
-                  : 'Chưa có video nào để phát'
+                : isLikedVideoFeed
+                  ? 'Bạn chưa thích video nào'
+                  : isLabelVideoFeed
+                    ? 'Chưa có video nào thuộc nhãn này'
+                    : isUserVideoFeed
+                      ? 'Người dùng này chưa có video công khai nào'
+                      : isSearchVideoFeed
+                        ? 'Không tìm thấy video phù hợp'
+                        : 'Chưa có video nào để phát'
             }
             description={
               isBookmarksVideoFeed
@@ -418,6 +542,24 @@ function HomeFeedPage() {
                 <Link to="/profile" search={{ tab: 'bookmarks', page }}>
                   <Button variant="secondary" leftIcon={<ArrowLeft className="size-4" />}>
                     Quay lại Đã lưu
+                  </Button>
+                </Link>
+              ) : isLikedVideoFeed ? (
+                <Link to="/profile" search={{ tab: 'liked', page }}>
+                  <Button variant="secondary" leftIcon={<ArrowLeft className="size-4" />}>
+                    Quay lại Đã thích
+                  </Button>
+                </Link>
+              ) : isLabelVideoFeed && labelSlug ? (
+                <Link to="/labels/$slug" params={{ slug: labelSlug }} search={{ page }}>
+                  <Button variant="secondary" leftIcon={<ArrowLeft className="size-4" />}>
+                    Quay lại nhãn
+                  </Button>
+                </Link>
+              ) : isUserVideoFeed && userId ? (
+                <Link to="/users/$userId" params={{ userId }} search={{ page }}>
+                  <Button variant="secondary" leftIcon={<ArrowLeft className="size-4" />}>
+                    Quay lại hồ sơ
                   </Button>
                 </Link>
               ) : isSearchVideoFeed ? (
@@ -440,11 +582,25 @@ function HomeFeedPage() {
     }
 
     const activeVideo = verticalItems[activeIndex] ?? verticalItems[0]
+    const activeFeedItem = 'playback_url' in activeVideo ? (activeVideo as VideoFeedItem) : null
+    const activeLikeCount = likeCountsByVideo[activeVideo.id] ?? activeVideo.like_count
+    const activeFollowing =
+      followStatesByOwner[activeVideo.owner_id] ??
+      followingsQuery.data?.has(activeVideo.owner_id) ??
+      false
+
+    const showBackButton =
+      isSearchVideoFeed ||
+      isGridVideoFeed ||
+      isBookmarksVideoFeed ||
+      isLikedVideoFeed ||
+      isLabelVideoFeed ||
+      isUserVideoFeed
 
     return (
-      <div className="flex h-[calc(100dvh-124px)] w-full lg:h-[calc(100dvh-60px)]">
+      <div className="relative flex h-[calc(100dvh-124px)] w-full lg:h-[calc(100dvh-60px)]">
         <div className="relative min-w-0 flex-1">
-          {(isSearchVideoFeed || isGridVideoFeed || isBookmarksVideoFeed) && (
+          {showBackButton && (
             <div className="absolute top-3 left-3 z-20 lg:top-4 lg:left-5">
               {isBookmarksVideoFeed ? (
                 <Link
@@ -454,6 +610,35 @@ function HomeFeedPage() {
                 >
                   <ArrowLeft className="size-3.5" />
                   <span>Đã lưu</span>
+                </Link>
+              ) : isLikedVideoFeed ? (
+                <Link
+                  to="/profile"
+                  search={{ tab: 'liked', page }}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-surface-1/90 px-3 py-1.5 text-xs font-medium text-primary shadow-md backdrop-blur-xs transition-colors hover:border-border-strong hover:bg-surface-2"
+                >
+                  <ArrowLeft className="size-3.5" />
+                  <span>Đã thích</span>
+                </Link>
+              ) : isLabelVideoFeed && labelSlug ? (
+                <Link
+                  to="/labels/$slug"
+                  params={{ slug: labelSlug }}
+                  search={{ page }}
+                  className="inline-flex max-w-[240px] items-center gap-1.5 rounded-full border border-border-subtle bg-surface-1/90 px-3 py-1.5 text-xs font-medium text-primary shadow-md backdrop-blur-xs transition-colors hover:border-border-strong hover:bg-surface-2"
+                >
+                  <ArrowLeft className="size-3.5 shrink-0" />
+                  <span className="truncate">#{labelSlug}</span>
+                </Link>
+              ) : isUserVideoFeed && userId ? (
+                <Link
+                  to="/users/$userId"
+                  params={{ userId }}
+                  search={{ page }}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-surface-1/90 px-3 py-1.5 text-xs font-medium text-primary shadow-md backdrop-blur-xs transition-colors hover:border-border-strong hover:bg-surface-2"
+                >
+                  <ArrowLeft className="size-3.5" />
+                  <span>Hồ sơ</span>
                 </Link>
               ) : isSearchVideoFeed ? (
                 <Link
@@ -494,61 +679,99 @@ function HomeFeedPage() {
                   isNext={idx === activeIndex + 1}
                   initialLiked={likedIdsQuery.data?.has(item.id) ?? false}
                   initialBookmarked={bookmarkedIdsQuery.data?.has(item.id) ?? false}
-                  initialFollowing={followingsQuery.data?.has(item.owner_id) ?? false}
-                  commentsOpen={commentsOpen && idx === activeIndex}
-                  onToggleComments={() => setCommentsOpen((prev) => !prev)}
+                  initialFollowing={
+                    followStatesByOwner[item.owner_id] ??
+                    followingsQuery.data?.has(item.owner_id) ??
+                    false
+                  }
+                  commentsOpen={activePanel === 'comments' && idx === activeIndex}
+                  detailsOpen={activePanel === 'details' && idx === activeIndex}
+                  onToggleComments={() => togglePanel('comments')}
+                  onToggleDetails={() => togglePanel('details')}
+                  onLikeStateChange={(id, count) =>
+                    setLikeCountsByVideo((prev) => ({ ...prev, [id]: count }))
+                  }
+                  onFollowStateChange={(ownerId, nextFollowing) =>
+                    setFollowStatesByOwner((prev) => ({ ...prev, [ownerId]: nextFollowing }))
+                  }
                 />
               )
             })}
           </div>
-
-          <div className="absolute right-5 top-1/2 z-20 hidden -translate-y-1/2 flex-col gap-3 md:flex">
-            <button
-              type="button"
-              disabled={activeIndex <= 0}
-              onClick={() => scrollToSlide(activeIndex - 1)}
-              aria-label="Video trước"
-              className="grid size-11 place-items-center rounded-full border border-border-subtle bg-surface-1/90 text-primary shadow-lg backdrop-blur-xs transition-all hover:border-border-strong hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-35"
-            >
-              <ChevronUp className="size-5" />
-            </button>
-            <button
-              type="button"
-              disabled={activeIndex >= verticalItems.length - 1}
-              onClick={() => scrollToSlide(activeIndex + 1)}
-              aria-label="Video tiếp theo"
-              className="grid size-11 place-items-center rounded-full border border-border-subtle bg-surface-1/90 text-primary shadow-lg backdrop-blur-xs transition-all hover:border-border-strong hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-35"
-            >
-              <ChevronDown className="size-5" />
-            </button>
-          </div>
         </div>
 
-        {commentsOpen && activeVideo && (
+        {activePanel && activeVideo && (
           isDesktop ? (
-            <aside className="flex h-full w-[360px] shrink-0 border-l border-border-subtle bg-surface-1 xl:w-[400px]">
-              <CommentDrawer
-                key={activeVideo.id}
-                open
-                variant="panel"
-                videoId={activeVideo.id}
-                allowComments={activeVideo.allow_comments}
-                commentCount={activeVideo.comment_count}
-                onClose={() => setCommentsOpen(false)}
-              />
+            <aside className="mr-16 flex h-full w-[380px] shrink-0 py-4 xl:mr-20 xl:w-[460px] 2xl:w-[520px]">
+              {activePanel === 'comments' ? (
+                <CommentDrawer
+                  key={`comments-${activeVideo.id}`}
+                  open
+                  variant="panel"
+                  videoId={activeVideo.id}
+                  allowComments={activeVideo.allow_comments}
+                  commentCount={activeVideo.comment_count}
+                  onClose={() => setActivePanelState(null)}
+                />
+              ) : (
+                <VideoDetailDrawer
+                  key={`details-${activeVideo.id}`}
+                  open
+                  variant="panel"
+                  video={activeVideo}
+                  owner={activeFeedItem?.owner}
+                  labels={activeFeedItem?.labels}
+                  likeCount={activeLikeCount}
+                  following={activeFollowing}
+                  onClose={() => setActivePanelState(null)}
+                />
+              )}
             </aside>
-          ) : (
+          ) : activePanel === 'comments' ? (
             <CommentDrawer
-              key={`mobile-${activeVideo.id}`}
+              key={`mobile-comments-${activeVideo.id}`}
               open
               variant="drawer"
               videoId={activeVideo.id}
               allowComments={activeVideo.allow_comments}
               commentCount={activeVideo.comment_count}
-              onClose={() => setCommentsOpen(false)}
+              onClose={() => setActivePanelState(null)}
+            />
+          ) : (
+            <VideoDetailDrawer
+              key={`mobile-details-${activeVideo.id}`}
+              open
+              variant="drawer"
+              video={activeVideo}
+              owner={activeFeedItem?.owner}
+              labels={activeFeedItem?.labels}
+              likeCount={activeLikeCount}
+              following={activeFollowing}
+              onClose={() => setActivePanelState(null)}
             />
           )
         )}
+
+        <div className="absolute right-5 top-1/2 z-20 hidden -translate-y-1/2 flex-col gap-3 md:flex">
+          <button
+            type="button"
+            disabled={activeIndex <= 0}
+            onClick={() => scrollToSlide(activeIndex - 1)}
+            aria-label="Video trước"
+            className="grid size-11 place-items-center rounded-full border border-border-subtle bg-surface-1/90 text-primary shadow-lg backdrop-blur-xs transition-all hover:border-border-strong hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-35"
+          >
+            <ChevronUp className="size-5" />
+          </button>
+          <button
+            type="button"
+            disabled={activeIndex >= verticalItems.length - 1}
+            onClick={() => scrollToSlide(activeIndex + 1)}
+            aria-label="Video tiếp theo"
+            className="grid size-11 place-items-center rounded-full border border-border-subtle bg-surface-1/90 text-primary shadow-lg backdrop-blur-xs transition-all hover:border-border-strong hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-35"
+          >
+            <ChevronDown className="size-5" />
+          </button>
+        </div>
       </div>
     )
   }
@@ -586,7 +809,7 @@ function HomeFeedPage() {
               type="button"
               onClick={() => void navigate({ to: '/', search: { q, mode: 'keyword', view: 'grid', tab, page: 1 } })}
               className={cn(
-                'inline-flex h-7 items-center rounded-full px-3 text-xs font-medium transition-colors',
+                'inline-flex h-7 items-center gap-1 rounded-full px-3 text-xs font-medium transition-colors',
                 mode === 'keyword' ? 'bg-surface-3 text-primary' : 'text-secondary hover:text-primary',
               )}
             >

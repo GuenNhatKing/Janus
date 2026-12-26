@@ -222,7 +222,11 @@ function ProfilePage() {
       key: 'video',
       header: 'Video',
       render: (row) => (
-        <Link to="/videos/$videoId" params={{ videoId: row.video_id }} className="text-xs font-medium text-brand-hover hover:underline">
+        <Link
+          to="/"
+          search={{ view: 'video', videoId: row.video_id }}
+          className="text-xs font-medium text-brand-hover hover:underline"
+        >
           {row.video_id.slice(0, 8)}…
         </Link>
       ),
@@ -254,7 +258,11 @@ function ProfilePage() {
       key: 'video',
       header: 'Video',
       render: (row) => (
-        <Link to="/videos/$videoId" params={{ videoId: row.video_id }} className="text-xs font-medium text-brand-hover hover:underline">
+        <Link
+          to="/videos/$videoId/edit"
+          params={{ videoId: row.video_id }}
+          className="text-xs font-medium text-brand-hover hover:underline"
+        >
           {row.video_id.slice(0, 8)}…
         </Link>
       ),
@@ -416,7 +424,15 @@ function ProfilePage() {
                                   page,
                                 },
                               }
-                            : { to: '/videos/$videoId', params: { videoId: video.id } },
+                            : {
+                                to: '/',
+                                search: {
+                                  source: 'liked',
+                                  view: 'video',
+                                  videoId: video.id,
+                                  page,
+                                },
+                              },
                       )
                     }
                   />

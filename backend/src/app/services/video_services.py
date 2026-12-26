@@ -834,6 +834,14 @@ class VideoService:
 
         return video
 
+    async def get_video_labels(
+        self,
+        video_id: UUID,
+        current_user: User | None,
+    ) -> list[Label]:
+        video = await self.get_video(video_id=video_id, current_user=current_user)
+        return await self.video_label_repo.get_labels_by_video_id(video.id)
+
     async def update_video_labels(
         self,
         video_id: UUID,

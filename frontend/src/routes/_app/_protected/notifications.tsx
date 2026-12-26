@@ -119,9 +119,17 @@ function NotificationsPage() {
     }
 
     if (notification.video_id) {
+      const isCommentEvent =
+        notification.type === NotificationType.VIDEO_COMMENTED ||
+        notification.type === NotificationType.COMMENT_REPLIED ||
+        notification.type === NotificationType.COMMENT_LIKED
       void navigate({
-        to: '/videos/$videoId',
-        params: { videoId: notification.video_id },
+        to: '/',
+        search: {
+          view: 'video',
+          videoId: notification.video_id,
+          panel: isCommentEvent ? 'comments' : undefined,
+        },
       })
       return
     }

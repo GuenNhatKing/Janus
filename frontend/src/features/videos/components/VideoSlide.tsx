@@ -1,20 +1,20 @@
-import { useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { Bookmark, Clock, ExternalLink, Eye, Flag, Heart, MessageCircle } from 'lucide-react'
+import { Bookmark, Flag, Heart, Info, MessageCircle } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/cn'
 import { getErrorMessage } from '@/lib/api-error'
-import { formatCompactNumber, formatRelativeTime } from '@/lib/format'
+import { formatCompactNumber } from '@/lib/format'
 import { useAuth } from '@/features/auth/AuthContext'
-import { useFollowMutation, usePublicUser, userKeys } from '@/features/users/hooks'
+import { useFollowMutation, usePublicUser } from '@/features/users/hooks'
 import { CommentDrawer } from '@/features/comments/components/CommentDrawer'
 import { Avatar, AuthPromptModal, HlsVideoPlayer } from '@/components/shared'
-import { Badge, useToast } from '@/components/ui'
+import { useToast } from '@/components/ui'
 import type { LabelResponse } from '@/features/labels/types'
 import { videosApi } from '../api'
-import { useVideoPlayback, useVideoReactions, videoKeys } from '../hooks'
+import { useVideoPlayback, useVideoReactions } from '../hooks'
 import type { VideoFeedOwner, VideoResponse } from '../types'
 import { ReportDialog } from './ReportDialog'
+import { VideoDetailDrawer } from './VideoDetailDrawer'
 
 export function VideoSlide({
   video,
@@ -27,7 +27,11 @@ export function VideoSlide({
   initialBookmarked = false,
   initialFollowing = false,
   commentsOpen = false,
+  detailsOpen = false,
   onToggleComments,
+  onToggleDetails,
+  onLikeStateChange,
+  onFollowStateChange,
 }: {
   video: VideoResponse
   owner?: VideoFeedOwner
@@ -39,10 +43,13 @@ export function VideoSlide({
   initialBookmarked?: boolean
   initialFollowing?: boolean
   commentsOpen?: boolean
+  detailsOpen?: boolean
   onToggleComments?: () => void
+  onToggleDetails?: () => void
+  onLikeStateChange?: (videoId: string, likeCount: number) => void
+  onFollowStateChange?: (ownerId: string, following: boolean) => void
 }) {
   const { user, isAuthenticated } = useAuth()
-  const queryClient = useQueryClient()
   const toast = useToast()
   const { likeMutation, bookmarkMutation } = useVideoReactions()
   const followMutation = useFollowMutation(user?.id)
@@ -60,9 +67,9 @@ export function VideoSlide({
   const [bookmarkedOverride, setBookmarkedOverride] = useState<boolean | null>(null)
   const [followingOverride, setFollowingOverride] = useState<boolean | null>(null)
   const [commentOpen, setCommentOpen] = useState(false)
+  const [detailOpen, setDetailOpen] = useState(false)
   const [reportOpen, setReportOpen] = useState(false)
   const [authPrompt, setAuthPrompt] = useState<string | null>(null)
-  const [expanded, setExpanded] = useState(false)
 
   const liked = likedOverride ?? initialLiked
   const likeCount = Math.max(0, video.like_count + likeDelta)
@@ -110,19 +117,6 @@ export function VideoSlide({
 
   const currentPlaybackSecRef = useRef(0)
 
-  function seedDetailCache(): void {
-    queryClient.setQueryData(videoKeys.detail(video.id), video)
-    if (resolvedPlaybackUrl) {
-      queryClient.setQueryData(videoKeys.playback(video.id), {
-        playback_url: resolvedPlaybackUrl,
-        expires_in: 3600,
-      })
-    }
-    if (owner) {
-      queryClient.setQueryData(userKeys.detail(video.owner_id), owner)
-    }
-  }
-
   const handleProgress = useCallback(
     ({ currentTime, duration, ended }: { currentTime: number; duration: number; ended: boolean }) => {
       currentPlaybackSecRef.current = currentTime
@@ -153,13 +147,16 @@ export function VideoSlide({
       return
     }
     const next = !liked
+    const nextDelta = likeDelta + (next ? 1 : -1)
     setLikedOverride(next)
-    setLikeDelta((prev) => prev + (next ? 1 : -1))
+    setLikeDelta(nextDelta)
+    onLikeStateChange?.(video.id, Math.max(0, video.like_count + nextDelta))
     try {
       await likeMutation.mutateAsync({ videoId: video.id, liked: next })
     } catch (err) {
       setLikedOverride(!next)
-      setLikeDelta((prev) => prev + (next ? -1 : 1))
+      setLikeDelta(likeDelta)
+      onLikeStateChange?.(video.id, Math.max(0, video.like_count + likeDelta))
       toast.error(getErrorMessage(err, 'Không thể thực hiện thao tác.'))
     }
   }
@@ -187,6 +184,7 @@ export function VideoSlide({
     }
     const next = !following
     setFollowingOverride(next)
+    onFollowStateChange?.(video.owner_id, next)
     try {
       await followMutation.mutateAsync({
         targetUserId: video.owner_id,
@@ -195,6 +193,7 @@ export function VideoSlide({
       })
     } catch (err) {
       setFollowingOverride(!next)
+      onFollowStateChange?.(video.owner_id, !next)
       toast.error(getErrorMessage(err, 'Không thể theo dõi người dùng.'))
     }
   }
@@ -252,42 +251,17 @@ export function VideoSlide({
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-3 text-[11px] text-white/75">
-                <span className="inline-flex items-center gap-1 tabular-nums">
-                  <Eye className="size-3.5" /> {formatCompactNumber(video.view_count)} lượt xem
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <Clock className="size-3.5" /> {formatRelativeTime(video.published_at ?? video.created_at)}
-                </span>
-              </div>
-
               {(video.caption || video.description) && (
-                <div>
-                  <p className={cn('text-sm leading-snug text-white', !expanded && 'line-clamp-2')}>
+                <button
+                  type="button"
+                  onClick={() => (onToggleDetails ? onToggleDetails() : setDetailOpen(true))}
+                  className="block w-full text-left"
+                  title="Xem chi tiết video"
+                >
+                  <p className="truncate text-sm font-medium leading-snug text-white transition-colors hover:text-white/80">
                     {video.caption || video.description}
                   </p>
-                  {(video.caption?.length ?? 0) > 90 && (
-                    <button
-                      type="button"
-                      onClick={() => setExpanded((prev) => !prev)}
-                      className="mt-0.5 text-xs font-medium text-brand-hover hover:underline"
-                    >
-                      {expanded ? 'Thu gọn' : 'Xem thêm'}
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {labels.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {labels.map((label) => (
-                    <Link key={label.id} to="/labels/$slug" params={{ slug: label.slug }}>
-                      <Badge tone="neutral" className="border-white/15 bg-black/45 text-white/90 hover:border-brand/50">
-                        #{label.name}
-                      </Badge>
-                    </Link>
-                  ))}
-                </div>
+                </button>
               )}
             </div>
           </div>
@@ -324,21 +298,15 @@ export function VideoSlide({
             <Bookmark className={cn('size-5', bookmarked && 'fill-accent')} />
           </ActionButton>
 
-          <Link
-            to="/videos/$videoId"
-            params={{ videoId: video.id }}
-            search={() => ({
-              t: currentPlaybackSecRef.current > 0.5 ? Math.floor(currentPlaybackSecRef.current) : undefined,
-            })}
-            onClick={seedDetailCache}
-            aria-label="Mở trang chi tiết video"
-            className="flex flex-col items-center gap-1 text-[11px] font-medium text-white/85 sm:text-secondary"
+          <ActionButton
+            active={onToggleDetails ? detailsOpen : detailOpen}
+            activeClass="text-brand bg-brand-soft border-brand/30"
+            label="Chi tiết"
+            ariaLabel={detailsOpen ? 'Đóng chi tiết video' : 'Xem chi tiết video'}
+            onClick={() => (onToggleDetails ? onToggleDetails() : setDetailOpen(true))}
           >
-            <span className="grid size-11 place-items-center rounded-full border border-white/15 bg-black/50 backdrop-blur-xs transition-colors hover:border-border-strong hover:text-primary sm:border-border-subtle sm:bg-surface-1">
-              <ExternalLink className="size-4" />
-            </span>
-            <span>Chi tiết</span>
-          </Link>
+            <Info className="size-5" />
+          </ActionButton>
 
           {!isOwner && (
             <ActionButton
@@ -359,6 +327,18 @@ export function VideoSlide({
           allowComments={video.allow_comments}
           commentCount={video.comment_count}
           onClose={() => setCommentOpen(false)}
+        />
+      )}
+
+      {!onToggleDetails && (
+        <VideoDetailDrawer
+          open={detailOpen}
+          video={video}
+          owner={owner}
+          labels={labels}
+          likeCount={likeCount}
+          following={following}
+          onClose={() => setDetailOpen(false)}
         />
       )}
 

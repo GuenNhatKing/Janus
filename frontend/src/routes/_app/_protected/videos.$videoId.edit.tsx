@@ -14,7 +14,7 @@ import { thumbnailFileSchema, VIDEO_CAPTION_MAX_LENGTH, videoFileSchema } from '
 import { useZodForm } from '@/lib/use-zod-form'
 import { useAuth } from '@/features/auth/AuthContext'
 import { videosApi } from '@/features/videos/api'
-import { useVideoDetail, useVideoPlayback, videoKeys } from '@/features/videos/hooks'
+import { useVideoDetail, useVideoLabels, useVideoPlayback, videoKeys } from '@/features/videos/hooks'
 import { videoMetadataSchema } from '@/features/videos/schemas'
 import { AppealModal } from '@/features/videos/components/AppealModal'
 import { VideoAIModerationCard } from '@/features/videos/components/VideoAIModerationCard'
@@ -59,8 +59,10 @@ function EditVideoPage() {
   })
   const video = videoQuery.data
   const playbackQuery = useVideoPlayback(videoId, Boolean(video?.hls_master_path))
+  const labelsQuery = useVideoLabels(videoId, Boolean(video))
 
-  const [labelIds, setLabelIds] = useState<string[]>([])
+  const [labelIdsOverride, setLabelIdsOverride] = useState<string[] | null>(null)
+  const labelIds = labelIdsOverride ?? (labelsQuery.data?.labels.map((label) => label.id) ?? [])
   const [saving, setSaving] = useState(false)
   const [thumbBusy, setThumbBusy] = useState(false)
   const [uploadingVideo, setUploadingVideo] = useState(false)
@@ -146,8 +148,9 @@ function EditVideoPage() {
         visibility: data.visibility,
         allow_comments: data.allow_comments,
       })
-      if (labelIds.length > 0) {
-        await videosApi.updateLabels(videoId, labelIds)
+      if (labelIdsOverride !== null) {
+        await videosApi.updateLabels(videoId, labelIdsOverride)
+        await queryClient.invalidateQueries({ queryKey: videoKeys.labels(videoId) })
       }
       await queryClient.invalidateQueries({ queryKey: videoKeys.detail(videoId) })
       toast.success('Đã lưu thay đổi video.')
@@ -287,7 +290,7 @@ function EditVideoPage() {
 
               <div className="space-y-2">
                 <span className="text-xs font-medium text-secondary">Cập nhật nhãn nội dung (tùy chọn)</span>
-                <LabelMultiSelect value={labelIds} onChange={setLabelIds} />
+                <LabelMultiSelect value={labelIds} onChange={setLabelIdsOverride} />
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -315,9 +318,11 @@ function EditVideoPage() {
               <AlertBanner>{form.formError}</AlertBanner>
 
               <div className="flex justify-end gap-2 border-t border-border-subtle pt-4">
-                <Link to="/videos/$videoId" params={{ videoId }}>
-                  <Button variant="ghost">Xem video</Button>
-                </Link>
+                {video.status === VideoStatus.PUBLISHED && (
+                  <Link to="/" search={{ view: 'video', videoId }}>
+                    <Button variant="ghost">Xem trên feed</Button>
+                  </Link>
+                )}
                 <Button type="submit" isLoading={saving}>
                   Lưu thay đổi
                 </Button>
@@ -396,9 +401,15 @@ function EditVideoPage() {
               >
                 Tải ảnh bìa mới
               </Button>
-              <Link to="/videos/$videoId" params={{ videoId }} className="text-xs text-secondary hover:text-primary">
-                Mở trang xem
-              </Link>
+              {video.status === VideoStatus.PUBLISHED && (
+                <Link
+                  to="/"
+                  search={{ view: 'video', videoId }}
+                  className="text-xs text-secondary hover:text-primary"
+                >
+                  Mở trên feed
+                </Link>
+              )}
             </CardBody>
           </Card>
         </div>

@@ -8,8 +8,18 @@ export const videoKeys = {
   feed: ['videos', 'feed'] as const,
   list: (params: Record<string, unknown>) => ['videos', 'list', params] as const,
   detail: (videoId: string) => ['videos', 'detail', videoId] as const,
+  labels: (videoId: string) => ['videos', 'labels', videoId] as const,
   playback: (videoId: string) => ['videos', 'playback', videoId] as const,
   aiModerations: (videoId: string) => ['videos', 'ai-moderations', videoId] as const,
+}
+
+export function useVideoLabels(videoId?: string | null, enabled = true) {
+  return useQuery({
+    queryKey: videoKeys.labels(videoId ?? ''),
+    queryFn: () => videosApi.getLabels(videoId!),
+    enabled: Boolean(videoId) && enabled,
+    staleTime: 60_000,
+  })
 }
 
 export function useVideoDetail(
