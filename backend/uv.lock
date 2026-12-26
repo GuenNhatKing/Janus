@@ -511,31 +511,34 @@ source = { editable = "." }
 dependencies = [
     { name = "aioboto3" },
     { name = "aiosmtplib" },
-    { name = "aiosqlite" },
     { name = "alembic" },
     { name = "arq" },
     { name = "asyncpg" },
     { name = "fastapi", extra = ["standard"] },
-    { name = "ffmpeg-python" },
-    { name = "flagembedding" },
     { name = "httpx" },
-    { name = "opencv-python-headless" },
     { name = "pgvector" },
     { name = "psycopg", extra = ["binary", "pool"] },
     { name = "pwdlib", extra = ["argon2"] },
     { name = "pyjwt" },
-    { name = "pytest" },
-    { name = "pytest-asyncio" },
     { name = "redis" },
     { name = "sqlalchemy", extra = ["asyncio"] },
+]
+
+[package.optional-dependencies]
+worker = [
+    { name = "ffmpeg-python" },
+    { name = "flagembedding" },
+    { name = "opencv-python-headless" },
     { name = "torch" },
     { name = "torchvision" },
 ]
 
 [package.dev-dependencies]
 dev = [
+    { name = "aiosqlite" },
     { name = "httpx" },
     { name = "pytest" },
+    { name = "pytest-asyncio" },
     { name = "ruff" },
 ]
 
@@ -543,31 +546,31 @@ dev = [
 requires-dist = [
     { name = "aioboto3", specifier = ">=15.5.0" },
     { name = "aiosmtplib", specifier = ">=5.1.3" },
-    { name = "aiosqlite", specifier = ">=0.22.1" },
     { name = "alembic", specifier = ">=1.13,<2" },
     { name = "arq", specifier = ">=0.25.0" },
     { name = "asyncpg", specifier = ">=0.32.0" },
     { name = "fastapi", extras = ["standard"], specifier = ">=0.115,<1" },
-    { name = "ffmpeg-python", specifier = ">=0.2.0" },
-    { name = "flagembedding", specifier = ">=1.4.2" },
+    { name = "ffmpeg-python", marker = "extra == 'worker'", specifier = ">=0.2.0" },
+    { name = "flagembedding", marker = "extra == 'worker'", specifier = ">=1.4.2" },
     { name = "httpx", specifier = ">=0.29.0" },
-    { name = "opencv-python-headless", specifier = ">=4.10.0" },
+    { name = "opencv-python-headless", marker = "extra == 'worker'", specifier = ">=4.10.0" },
     { name = "pgvector", specifier = ">=0.5.1" },
     { name = "psycopg", extras = ["binary", "pool"], specifier = ">=3.3.10" },
     { name = "pwdlib", extras = ["argon2"], specifier = ">=0.4.2" },
     { name = "pyjwt", specifier = ">=2.9,<3" },
-    { name = "pytest", specifier = ">=8.4.2" },
-    { name = "pytest-asyncio", specifier = ">=1.5.0" },
     { name = "redis", specifier = ">=8.2.1" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0,<3" },
-    { name = "torch", specifier = ">=2.5.0" },
-    { name = "torchvision", specifier = ">=0.29.2" },
+    { name = "torch", marker = "extra == 'worker'", specifier = ">=2.5.0" },
+    { name = "torchvision", marker = "extra == 'worker'", specifier = ">=0.29.2" },
 ]
+provides-extras = ["worker"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "aiosqlite", specifier = ">=0.22.1" },
     { name = "httpx", specifier = ">=0.27,<1" },
-    { name = "pytest", specifier = ">=8,<9" },
+    { name = "pytest", specifier = ">=8.4.2,<9" },
+    { name = "pytest-asyncio", specifier = ">=1.5.0" },
     { name = "ruff", specifier = ">=0.8,<1" },
 ]
 

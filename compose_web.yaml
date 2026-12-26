@@ -12,8 +12,10 @@ services:
       retries: 10
 
   backend:
-    image: janus-backend
-    build: ./backend
+    image: janus-backend-web
+    build:
+      context: ./backend
+      target: web
     env_file: ./backend/.env
     environment:
       REDIS_URL: ${WEB_REDIS_URL:-redis://redis:6379}
@@ -34,7 +36,7 @@ services:
       start_period: 15s
 
   web-worker:
-    image: janus-backend
+    image: janus-backend-web
     command: ["arq", "web_worker.WebWorkerSettings"]
     env_file: ./backend/.env
     environment:
@@ -49,7 +51,7 @@ services:
         condition: service_healthy
 
   email-worker:
-    image: janus-backend
+    image: janus-backend-web
     command: ["arq", "email_worker.EmailWorkerSettings"]
     env_file: ./backend/.env
     environment:

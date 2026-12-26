@@ -10,7 +10,7 @@ services:
       retries: 10
 
   embedding-worker:
-    image: janus-backend
+    image: janus-backend-worker
     command: ["arq", "embedding_worker.VideoEmbeddingWorkerSettings"]
     env_file: ./backend/.env
     environment:
@@ -28,8 +28,10 @@ services:
         condition: service_healthy
 
   dispatcher:
-    image: janus-backend
-    build: ./backend
+    image: janus-backend-worker
+    build:
+      context: ./backend
+      target: worker
     command: ["arq", "worker.WorkerSettings"]
     env_file: ./backend/.env
     environment:
@@ -44,7 +46,7 @@ services:
         condition: service_healthy
 
   video-worker:
-    image: janus-backend
+    image: janus-backend-worker
     command: ["arq", "video_worker.VideoWorkerSettings"]
     env_file: ./backend/.env
     environment:
@@ -59,7 +61,7 @@ services:
         condition: service_healthy
 
   nsfw-worker:
-    image: janus-backend
+    image: janus-backend-worker
     command: ["arq", "nsfw_worker.NSFWWorkerSettings"]
     env_file: ./backend/.env
     environment:
@@ -74,7 +76,7 @@ services:
         condition: service_healthy
 
   violence-worker:
-    image: janus-backend
+    image: janus-backend-worker
     command: ["arq", "violence_worker.ViolenceWorkerSettings"]
     env_file: ./backend/.env
     environment:
