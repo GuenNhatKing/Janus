@@ -1,3 +1,7 @@
+x-backend-web-build: &backend-web-build
+  context: ./backend
+  target: web
+
 services:
   redis:
     image: redis:7-alpine
@@ -13,9 +17,8 @@ services:
 
   backend:
     image: janus-backend-web
-    build:
-      context: ./backend
-      target: web
+    pull_policy: never
+    build: *backend-web-build
     env_file: ./backend/.env
     environment:
       REDIS_URL: ${WEB_REDIS_URL:-redis://redis:6379}
@@ -37,6 +40,8 @@ services:
 
   web-worker:
     image: janus-backend-web
+    pull_policy: never
+    build: *backend-web-build
     command: ["arq", "web_worker.WebWorkerSettings"]
     env_file: ./backend/.env
     environment:
@@ -52,6 +57,8 @@ services:
 
   email-worker:
     image: janus-backend-web
+    pull_policy: never
+    build: *backend-web-build
     command: ["arq", "email_worker.EmailWorkerSettings"]
     env_file: ./backend/.env
     environment:
