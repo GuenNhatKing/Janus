@@ -1,9 +1,18 @@
 server {
-    listen 3000;
-    server_name _;
+    listen 80;
+    server_name ${DOMAIN_NAME};
 
     root /usr/share/nginx/html;
     index index.html;
+
+    location = /healthz {
+        access_log off;
+        return 200 "ok\n";
+    }
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
 
     location /api/ {
         proxy_pass http://backend:8000;
