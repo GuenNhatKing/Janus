@@ -63,6 +63,24 @@ export const JobStatus = {
 } as const
 export type JobStatus = (typeof JobStatus)[keyof typeof JobStatus]
 
+export const WorkerType = {
+  DISPATCHER: 'DISPATCHER',
+  VIDEO_TRANSCODER: 'VIDEO_TRANSCODER',
+  NSFW_MODERATOR: 'NSFW_MODERATOR',
+  VIOLENCE_MODERATOR: 'VIOLENCE_MODERATOR',
+  VIDEO_EMBEDDING: 'VIDEO_EMBEDDING',
+  WEB_WORKER: 'WEB_WORKER',
+  EMAIL_WORKER: 'EMAIL_WORKER',
+} as const
+export type WorkerType = (typeof WorkerType)[keyof typeof WorkerType]
+
+export const WorkerStatus = {
+  IDLE: 'IDLE',
+  BUSY: 'BUSY',
+  OFFLINE: 'OFFLINE',
+} as const
+export type WorkerStatus = (typeof WorkerStatus)[keyof typeof WorkerStatus]
+
 export const ReportStatus = {
   OPEN: 'OPEN',
   RESOLVED: 'RESOLVED',
@@ -201,6 +219,22 @@ export const JOB_STATUS_META: Record<JobStatus, EnumMeta> = {
   RUNNING: { label: 'Đang chạy', tone: 'info' },
   SUCCEEDED: { label: 'Thành công', tone: 'success' },
   FAILED: { label: 'Thất bại', tone: 'danger' },
+}
+
+export const WORKER_TYPE_LABEL: Record<WorkerType, string> = {
+  DISPATCHER: 'Dispatcher (Outbox)',
+  VIDEO_TRANSCODER: 'Xử lý video (HLS)',
+  NSFW_MODERATOR: 'Kiểm duyệt NSFW',
+  VIOLENCE_MODERATOR: 'Kiểm duyệt bạo lực',
+  VIDEO_EMBEDDING: 'Đồng bộ Embedding',
+  WEB_WORKER: 'Web Worker',
+  EMAIL_WORKER: 'Email Worker',
+}
+
+export const WORKER_STATUS_META: Record<WorkerStatus, EnumMeta> = {
+  IDLE: { label: 'Nhàn rỗi', tone: 'success' },
+  BUSY: { label: 'Đang xử lý', tone: 'info' },
+  OFFLINE: { label: 'Ngắt kết nối', tone: 'danger' },
 }
 
 export const AI_CATEGORY_LABEL: Record<AIModerationCategory, string> = {

@@ -9,6 +9,7 @@ from app.ai.nsfw.constants import MODEL_VERSION as NSFW_MODEL_VERSION
 from app.ai.nsfw.constants import NSFW_MODERATION_TASK
 from app.ai.violence.constants import MODEL_VERSION as VIOLENCE_MODEL_VERSION
 from app.ai.violence.constants import VIOLENCE_MODERATION_TASK
+from app.core.config import settings
 from app.core.constants import VIDEO_PROCESSING_TASK
 from app.core.enums import (
     AIModerationCategory,
@@ -24,6 +25,8 @@ from app.core.enums import (
     ReportStatus,
     UserRole,
     VideoStatus,
+    WorkerStatus,
+    WorkerType,
 )
 from app.core.exceptions import (
     AdminJobNotFoundException,
@@ -55,6 +58,7 @@ from app.repositories.video_appeal import VideoAppealRepository
 from app.repositories.video_comment_report import VideoCommentReportRepository
 from app.repositories.video_job import VideoJobRepository
 from app.repositories.video_report import VideoReportRepository
+from app.repositories.worker_node import WorkerNodeRepository
 from app.schemas.admin import AdminUserUpdateRequest
 from app.services.avatar_services import (
     get_avatar_download_urls as get_signed_avatar_download_urls,
@@ -105,6 +109,7 @@ class AdminService:
         self.comment_report_repo = VideoCommentReportRepository(db)
         self.appeal_repo = VideoAppealRepository(db)
         self.refresh_token_family_repo = RefreshTokenFamilyRepository(db)
+        self.worker_node_repo = WorkerNodeRepository(db)
 
     async def get_avatar_download_urls(
         self,
@@ -703,3 +708,99 @@ class AdminService:
         except Exception:
             await self.db.rollback()
             raise
+
+    async def list_workers(
+        self,
+        worker_type: WorkerType | None = None,
+        status: WorkerStatus | None = None,
+    ) -> dict[str, object]:
+        now = datetime.now(timezone.utc)
+        interval_seconds = settings.worker_heartbeat_interval_seconds
+        timeout_seconds = settings.worker_heartbeat_timeout_seconds
+        nodes = await self.worker_node_repo.list_all()
+
+        counts_by_type: dict[WorkerType, dict[str, int]] = {
+            item: {
+                "online_count": 0,
+                "busy_count": 0,
+                "idle_count": 0,
+                "offline_count": 0,
+            }
+            for item in WorkerType
+        }
+        items: list[dict[str, object]] = []
+        total_online = 0
+        busy_count = 0
+        idle_count = 0
+        offline_count = 0
+
+        for node in nodes:
+            last_hb = node.last_heartbeat_at
+            if last_hb.tzinfo is None:
+                last_hb = last_hb.replace(tzinfo=timezone.utc)
+            started_at = node.started_at
+            if started_at.tzinfo is None:
+                started_at = started_at.replace(tzinfo=timezone.utc)
+
+            is_stale = (now - last_hb).total_seconds() > timeout_seconds
+            effective_status = (
+                WorkerStatus.OFFLINE
+                if is_stale or node.status == WorkerStatus.OFFLINE
+                else node.status
+            )
+            is_online = effective_status != WorkerStatus.OFFLINE
+            active_jobs_count = node.active_jobs_count if is_online else 0
+            current_job_id = node.current_job_id if is_online else None
+
+            bucket = counts_by_type[node.worker_type]
+            if is_online:
+                bucket["online_count"] += 1
+                total_online += 1
+                if effective_status == WorkerStatus.BUSY:
+                    bucket["busy_count"] += 1
+                    busy_count += 1
+                else:
+                    bucket["idle_count"] += 1
+                    idle_count += 1
+            else:
+                bucket["offline_count"] += 1
+                offline_count += 1
+
+            if worker_type is not None and node.worker_type != worker_type:
+                continue
+            if status is not None and effective_status != status:
+                continue
+
+            items.append(
+                {
+                    "id": node.id,
+                    "instance_id": node.instance_id,
+                    "worker_type": node.worker_type,
+                    "hostname": node.hostname,
+                    "pid": node.pid,
+                    "queue_name": node.queue_name,
+                    "status": effective_status,
+                    "is_online": is_online,
+                    "active_jobs_count": active_jobs_count,
+                    "max_jobs": node.max_jobs,
+                    "processed_jobs_count": node.processed_jobs_count,
+                    "current_job_id": current_job_id,
+                    "started_at": started_at,
+                    "last_heartbeat_at": last_hb,
+                }
+            )
+
+        by_type = [
+            {"worker_type": item, **counts_by_type[item]}
+            for item in WorkerType
+        ]
+        return {
+            "heartbeat_interval_seconds": interval_seconds,
+            "heartbeat_timeout_seconds": timeout_seconds,
+            "total_online": total_online,
+            "busy_count": busy_count,
+            "idle_count": idle_count,
+            "offline_count": offline_count,
+            "by_type": by_type,
+            "items": items,
+        }

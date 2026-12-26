@@ -18,7 +18,11 @@ from app.core.constants import (
     WEB_WORKER_QUEUE_NAME,
 )
 from app.core.db_session import AsyncSessionLocal
-from app.core.enums import OutboxEventStatus, UserModerationActionType
+from app.core.enums import (
+    OutboxEventStatus,
+    UserModerationActionType,
+    WorkerType,
+)
 from app.core.job_payloads import (
     UserModerationActionEmailJobPayload,
     VerificationOTPJobPayload,
@@ -34,6 +38,7 @@ from app.services.video_tracking_services import (
     VideoTrackingFlushService,
     decay_trending_labels,
 )
+from app.services.worker_heartbeat_services import build_worker_hooks
 
 logger = logging.getLogger(__name__)
 
@@ -328,6 +333,14 @@ _redis_settings = replace(
 )
 
 
+_on_startup, _on_shutdown, _on_job_start, _after_job_end = build_worker_hooks(
+    worker_type=WorkerType.WEB_WORKER,
+    queue_name=WEB_WORKER_QUEUE_NAME,
+    max_jobs=1,
+    custom_startup=startup,
+)
+
+
 class WebWorkerSettings:
     functions = [
         dispatch_web_outbox_events,
@@ -342,7 +355,10 @@ class WebWorkerSettings:
         cron(flush_video_tracking_events, second=0),
         cron(decay_video_trending_labels, hour=0, minute=0, second=0),
     ]
-    on_startup = startup
+    on_startup = _on_startup
+    on_shutdown = _on_shutdown
+    on_job_start = _on_job_start
+    after_job_end = _after_job_end
     redis_settings = _redis_settings
     queue_name = WEB_WORKER_QUEUE_NAME
     max_jobs = 1

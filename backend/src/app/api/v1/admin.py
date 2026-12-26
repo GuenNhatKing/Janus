@@ -15,6 +15,8 @@ from app.core.enums import (
     JobName,
     JobStatus,
     UserRole,
+    WorkerStatus,
+    WorkerType,
 )
 from app.core.messages import AdminMessage, VideoMessage
 from app.models.user import User
@@ -31,6 +33,7 @@ from app.schemas.admin import (
     AdminUserListResponse,
     AdminUserResponse,
     AdminUserUpdateRequest,
+    AdminWorkerListResponse,
     AuditLogListResponse,
     AuditLogResponse,
 )
@@ -73,6 +76,25 @@ async def get_admin_dashboard_stats(
 ) -> AdminDashboardStatsResponse:
     result = await admin_service.get_dashboard_stats()
     return AdminDashboardStatsResponse(**result)
+
+
+@router.get(
+    "/workers",
+    response_model=AdminWorkerListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Lấy danh sách và trạng thái kết nối của các worker",
+)
+async def get_admin_workers(
+    admin_service: Annotated[AdminService, Depends(get_admin_service)],
+    current_admin: Annotated[User, Depends(get_current_admin)],
+    worker_type: WorkerType | None = None,
+    worker_status: WorkerStatus | None = Query(default=None, alias="status"),
+) -> AdminWorkerListResponse:
+    result = await admin_service.list_workers(
+        worker_type=worker_type,
+        status=worker_status,
+    )
+    return AdminWorkerListResponse(**result)
 
 
 @router.get(

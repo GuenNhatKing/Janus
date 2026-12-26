@@ -8,6 +8,8 @@ import type {
   JobStatus,
   UserRole,
   VideoStatus,
+  WorkerStatus,
+  WorkerType,
 } from '@/lib/enum-labels'
 
 export interface AdminUserResponse {
@@ -113,4 +115,40 @@ export interface AuditLogResponse {
   target_id: string
   details: Record<string, unknown> | null
   created_at: string
+}
+
+export interface AdminWorkerNodeResponse {
+  id: string
+  instance_id: string
+  worker_type: WorkerType
+  hostname: string
+  pid: number
+  queue_name: string
+  status: WorkerStatus
+  is_online: boolean
+  active_jobs_count: number
+  max_jobs: number
+  processed_jobs_count: number
+  current_job_id: string | null
+  started_at: string
+  last_heartbeat_at: string
+}
+
+export interface AdminWorkerTypeSummaryResponse {
+  worker_type: WorkerType
+  online_count: number
+  busy_count: number
+  idle_count: number
+  offline_count: number
+}
+
+export interface AdminWorkerListResponse {
+  heartbeat_interval_seconds: number
+  heartbeat_timeout_seconds: number
+  total_online: number
+  busy_count: number
+  idle_count: number
+  offline_count: number
+  by_type: AdminWorkerTypeSummaryResponse[]
+  items: AdminWorkerNodeResponse[]
 }

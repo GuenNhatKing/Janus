@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Navigate, useNavigate } from '@tanstack/react-router'
 import {
   Activity,
+  Cpu,
   Film,
   Flag,
   MessageSquareWarning,
@@ -9,9 +10,12 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Server,
   ShieldAlert,
   Trash2,
   Users,
+  WifiOff,
+  Zap,
 } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { z } from 'zod'
@@ -31,8 +35,12 @@ import {
   ROLE_META,
   UserRole,
   VIDEO_STATUS_META,
+  WORKER_STATUS_META,
+  WORKER_TYPE_LABEL,
+  WorkerStatus,
+  WorkerType,
 } from '@/lib/enum-labels'
-import { formatDateTime } from '@/lib/format'
+import { formatDateTime, formatRelativeTime } from '@/lib/format'
 import { pageParamSchema, toSlug } from '@/lib/schemas'
 import { useZodForm } from '@/lib/use-zod-form'
 import { useAuth } from '@/features/auth/AuthContext'
@@ -45,6 +53,7 @@ import type {
   AdminJobBulkRetryPayload,
   AdminJobResponse,
   AdminUserResponse,
+  AdminWorkerNodeResponse,
   AuditLogResponse,
   ModeratorActivityStats,
 } from '@/features/admin/types'
@@ -76,12 +85,13 @@ const AdminTab = {
   USERS: 'users',
   LABELS: 'labels',
   JOBS: 'jobs',
+  WORKERS: 'workers',
   AUDIT: 'audit',
 } as const
 type AdminTab = (typeof AdminTab)[keyof typeof AdminTab]
 
 const searchSchema = z.object({
-  tab: z.enum(['overview', 'users', 'labels', 'jobs', 'audit']).optional(),
+  tab: z.enum(['overview', 'users', 'labels', 'jobs', 'workers', 'audit']).optional(),
   page: pageParamSchema.optional(),
 })
 
@@ -102,6 +112,8 @@ function AdminPage() {
   const [activeFilter, setActiveFilter] = useState<string>('')
   const [jobNameFilter, setJobNameFilter] = useState<JobName | ''>('')
   const [jobStatusFilter, setJobStatusFilter] = useState<JobStatus | ''>('')
+  const [workerTypeFilter, setWorkerTypeFilter] = useState<WorkerType | ''>('')
+  const [workerStatusFilter, setWorkerStatusFilter] = useState<WorkerStatus | ''>('')
   const [auditRoleFilter, setAuditRoleFilter] = useState<UserRole | ''>('')
   const [auditActionFilter, setAuditActionFilter] = useState<AuditAction | ''>('')
   const [auditTargetFilter, setAuditTargetFilter] = useState<AuditTargetType | ''>('')
@@ -123,6 +135,24 @@ function AdminPage() {
     queryKey: adminKeys.stats,
     queryFn: () => adminApi.getStats(),
     enabled: isAuthorized && tab === AdminTab.OVERVIEW,
+  })
+
+  const workersOverviewQuery = useQuery({
+    queryKey: adminKeys.workers({}),
+    queryFn: () => adminApi.listWorkers(),
+    enabled: isAuthorized && tab === AdminTab.OVERVIEW,
+    refetchInterval: 30_000,
+  })
+
+  const workersQuery = useQuery({
+    queryKey: adminKeys.workers({ worker_type: workerTypeFilter, status: workerStatusFilter }),
+    queryFn: () =>
+      adminApi.listWorkers({
+        worker_type: workerTypeFilter || undefined,
+        status: workerStatusFilter || undefined,
+      }),
+    enabled: isAuthorized && tab === AdminTab.WORKERS,
+    refetchInterval: 30_000,
   })
 
   const usersQuery = useQuery({
@@ -460,7 +490,69 @@ function AdminPage() {
     },
   ]
 
+  const workerColumns: ColumnDef<AdminWorkerNodeResponse>[] = [
+    {
+      key: 'worker_type',
+      header: 'Loại worker & Queue',
+      render: (row) => (
+        <div className="space-y-0.5">
+          <p className="text-xs font-semibold text-primary">{WORKER_TYPE_LABEL[row.worker_type]}</p>
+          <p className="font-mono text-[11px] text-muted">{row.queue_name}</p>
+        </div>
+      ),
+    },
+    {
+      key: 'hostname',
+      header: 'Máy chủ / Container',
+      render: (row) => (
+        <div className="space-y-0.5">
+          <p className="font-mono text-xs text-primary">{row.hostname}</p>
+          <p className="text-[11px] text-muted tabular-nums">PID {row.pid}</p>
+        </div>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Trạng thái',
+      render: (row) => <StatusBadge meta={WORKER_STATUS_META[row.status]} />,
+    },
+    {
+      key: 'load',
+      header: 'Tải / Đã xử lý',
+      render: (row) => (
+        <div className="space-y-0.5 text-xs tabular-nums">
+          <p className="text-primary">
+            Đang chạy: <strong>{row.active_jobs_count}/{row.max_jobs}</strong>
+          </p>
+          <p className="text-[11px] text-muted">
+            Hoàn tất: {row.processed_jobs_count}
+            {row.current_job_id ? ` · Job ${row.current_job_id.slice(0, 8)}…` : ''}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: 'heartbeat',
+      header: 'Heartbeat gần nhất',
+      render: (row) => (
+        <div className="space-y-0.5 text-xs tabular-nums">
+          <p className="text-secondary">{formatDateTime(row.last_heartbeat_at)}</p>
+          <p className="text-[11px] text-muted">{formatRelativeTime(row.last_heartbeat_at)}</p>
+        </div>
+      ),
+    },
+    {
+      key: 'started_at',
+      header: 'Khởi chạy lúc',
+      render: (row) => (
+        <span className="text-xs text-muted tabular-nums">{formatDateTime(row.started_at)}</span>
+      ),
+    },
+  ]
+
   const stats = statsQuery.data
+  const workersOverview = workersOverviewQuery.data
+  const workersData = workersQuery.data
 
   return (
     <div className="mx-auto w-full max-w-[1440px] space-y-5 px-4 py-6 lg:px-6">
@@ -486,6 +578,7 @@ function AdminPage() {
           { id: AdminTab.USERS, label: 'Tài khoản' },
           { id: AdminTab.LABELS, label: 'Nhãn nội dung' },
           { id: AdminTab.JOBS, label: 'Background & AI Jobs' },
+          { id: AdminTab.WORKERS, label: 'Workers' },
           { id: AdminTab.AUDIT, label: 'Nhật ký hệ thống' },
         ]}
       />
@@ -504,6 +597,17 @@ function AdminPage() {
               <StatCard label="Khiếu nại mở" value={stats?.open_appeals ?? 0} tone="brand" icon={<ShieldAlert className="size-4" />} />
               <StatCard label="Báo cáo video mở" value={stats?.open_video_reports ?? 0} tone="danger" icon={<Flag className="size-4" />} />
               <StatCard label="Báo cáo BL mở" value={stats?.open_comment_reports ?? 0} tone="accent" icon={<MessageSquareWarning className="size-4" />} />
+              <StatCard
+                label="Workers kết nối"
+                value={workersOverview?.total_online ?? 0}
+                hint={
+                  workersOverview
+                    ? `${workersOverview.busy_count} đang xử lý · ${workersOverview.idle_count} nhàn rỗi`
+                    : 'Tự làm mới mỗi 30 giây'
+                }
+                tone={(workersOverview?.total_online ?? 0) > 0 ? 'success' : 'danger'}
+                icon={<Server className="size-4" />}
+              />
             </div>
 
             <Card>
@@ -674,6 +778,120 @@ function AdminPage() {
             }
           />
         </Card>
+      )}
+
+      {tab === AdminTab.WORKERS && (
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <StatCard
+              label="Đang kết nối"
+              value={workersData?.total_online ?? 0}
+              hint={
+                workersData
+                  ? `Heartbeat mỗi ${workersData.heartbeat_interval_seconds}s`
+                  : undefined
+              }
+              tone="success"
+              icon={<Server className="size-4" />}
+            />
+            <StatCard
+              label="Đang xử lý"
+              value={workersData?.busy_count ?? 0}
+              tone="info"
+              icon={<Zap className="size-4" />}
+            />
+            <StatCard
+              label="Nhàn rỗi"
+              value={workersData?.idle_count ?? 0}
+              tone="brand"
+              icon={<Cpu className="size-4" />}
+            />
+            <StatCard
+              label="Ngắt kết nối"
+              value={workersData?.offline_count ?? 0}
+              hint={
+                workersData
+                  ? `Timeout sau ${workersData.heartbeat_timeout_seconds}s`
+                  : undefined
+              }
+              tone="danger"
+              icon={<WifiOff className="size-4" />}
+            />
+          </div>
+
+          <Card>
+            <CardHeader
+              title="Tổng hợp theo loại Worker"
+              description="Các loại worker có 0 node kết nối sẽ được đánh dấu cảnh báo để kịp thời kiểm tra."
+            />
+            <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
+              {(workersData?.by_type ?? []).map((summary) => {
+                const isMissing = summary.online_count === 0
+                return (
+                  <div
+                    key={summary.worker_type}
+                    className={
+                      isMissing
+                        ? 'rounded-xl border border-danger/30 bg-surface-2 p-3'
+                        : 'rounded-xl border border-border-subtle bg-surface-2 p-3'
+                    }
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-primary">
+                        {WORKER_TYPE_LABEL[summary.worker_type]}
+                      </span>
+                      <Badge tone={isMissing ? 'danger' : 'success'} dot>
+                        {summary.online_count} online
+                      </Badge>
+                    </div>
+                    <p className="mt-2 text-[11px] text-muted tabular-nums">
+                      {summary.busy_count} xử lý · {summary.idle_count} nhàn rỗi · {summary.offline_count} offline
+                    </p>
+                  </div>
+                )
+              })}
+            </div>
+          </Card>
+
+          <Card>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle px-4 py-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <Select
+                  className="h-9 w-52 text-xs"
+                  value={workerTypeFilter}
+                  onChange={(event) => setWorkerTypeFilter(event.target.value as WorkerType | '')}
+                >
+                  <option value="">Tất cả loại worker</option>
+                  {Object.entries(WORKER_TYPE_LABEL).map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ))}
+                </Select>
+                <Select
+                  className="h-9 w-44 text-xs"
+                  value={workerStatusFilter}
+                  onChange={(event) => setWorkerStatusFilter(event.target.value as WorkerStatus | '')}
+                >
+                  <option value="">Tất cả trạng thái</option>
+                  {Object.entries(WORKER_STATUS_META).map(([key, meta]) => (
+                    <option key={key} value={key}>
+                      {meta.label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <span className="text-xs text-muted">Tự động làm mới mỗi 30 giây</span>
+            </div>
+            <DataTable
+              columns={workerColumns}
+              data={workersData?.items ?? []}
+              getRowKey={(row) => row.id}
+              isLoading={workersQuery.isLoading}
+              emptyTitle="Chưa có worker nào ghi nhận kết nối"
+            />
+          </Card>
+        </div>
       )}
 
       {tab === AdminTab.AUDIT && (

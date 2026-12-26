@@ -48,6 +48,7 @@ from app.schemas.admin import (
     AdminJobDetailResponse,
     AdminJobListResponse,
     AdminUserResponse,
+    AdminWorkerListResponse,
     AuditLogListResponse,
     AuditLogResponse,
     ModeratorActivityStatsResponse,
@@ -126,7 +127,7 @@ async def test_health_and_openapi_schema_contract(client: AsyncClient):
         for method in path_item
         if method.lower() in {"get", "post", "put", "patch", "delete"}
     )
-    assert total_operations == 95
+    assert total_operations == 96
 
 
 @pytest.mark.asyncio
@@ -448,6 +449,11 @@ async def test_core_dto_response_contracts(
         assert set(stats["moderators"][0].keys()) == set(
             ModeratorActivityStatsResponse.model_fields.keys()
         )
+
+    workers = (
+        await client.get(f"{ADMIN_PREFIX}/workers", headers=admin_headers)
+    ).json()
+    assert set(workers.keys()) == set(AdminWorkerListResponse.model_fields.keys())
 
     audit = (
         await client.get(f"{ADMIN_PREFIX}/audit-logs", headers=admin_headers)

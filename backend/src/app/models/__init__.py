@@ -24,6 +24,7 @@ from .video_label import VideoLabel
 from .video_like import VideoLike
 from .video_report import VideoReport
 from .video_tracking_log import VideoTrackingLog
+from .worker_node import WorkerNode
 
 __all__ = [
     "AccessTokenBlacklist",
@@ -52,4 +53,5 @@ __all__ = [
     "VideoLike",
     "VideoReport",
     "VideoTrackingLog",
+    "WorkerNode",
 ]

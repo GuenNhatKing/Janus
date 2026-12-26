@@ -15,6 +15,8 @@ from app.core.enums import (
     JobStatus,
     UserRole,
     VideoStatus,
+    WorkerStatus,
+    WorkerType,
 )
 
 
@@ -171,3 +173,41 @@ class AuditLogListResponse(BaseModel):
     page: int
     page_size: int
     total_pages: int
+
+
+class AdminWorkerNodeResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    instance_id: str
+    worker_type: WorkerType
+    hostname: str
+    pid: int
+    queue_name: str
+    status: WorkerStatus
+    is_online: bool
+    active_jobs_count: int
+    max_jobs: int
+    processed_jobs_count: int
+    current_job_id: str | None
+    started_at: datetime
+    last_heartbeat_at: datetime
+
+
+class AdminWorkerTypeSummaryResponse(BaseModel):
+    worker_type: WorkerType
+    online_count: int
+    busy_count: int
+    idle_count: int
+    offline_count: int
+
+
+class AdminWorkerListResponse(BaseModel):
+    heartbeat_interval_seconds: int
+    heartbeat_timeout_seconds: int
+    total_online: int
+    busy_count: int
+    idle_count: int
+    offline_count: int
+    by_type: list[AdminWorkerTypeSummaryResponse]
+    items: list[AdminWorkerNodeResponse]

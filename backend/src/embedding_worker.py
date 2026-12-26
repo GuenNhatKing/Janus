@@ -10,12 +10,13 @@ from arq.worker import Retry
 from app.core.config import settings
 from app.core.constants import EMBEDDING_QUEUE_NAME, VIDEO_EMBEDDING_SYNC_TASK
 from app.core.db_session import AsyncSessionLocal
-from app.core.enums import OutboxEventStatus
+from app.core.enums import OutboxEventStatus, WorkerType
 from app.repositories.outbox_event import OutboxEventRepository
 from app.services.video_embedding_services import (
     VideoEmbeddingService,
     preload_embedding_model,
 )
+from app.services.worker_heartbeat_services import build_worker_hooks
 
 logger = logging.getLogger(__name__)
 
@@ -92,9 +93,20 @@ _redis_settings = RedisSettings.from_dsn(settings.redis_url)
 _redis_settings = replace(_redis_settings, conn_timeout=5, conn_retries=5)
 
 
+_on_startup, _on_shutdown, _on_job_start, _after_job_end = build_worker_hooks(
+    worker_type=WorkerType.VIDEO_EMBEDDING,
+    queue_name=EMBEDDING_QUEUE_NAME,
+    max_jobs=1,
+    custom_startup=startup,
+)
+
+
 class VideoEmbeddingWorkerSettings:
     functions = [sync_video_embedding]
-    on_startup = startup
+    on_startup = _on_startup
+    on_shutdown = _on_shutdown
+    on_job_start = _on_job_start
+    after_job_end = _after_job_end
     redis_settings = _redis_settings
     queue_name = EMBEDDING_QUEUE_NAME
     max_jobs = 1

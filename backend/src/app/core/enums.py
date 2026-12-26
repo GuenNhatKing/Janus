@@ -75,6 +75,22 @@ class JobStatus(str, Enum):
     FAILED = "FAILED"
 
 
+class WorkerType(str, Enum):
+    DISPATCHER = "DISPATCHER"
+    VIDEO_TRANSCODER = "VIDEO_TRANSCODER"
+    NSFW_MODERATOR = "NSFW_MODERATOR"
+    VIOLENCE_MODERATOR = "VIOLENCE_MODERATOR"
+    VIDEO_EMBEDDING = "VIDEO_EMBEDDING"
+    WEB_WORKER = "WEB_WORKER"
+    EMAIL_WORKER = "EMAIL_WORKER"
+
+
+class WorkerStatus(str, Enum):
+    IDLE = "IDLE"
+    BUSY = "BUSY"
+    OFFLINE = "OFFLINE"
+
+
 class ReportStatus(str, Enum):
     OPEN = "OPEN"
     RESOLVED = "RESOLVED"

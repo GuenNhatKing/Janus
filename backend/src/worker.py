@@ -25,8 +25,9 @@ from app.core.constants import (
     VIDEO_QUEUE_NAME,
 )
 from app.core.db_session import AsyncSessionLocal
-from app.core.enums import ImageModerationTargetType, OutboxEventStatus
+from app.core.enums import ImageModerationTargetType, OutboxEventStatus, WorkerType
 from app.repositories.outbox_event import OutboxEventRepository
+from app.services.worker_heartbeat_services import build_worker_hooks
 
 logger = logging.getLogger(__name__)
 
@@ -130,6 +131,13 @@ _redis_settings = replace(
 )
 
 
+_on_startup, _on_shutdown, _on_job_start, _after_job_end = build_worker_hooks(
+    worker_type=WorkerType.DISPATCHER,
+    queue_name=OUTBOX_QUEUE_NAME,
+    max_jobs=1,
+)
+
+
 class WorkerSettings:
     functions = [dispatch_outbox_events]
     cron_jobs = [
@@ -138,6 +146,10 @@ class WorkerSettings:
             second={0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55},
         ),
     ]
+    on_startup = _on_startup
+    on_shutdown = _on_shutdown
+    on_job_start = _on_job_start
+    after_job_end = _after_job_end
     redis_settings = _redis_settings
     queue_name = OUTBOX_QUEUE_NAME
     max_jobs = 1

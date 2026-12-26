@@ -17,6 +17,10 @@ class Settings(BaseSettings):
     redis_pool_max_connections: int = 20
     worker_heavy_queue_max_depth: int = 1
     worker_email_queue_max_depth: int = 10
+    worker_node_name: str = ""
+    worker_heartbeat_interval_seconds: int = 60
+    worker_heartbeat_timeout_seconds: int = 150
+    worker_offline_retention_seconds: int = 86_400
 
     embedding_model_name: str = "BAAI/bge-m3"
     embedding_cache_dir: str = "/app/model-cache"

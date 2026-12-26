@@ -10,7 +10,7 @@ from arq.worker import Retry
 from app.core.config import settings
 from app.core.constants import EMAIL_QUEUE_NAME
 from app.core.db_session import AsyncSessionLocal
-from app.core.enums import OutboxEventStatus
+from app.core.enums import OutboxEventStatus, WorkerType
 from app.core.job_payloads import (
     UserModerationActionEmailJobPayload,
     VerificationOTPJobPayload,
@@ -19,6 +19,7 @@ from app.core.security import hash_email_otp
 from app.repositories.email_verification_otp import EmailVerificationOTPRepository
 from app.repositories.outbox_event import OutboxEventRepository
 from app.services.email_services import EmailService
+from app.services.worker_heartbeat_services import build_worker_hooks
 
 MAX_EMAIL_JOB_TRIES = 3
 
@@ -126,11 +127,22 @@ _redis_settings = replace(
 )
 
 
+_on_startup, _on_shutdown, _on_job_start, _after_job_end = build_worker_hooks(
+    worker_type=WorkerType.EMAIL_WORKER,
+    queue_name=EMAIL_QUEUE_NAME,
+    max_jobs=10,
+)
+
+
 class EmailWorkerSettings:
     functions = [
         func(send_verification_otp, keep_result=0),
         func(send_user_moderation_action_email, keep_result=0),
     ]
+    on_startup = _on_startup
+    on_shutdown = _on_shutdown
+    on_job_start = _on_job_start
+    after_job_end = _after_job_end
     redis_settings = _redis_settings
     queue_name = EMAIL_QUEUE_NAME
     max_jobs = 10

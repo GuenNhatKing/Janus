@@ -1,6 +1,14 @@
 import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/api-client'
 import type { MessageResponse, PaginatedResponse, PaginationParams } from '@/lib/types'
-import type { AuditAction, AuditTargetType, JobName, JobStatus, UserRole } from '@/lib/enum-labels'
+import type {
+  AuditAction,
+  AuditTargetType,
+  JobName,
+  JobStatus,
+  UserRole,
+  WorkerStatus,
+  WorkerType,
+} from '@/lib/enum-labels'
 import type { LabelCreatePayload, LabelResponse, LabelUpdatePayload } from '@/features/labels/types'
 import type {
   AdminDashboardStatsResponse,
@@ -10,12 +18,14 @@ import type {
   AdminJobResponse,
   AdminUserResponse,
   AdminUserUpdatePayload,
+  AdminWorkerListResponse,
   AuditLogResponse,
 } from './types'
 
 export const adminKeys = {
   all: ['admin'] as const,
   stats: ['admin', 'stats'] as const,
+  workers: (params: Record<string, unknown>) => ['admin', 'workers', params] as const,
   users: (params: Record<string, unknown>) => ['admin', 'users', params] as const,
   jobs: (params: Record<string, unknown>) => ['admin', 'jobs', params] as const,
   jobDetail: (jobId: string) => ['admin', 'jobs', 'detail', jobId] as const,
@@ -25,6 +35,9 @@ export const adminKeys = {
 export const adminApi = {
   getStats() {
     return apiGet<AdminDashboardStatsResponse>('/admin/dashboard/stats')
+  },
+  listWorkers(params?: { worker_type?: WorkerType; status?: WorkerStatus }) {
+    return apiGet<AdminWorkerListResponse>('/admin/workers', params)
   },
   listUsers(params: PaginationParams & { search?: string; role?: UserRole; is_active?: boolean }) {
     return apiGet<PaginatedResponse<AdminUserResponse>>('/admin/users', params)
