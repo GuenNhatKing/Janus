@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { ArrowLeft, ImagePlus, Trash2, UploadCloud } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
@@ -6,6 +6,7 @@ import { uploadToPresignedUrl } from '@/lib/api-client'
 import { getErrorMessage } from '@/lib/api-error'
 import {
   isPendingVideoStatus,
+  AppealStatus,
   VIDEO_STATUS_META,
   VideoStatus,
   VideoVisibility,
@@ -13,6 +14,8 @@ import {
 import { thumbnailFileSchema, VIDEO_CAPTION_MAX_LENGTH, videoFileSchema } from '@/lib/schemas'
 import { useZodForm } from '@/lib/use-zod-form'
 import { useAuth } from '@/features/auth/AuthContext'
+import { usersApi } from '@/features/users/api'
+import { userKeys } from '@/features/users/hooks'
 import { videosApi } from '@/features/videos/api'
 import { useVideoDetail, useVideoLabels, useVideoPlayback, videoKeys } from '@/features/videos/hooks'
 import { videoMetadataSchema } from '@/features/videos/schemas'
@@ -58,6 +61,14 @@ function EditVideoPage() {
     },
   })
   const video = videoQuery.data
+  const myAppealQuery = useQuery({
+    queryKey: userKeys.appealForVideo(videoId),
+    queryFn: () => usersApi.getMyAppeals({ page: 1, page_size: 1, video_id: videoId }),
+    enabled: video?.status === VideoStatus.REJECTED,
+  })
+  const hasOpenAppeal = myAppealQuery.data?.items.some(
+    (appeal) => appeal.status === AppealStatus.OPEN,
+  ) ?? false
   const playbackQuery = useVideoPlayback(videoId, Boolean(video?.hls_master_path))
   const labelsQuery = useVideoLabels(videoId, Boolean(video))
 
@@ -243,8 +254,17 @@ function EditVideoPage() {
             </>
           )}
           {video.status === VideoStatus.REJECTED && (
-            <Button variant="amber" size="sm" onClick={() => setAppealOpen(true)}>
-              Gửi khiếu nại
+            <Button
+              variant="amber"
+              size="sm"
+              disabled={myAppealQuery.isPending || myAppealQuery.isError || hasOpenAppeal}
+              onClick={() => setAppealOpen(true)}
+            >
+              {myAppealQuery.isPending
+                ? 'Đang kiểm tra khiếu nại…'
+                : hasOpenAppeal
+                  ? 'Đã gửi khiếu nại'
+                  : 'Gửi khiếu nại'}
             </Button>
           )}
           <Button
@@ -257,6 +277,12 @@ function EditVideoPage() {
           </Button>
         </div>
       </div>
+
+      {video.status === VideoStatus.REJECTED && myAppealQuery.isError && (
+        <AlertBanner>
+          {getErrorMessage(myAppealQuery.error, 'Không thể kiểm tra trạng thái khiếu nại.')}
+        </AlertBanner>
+      )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
         <Card>
@@ -436,7 +462,10 @@ function EditVideoPage() {
         open={appealOpen}
         videoId={videoId}
         onClose={() => setAppealOpen(false)}
-        onSubmitted={() => void videoQuery.refetch()}
+        onSubmitted={() => {
+          void queryClient.invalidateQueries({ queryKey: userKeys.appealForVideo(videoId) })
+          void videoQuery.refetch()
+        }}
       />
     </div>
   )

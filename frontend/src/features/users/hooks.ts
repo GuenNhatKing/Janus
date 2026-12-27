@@ -11,6 +11,7 @@ export const userKeys = {
   bookmarks: (page: number) => ['users', 'me', 'bookmarks', page] as const,
   reports: (page: number) => ['users', 'me', 'reports', page] as const,
   appeals: (page: number) => ['users', 'me', 'appeals', page] as const,
+  appealForVideo: (videoId: string) => ['users', 'me', 'appeals', 'video', videoId] as const,
   followers: (userId: string, params: FollowListParams) => ['users', userId, 'followers', params] as const,
   followings: (userId: string, params: FollowListParams) => ['users', userId, 'followings', params] as const,
 }

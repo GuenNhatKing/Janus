@@ -329,6 +329,16 @@ async def test_my_reports_and_appeals_pagination(
     assert len(app_body["items"]) == 1
     assert app_body["items"][0]["status"] == AppealStatus.OPEN.value
 
+    res_video_appeal = await client.get(
+        f"{USER_PREFIX}/me/appeals",
+        params={"video_id": rej_1},
+        headers=owner_headers,
+    )
+    assert res_video_appeal.status_code == 200
+    video_appeal_body = res_video_appeal.json()
+    assert video_appeal_body["total"] == 1
+    assert video_appeal_body["items"][0]["video_id"] == str(rej_1)
+
     # Bob không có appeal nào
     res_bob_appeals = await client.get(
         f"{USER_PREFIX}/me/appeals", headers=reporter_headers

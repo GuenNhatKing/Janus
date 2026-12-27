@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     worker_node_name: str = ""
     worker_heartbeat_interval_seconds: int = 60
     worker_heartbeat_timeout_seconds: int = 150
-    worker_offline_retention_seconds: int = 86_400
+    worker_offline_retention_seconds: int = 3_600
     worker_orphan_job_timeout_seconds: int = 180
     worker_running_job_timeout_seconds: int = 3900
 

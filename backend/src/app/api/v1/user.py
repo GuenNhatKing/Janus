@@ -271,11 +271,13 @@ async def get_my_appeals(
     user_service: Annotated[UserService, Depends(get_user_service)],
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    video_id: Annotated[UUID | None, Query()] = None,
 ) -> VideoAppealListResponse:
     result = await user_service.get_my_appeals(
         user=current_user,
         page=page,
         page_size=page_size,
+        video_id=video_id,
     )
     return VideoAppealListResponse(
         items=[VideoAppealResponse.model_validate(appeal) for appeal in result.items],

@@ -82,7 +82,7 @@ async def test_worker_heartbeat_lifecycle_ignores_cron_and_cleans_stale(
         max_jobs=1,
         processed_jobs_count=5,
         started_at=now - timedelta(days=2),
-        last_heartbeat_at=now - timedelta(hours=25),
+        last_heartbeat_at=now - timedelta(hours=2),
     )
     db_session.add(stale_node)
     await db_session.commit()
@@ -92,7 +92,7 @@ async def test_worker_heartbeat_lifecycle_ignores_cron_and_cleans_stale(
         queue_name="janus:video:queue",
         max_jobs=1,
         interval_seconds=60,
-        offline_retention_seconds=86_400,
+        offline_retention_seconds=3_600,
     )
     await tracker.startup()
     try:

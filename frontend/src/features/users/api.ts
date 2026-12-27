@@ -46,7 +46,7 @@ export const usersApi = {
   getMyReports(params: PaginationParams) {
     return apiGet<PaginatedResponse<VideoReportResponse>>('/users/me/reports', params)
   },
-  getMyAppeals(params: PaginationParams) {
+  getMyAppeals(params: PaginationParams & { video_id?: string }) {
     return apiGet<PaginatedResponse<VideoAppealResponse>>('/users/me/appeals', params)
   },
   getFollowers(userId: string, params: FollowListParams) {

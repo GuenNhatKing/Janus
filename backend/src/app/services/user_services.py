@@ -535,10 +535,15 @@ class UserService:
         user: User,
         page: int,
         page_size: int,
+        video_id: UUID | None = None,
     ) -> Page[VideoAppeal]:
+        conditions = [VideoAppeal.appellant_id == user.id]
+        if video_id is not None:
+            conditions.append(VideoAppeal.video_id == video_id)
+
         return await self.video_appeal_repo.get_with_pagination(
             page=page,
             page_size=page_size,
             order_by=[VideoAppeal.created_at.desc(), VideoAppeal.id.desc()],
-            conditions=[VideoAppeal.appellant_id == user.id],
+            conditions=conditions,
         )
