@@ -48,6 +48,34 @@ docker compose -f compose_workers.yaml up --build -d worker-redis dispatcher nsf
 - **Frontend:** http://localhost:3000
 - **Backend Swagger UI:** http://localhost:8000/docs
 
+## Kiểm thử E2E (Playwright)
+
+Các bài kiểm thử trình duyệt nằm trong `frontend/tests/e2e` và chạy Vite frontend tự động. Bộ test gồm 14 kịch bản:
+
+- Feed khách, tìm kiếm video, chặn truy cập trang upload khi chưa đăng nhập.
+- Đăng ký/validation/đi tới xác thực OTP, đăng nhập/đăng xuất và validation đăng nhập.
+- Người dùng thích/lưu video, bình luận và gửi báo cáo video.
+- Upload từ chối tệp không phải MP4 và metadata vượt giới hạn.
+- Moderator nhận/nhả video, duyệt hoặc từ chối (bắt buộc có lý do), xử lý báo cáo và quyết định khiếu nại.
+
+API `/api/v1` được mock trong các bài test; không cần backend, database, SMTP, S3 hoặc tài khoản test. Chạy từ thư mục gốc:
+
+```bash
+cd frontend
+npm install
+npx playwright install chromium
+npm run e2e
+```
+
+Chạy browser ở chế độ debug bằng Playwright Inspector, hoặc chỉ chạy một luồng:
+
+```bash
+npm run e2e -- --debug
+npm run e2e -- --debug -g "moderator can approve"
+```
+
+Xem báo cáo HTML gần nhất bằng `npm run e2e:report`. Kết quả được lưu trong `frontend/playwright-report/`; trace và screenshot khi test lỗi nằm trong `frontend/test-results/`.
+
 ## Tài liệu chi tiết
 
 - [Backend Documentation (`backend/README.md`)](./backend/README.md) — Kiến trúc, cấu hình `.env` & model weights, danh mục API endpoints, pipeline HLS/AI và hướng dẫn chạy test.
