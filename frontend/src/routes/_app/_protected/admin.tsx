@@ -35,6 +35,7 @@ import {
   ROLE_META,
   UserRole,
   VIDEO_STATUS_META,
+  USER_ACTION_META,
   WORKER_STATUS_META,
   WORKER_TYPE_LABEL,
   WorkerStatus,
@@ -66,6 +67,7 @@ import {
   CardHeader,
   ConfirmDialog,
   DataTable,
+  Drawer,
   FormField,
   Input,
   Modal,
@@ -118,6 +120,8 @@ function AdminPage() {
   const [auditActionFilter, setAuditActionFilter] = useState<AuditAction | ''>('')
   const [auditTargetFilter, setAuditTargetFilter] = useState<AuditTargetType | ''>('')
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null)
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(null)
+  const [selectedUserHistoryPage, setSelectedUserHistoryPage] = useState(1)
   const [selectedAuditLog, setSelectedAuditLog] = useState<AuditLogResponse | null>(null)
   const [deleteUserTarget, setDeleteUserTarget] = useState<AdminUserResponse | null>(null)
   const [deleteVideoId, setDeleteVideoId] = useState<string | null>(null)
@@ -190,6 +194,16 @@ function AdminPage() {
     queryKey: adminKeys.jobDetail(selectedJobId ?? ''),
     queryFn: () => adminApi.getJob(selectedJobId!),
     enabled: isAuthorized && Boolean(selectedJobId),
+  })
+
+  const userDetailsQuery = useQuery({
+    queryKey: adminKeys.userDetails(selectedUserId ?? '', selectedUserHistoryPage),
+    queryFn: () =>
+      adminApi.getUserDetails(selectedUserId!, {
+        page: selectedUserHistoryPage,
+        page_size: 5,
+      }),
+    enabled: isAuthorized && Boolean(selectedUserId),
   })
 
   const auditQuery = useQuery({
@@ -377,19 +391,34 @@ function AdminPage() {
           row.role !== UserRole.SUPER_ADMIN &&
           row.id !== currentAdmin.id &&
           (isSuperAdmin || row.role !== UserRole.ADMIN)
-        if (!canModify) return <span className="text-xs text-muted">—</span>
         return (
           <div className="flex items-center gap-1.5">
             <Button
               size="sm"
               variant="ghost"
-              onClick={() => updateUserMutation.mutate({ id: row.id, is_active: !row.is_active })}
+              onClick={() => {
+                setSelectedUserId(row.id)
+                setSelectedUserHistoryPage(1)
+              }}
             >
-              {row.is_active ? 'Khóa' : 'Mở khóa'}
+              Chi tiết
             </Button>
-            <Button size="sm" variant="danger" onClick={() => setDeleteUserTarget(row)}>
-              Xóa
-            </Button>
+            {canModify && (
+              <>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    updateUserMutation.mutate({ id: row.id, is_active: !row.is_active })
+                  }
+                >
+                  {row.is_active ? 'Khóa' : 'Mở khóa'}
+                </Button>
+                <Button size="sm" variant="danger" onClick={() => setDeleteUserTarget(row)}>
+                  Xóa
+                </Button>
+              </>
+            )}
           </div>
         )
       },
@@ -1131,6 +1160,198 @@ function AdminPage() {
         onConfirm={() => deleteLabelTarget && deleteLabelMutation.mutate(deleteLabelTarget.id)}
         onClose={() => setDeleteLabelTarget(null)}
       />
+
+      <Drawer
+        open={Boolean(selectedUserId)}
+        title="Chi tiết tài khoản"
+        subtitle={
+          userDetailsQuery.data
+            ? `@${userDetailsQuery.data.user.username}`
+            : undefined
+        }
+        onClose={() => setSelectedUserId(null)}
+      >
+        {userDetailsQuery.isLoading ? (
+          <div className="flex justify-center py-10">
+            <Spinner label="Đang tải thông tin tài khoản…" />
+          </div>
+        ) : userDetailsQuery.isError ? (
+          <AlertBanner>{getErrorMessage(userDetailsQuery.error)}</AlertBanner>
+        ) : userDetailsQuery.data ? (
+          <div className="space-y-6">
+            <section className="space-y-3">
+              <UserIdentity
+                displayName={userDetailsQuery.data.user.display_name}
+                username={userDetailsQuery.data.user.username}
+                avatarUrl={userDetailsQuery.data.user.avatar_url}
+                size="md"
+              />
+              <div className="flex flex-wrap gap-2">
+                <Badge tone={ROLE_META[userDetailsQuery.data.user.role].tone}>
+                  {ROLE_META[userDetailsQuery.data.user.role].label}
+                </Badge>
+                <Badge tone={userDetailsQuery.data.user.is_active ? 'success' : 'danger'} dot>
+                  {userDetailsQuery.data.user.is_active ? 'Hoạt động' : 'Đã khóa'}
+                </Badge>
+                <Badge tone={userDetailsQuery.data.user.is_email_verified ? 'success' : 'warning'}>
+                  {userDetailsQuery.data.user.is_email_verified ? 'Email đã xác minh' : 'Email chưa xác minh'}
+                </Badge>
+              </div>
+              <dl className="space-y-2 rounded-lg border border-border-subtle bg-surface-2 p-3 text-xs">
+                <div className="flex justify-between gap-3">
+                  <dt className="text-muted">Email</dt>
+                  <dd className="break-all text-right text-primary">{userDetailsQuery.data.user.email}</dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-muted">ID</dt>
+                  <dd className="break-all text-right font-mono text-secondary">{userDetailsQuery.data.user.id}</dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-muted">Ngày tạo</dt>
+                  <dd className="text-right text-primary">{formatDateTime(userDetailsQuery.data.user.created_at)}</dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-muted">Cập nhật</dt>
+                  <dd className="text-right text-primary">{formatDateTime(userDetailsQuery.data.user.updated_at)}</dd>
+                </div>
+                {userDetailsQuery.data.user.deleted_at && (
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-muted">Đã xóa lúc</dt>
+                    <dd className="text-right text-danger">{formatDateTime(userDetailsQuery.data.user.deleted_at)}</dd>
+                  </div>
+                )}
+              </dl>
+              {userDetailsQuery.data.user.bio && (
+                <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-secondary">
+                  {userDetailsQuery.data.user.bio}
+                </p>
+              )}
+            </section>
+
+            <section className="space-y-3">
+              <h3 className="text-sm font-semibold text-primary">Hoạt động</h3>
+              <div className="grid grid-cols-2 gap-2">
+                <StatCard
+                  label="Video"
+                  value={Object.values(userDetailsQuery.data.activity.videos_by_status).reduce(
+                    (sum, count) => sum + count,
+                    0,
+                  )}
+                  className="p-3"
+                />
+                <StatCard
+                  label="Lượt xem video"
+                  value={userDetailsQuery.data.activity.video_views}
+                  className="p-3"
+                />
+                <StatCard
+                  label="Lượt thích nhận được"
+                  value={userDetailsQuery.data.activity.video_likes_received}
+                  className="p-3"
+                />
+                <StatCard
+                  label="Bình luận nhận được"
+                  value={userDetailsQuery.data.activity.video_comments_received}
+                  className="p-3"
+                />
+              </div>
+              <div className="space-y-2">
+                {Object.entries(userDetailsQuery.data.activity.videos_by_status).map(
+                  ([status, count]) => (
+                    <div key={status} className="flex items-center justify-between gap-2 text-xs">
+                      <span className="text-secondary">
+                        {VIDEO_STATUS_META[status as keyof typeof VIDEO_STATUS_META].label}
+                      </span>
+                      <Badge tone={VIDEO_STATUS_META[status as keyof typeof VIDEO_STATUS_META].tone}>
+                        {count}
+                      </Badge>
+                    </div>
+                  ),
+                )}
+                <div className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-border-subtle pt-3 text-xs">
+                  <span className="text-muted">Video đã xóa</span>
+                  <span className="text-right text-primary">{userDetailsQuery.data.activity.deleted_videos}</span>
+                  <span className="text-muted">Bình luận đã viết</span>
+                  <span className="text-right text-primary">{userDetailsQuery.data.activity.comments_written}</span>
+                  <span className="text-muted">Lượt thích / đã lưu</span>
+                  <span className="text-right text-primary">
+                    {userDetailsQuery.data.activity.video_likes_given} /{' '}
+                    {userDetailsQuery.data.activity.bookmarks}
+                  </span>
+                  <span className="text-muted">Theo dõi / người theo dõi</span>
+                  <span className="text-right text-primary">
+                    {userDetailsQuery.data.activity.following} / {userDetailsQuery.data.activity.followers}
+                  </span>
+                  <span className="text-muted">Báo cáo đã gửi / nhận</span>
+                  <span className="text-right text-primary">
+                    {userDetailsQuery.data.activity.reports_submitted} /{' '}
+                    {userDetailsQuery.data.activity.video_reports_received +
+                      userDetailsQuery.data.activity.comment_reports_received}
+                  </span>
+                  <span className="text-muted">Khiếu nại đã gửi</span>
+                  <span className="text-right text-primary">{userDetailsQuery.data.activity.appeals_submitted}</span>
+                </div>
+              </div>
+            </section>
+
+            <section className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-primary">Lịch sử kiểm duyệt</h3>
+                <span className="text-xs text-muted">
+                  {userDetailsQuery.data.moderation_actions_total} thao tác
+                </span>
+              </div>
+              {userDetailsQuery.data.moderation_actions.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-border-strong px-3 py-5 text-center text-xs text-muted">
+                  Tài khoản chưa có lịch sử kiểm duyệt.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {userDetailsQuery.data.moderation_actions.map((action) => (
+                    <article
+                      key={action.id}
+                      className="space-y-2 rounded-lg border border-border-subtle bg-surface-2 p-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <Badge tone={USER_ACTION_META[action.action_type].tone}>
+                          {USER_ACTION_META[action.action_type].label}
+                        </Badge>
+                        <time className="text-[11px] text-muted">{formatDateTime(action.created_at)}</time>
+                      </div>
+                      <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-primary">
+                        {action.reason}
+                      </p>
+                      <div className="space-y-1 text-[11px] text-muted">
+                        <p>
+                          Người thực hiện:{' '}
+                          {action.moderator_username
+                            ? `@${action.moderator_username}`
+                            : 'Không còn tài khoản'}
+                        </p>
+                        {action.expires_at && <p>Hết hạn: {formatDateTime(action.expires_at)}</p>}
+                        {action.video_id && (
+                          <p className="break-all">Video: {action.video_id}</p>
+                        )}
+                        {action.comment_id && (
+                          <p className="break-all">Bình luận: {action.comment_id}</p>
+                        )}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+              {userDetailsQuery.data.total_pages > 1 && (
+                <Pagination
+                  page={userDetailsQuery.data.page}
+                  totalPages={userDetailsQuery.data.total_pages}
+                  total={userDetailsQuery.data.moderation_actions_total}
+                  onPageChange={setSelectedUserHistoryPage}
+                />
+              )}
+            </section>
+          </div>
+        ) : null}
+      </Drawer>
     </div>
   )
 }

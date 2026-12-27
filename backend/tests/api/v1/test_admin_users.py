@@ -4,6 +4,7 @@ import pytest
 from helpers import (
     ADMIN_PREFIX,
     USER_PREFIX,
+    create_video_id,
     make_user_data,
     register_and_login,
     set_user_role,
@@ -11,8 +12,23 @@ from helpers import (
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.enums import UserRole
+from app.core.enums import (
+    ReportStatus,
+    UserModerationActionType,
+    UserRole,
+    VideoStatus,
+    VideoViolationType,
+)
 from app.models.user import User
+from app.models.user_follow import UserFollow
+from app.models.user_moderation_action import UserModerationAction
+from app.models.video import Video
+from app.models.video_appeal import VideoAppeal
+from app.models.video_bookmark import VideoBookmark
+from app.models.video_comment import VideoComment
+from app.models.video_comment_report import VideoCommentReport
+from app.models.video_like import VideoLike
+from app.models.video_report import VideoReport
 
 SUPER_ADMIN_DATA = make_user_data("superadmin", "super@example.com", "Super Admin")
 ADMIN_1_DATA = make_user_data("adminone", "admin1@example.com", "Admin One")
@@ -188,6 +204,140 @@ async def test_get_admin_user_by_id(client: AsyncClient, db_session: AsyncSessio
     assert (
         await client.get(f"{ADMIN_PREFIX}/users/{super_id}", headers=super_headers)
     ).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_admin_user_details_activity_and_paginated_moderation_history(
+    client: AsyncClient, db_session: AsyncSession
+):
+    admin_headers, admin_id = await register_and_login(client, db_session, ADMIN_1_DATA)
+    target_headers, target_id = await register_and_login(
+        client, db_session, NORMAL_USER_DATA
+    )
+    other_headers, other_id = await register_and_login(client, db_session, MOD_DATA)
+    _, super_id = await register_and_login(client, db_session, SUPER_ADMIN_DATA)
+
+    await set_user_role(db_session, admin_id, UserRole.ADMIN)
+    await set_user_role(db_session, other_id, UserRole.MODERATOR)
+    await set_user_role(db_session, super_id, UserRole.SUPER_ADMIN)
+
+    target_video_id = await create_video_id(client, target_headers)
+    other_video_id = await create_video_id(client, other_headers)
+    target_video = await db_session.get(Video, target_video_id)
+    target_video.status = VideoStatus.PUBLISHED
+    target_video.view_count = 73
+    await db_session.commit()
+
+    received_comment = VideoComment(
+        video_id=target_video_id,
+        author_id=UUID(other_id),
+        content="Comment on target video",
+    )
+    written_comment = VideoComment(
+        video_id=other_video_id,
+        author_id=UUID(target_id),
+        content="Comment by target",
+    )
+    db_session.add_all([received_comment, written_comment])
+    await db_session.flush()
+    db_session.add_all(
+        [
+            VideoLike(video_id=target_video_id, user_id=UUID(other_id)),
+            VideoLike(video_id=other_video_id, user_id=UUID(target_id)),
+            VideoBookmark(user_id=UUID(target_id), video_id=other_video_id),
+            UserFollow(follower_id=UUID(other_id), following_id=UUID(target_id)),
+            UserFollow(follower_id=UUID(target_id), following_id=UUID(other_id)),
+            VideoReport(video_id=other_video_id, reporter_id=UUID(target_id)),
+            VideoReport(video_id=target_video_id, reporter_id=UUID(other_id)),
+            VideoCommentReport(
+                comment_id=written_comment.id,
+                reporter_id=UUID(other_id),
+                violation_type=VideoViolationType.HARASSMENT_OR_DEFAMATION,
+                status=ReportStatus.OPEN,
+            ),
+            VideoCommentReport(
+                comment_id=received_comment.id,
+                reporter_id=UUID(target_id),
+                violation_type=VideoViolationType.HARASSMENT_OR_DEFAMATION,
+                status=ReportStatus.OPEN,
+            ),
+            VideoAppeal(
+                video_id=target_video_id,
+                appellant_id=UUID(target_id),
+                detail="Appeal detail",
+            ),
+            UserModerationAction(
+                user_id=UUID(target_id),
+                moderator_id=UUID(admin_id),
+                action_type=UserModerationActionType.WARNING,
+                reason="First warning",
+            ),
+            UserModerationAction(
+                user_id=UUID(target_id),
+                moderator_id=UUID(admin_id),
+                action_type=UserModerationActionType.SUSPENSION,
+                reason="Temporary suspension",
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    url = f"{ADMIN_PREFIX}/users/{target_id}/details"
+    assert (await client.get(url)).status_code == 401
+    assert (await client.get(url, headers=target_headers)).status_code == 403
+    assert (
+        await client.get(
+            f"{ADMIN_PREFIX}/users/{super_id}/details",
+            headers=admin_headers,
+        )
+    ).status_code == 403
+
+    response = await client.get(
+        url,
+        params={"page": 1, "page_size": 1},
+        headers=admin_headers,
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["user"]["id"] == target_id
+    assert body["user"]["is_email_verified"] is True
+    assert "password_hash" not in body["user"]
+    assert "token_version" not in body["user"]
+    assert body["activity"]["videos_by_status"][VideoStatus.PUBLISHED.value] == 1
+    assert body["activity"]["video_views"] == 73
+    assert body["activity"]["video_likes_received"] == 1
+    assert body["activity"]["video_comments_received"] == 1
+    assert body["activity"]["comments_written"] == 1
+    assert body["activity"]["video_likes_given"] == 1
+    assert body["activity"]["bookmarks"] == 1
+    assert body["activity"]["followers"] == 1
+    assert body["activity"]["following"] == 1
+    assert body["activity"]["reports_submitted"] == 2
+    assert body["activity"]["video_reports_received"] == 1
+    assert body["activity"]["comment_reports_received"] == 1
+    assert body["activity"]["appeals_submitted"] == 1
+    assert body["activity"]["moderation_actions"] == 2
+    assert body["moderation_actions_total"] == 2
+    assert body["total_pages"] == 2
+    assert body["moderation_actions"][0]["moderator_username"] == "adminone"
+
+    second_page = await client.get(
+        url,
+        params={"page": 2, "page_size": 1},
+        headers=admin_headers,
+    )
+    assert second_page.status_code == 200
+    second_page_action_id = second_page.json()["moderation_actions"][0]["id"]
+    first_page_action_id = body["moderation_actions"][0]["id"]
+    assert second_page_action_id != first_page_action_id
+
+    assert (
+        await client.get(
+            url,
+            params={"page": 0},
+            headers=admin_headers,
+        )
+    ).status_code == 422
 
 
 @pytest.mark.asyncio

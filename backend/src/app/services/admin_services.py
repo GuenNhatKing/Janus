@@ -2,7 +2,7 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from uuid import UUID
 
-from sqlalchemy import delete, or_
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -37,10 +37,15 @@ from app.models.ai_moderation_evidence import AIModerationEvidence
 from app.models.audit_log import AuditLog
 from app.models.outbox_event import OutboxEvent
 from app.models.user import User
+from app.models.user_follow import UserFollow
+from app.models.user_moderation_action import UserModerationAction
 from app.models.video import Video
 from app.models.video_appeal import VideoAppeal
+from app.models.video_bookmark import VideoBookmark
+from app.models.video_comment import VideoComment
 from app.models.video_comment_report import VideoCommentReport
 from app.models.video_job import VideoJob
+from app.models.video_like import VideoLike
 from app.models.video_report import VideoReport
 from app.repositories.ai_moderation import AIModerationRepository
 from app.repositories.audit_log import AuditLogRepository
@@ -48,6 +53,7 @@ from app.repositories.base import Page
 from app.repositories.outbox_event import OutboxEventRepository
 from app.repositories.refresh_token_family import RefreshTokenFamilyRepository
 from app.repositories.user import UserRepository
+from app.repositories.user_moderation_action import UserModerationActionRepository
 from app.repositories.video import VideoRepository
 from app.repositories.video_appeal import VideoAppealRepository
 from app.repositories.video_comment_report import VideoCommentReportRepository
@@ -84,6 +90,7 @@ class AdminService:
             redis_service=redis_service,
         )
         self.user_repo = UserRepository(db)
+        self.user_moderation_action_repo = UserModerationActionRepository(db)
         self.video_repo = VideoRepository(db)
         self.video_job_repo = VideoJobRepository(db)
         self.ai_moderation_repo = AIModerationRepository(db)
@@ -213,6 +220,136 @@ class AdminService:
         if actor.role == UserRole.ADMIN and user.role == UserRole.SUPER_ADMIN:
             raise PermissionDeniedException()
         return user
+
+    async def get_user_details(
+        self,
+        user_id: UUID,
+        actor: User,
+        page: int,
+        page_size: int,
+    ) -> tuple[
+        User,
+        dict[str, int | dict[VideoStatus, int]],
+        Page[UserModerationAction],
+    ]:
+        user = await self.get_user(user_id=user_id, actor=actor)
+
+        def count_rows(model, *conditions):
+            return (
+                select(func.count())
+                .select_from(model)
+                .where(*conditions)
+                .scalar_subquery()
+            )
+
+        activity_stmt = select(
+            func.coalesce(
+                select(func.sum(Video.view_count))
+                .where(Video.owner_id == user_id)
+                .scalar_subquery(),
+                0,
+            ).label("video_views"),
+            count_rows(Video, Video.owner_id == user_id, Video.deleted_at.is_not(None))
+            .label("deleted_videos"),
+            (
+                select(func.count())
+                .select_from(VideoLike)
+                .join(Video, VideoLike.video_id == Video.id)
+                .where(Video.owner_id == user_id)
+                .scalar_subquery()
+                .label("video_likes_received")
+            ),
+            (
+                select(func.count())
+                .select_from(VideoComment)
+                .join(Video, VideoComment.video_id == Video.id)
+                .where(Video.owner_id == user_id)
+                .scalar_subquery()
+                .label("video_comments_received")
+            ),
+            count_rows(VideoComment, VideoComment.author_id == user_id).label(
+                "comments_written"
+            ),
+            count_rows(VideoLike, VideoLike.user_id == user_id).label(
+                "video_likes_given"
+            ),
+            count_rows(VideoBookmark, VideoBookmark.user_id == user_id).label(
+                "bookmarks"
+            ),
+            count_rows(UserFollow, UserFollow.following_id == user_id).label(
+                "followers"
+            ),
+            count_rows(UserFollow, UserFollow.follower_id == user_id).label(
+                "following"
+            ),
+            count_rows(VideoReport, VideoReport.reporter_id == user_id).label(
+                "video_reports_submitted"
+            ),
+            count_rows(
+                VideoCommentReport,
+                VideoCommentReport.reporter_id == user_id,
+            ).label("comment_reports_submitted"),
+            (
+                select(func.count())
+                .select_from(VideoReport)
+                .join(Video, VideoReport.video_id == Video.id)
+                .where(Video.owner_id == user_id)
+                .scalar_subquery()
+                .label("video_reports_received")
+            ),
+            (
+                select(func.count())
+                .select_from(VideoCommentReport)
+                .join(VideoComment, VideoCommentReport.comment_id == VideoComment.id)
+                .where(VideoComment.author_id == user_id)
+                .scalar_subquery()
+                .label("comment_reports_received")
+            ),
+            count_rows(VideoAppeal, VideoAppeal.appellant_id == user_id).label(
+                "appeals_submitted"
+            ),
+            count_rows(
+                UserModerationAction,
+                UserModerationAction.user_id == user_id,
+            ).label("moderation_actions"),
+        )
+        activity_row = (await self.db.execute(activity_stmt)).mappings().one()
+
+        video_status_stmt = (
+            select(Video.status, func.count())
+            .where(Video.owner_id == user_id)
+            .group_by(Video.status)
+        )
+        videos_by_status = {status: 0 for status in VideoStatus}
+        for status, count in (await self.db.execute(video_status_stmt)).all():
+            videos_by_status[status] = count
+
+        actions = await self.user_moderation_action_repo.get_user_history(
+            user_id=user_id,
+            page=page,
+            page_size=page_size,
+        )
+        activity = {
+            "videos_by_status": videos_by_status,
+            "deleted_videos": activity_row["deleted_videos"],
+            "video_views": activity_row["video_views"],
+            "video_likes_received": activity_row["video_likes_received"],
+            "video_comments_received": activity_row["video_comments_received"],
+            "comments_written": activity_row["comments_written"],
+            "video_likes_given": activity_row["video_likes_given"],
+            "bookmarks": activity_row["bookmarks"],
+            "followers": activity_row["followers"],
+            "following": activity_row["following"],
+            "reports_submitted": (
+                activity_row["video_reports_submitted"]
+                + activity_row["comment_reports_submitted"]
+            ),
+            "video_reports_received": activity_row["video_reports_received"],
+            "comment_reports_received": activity_row["comment_reports_received"],
+            "appeals_submitted": activity_row["appeals_submitted"],
+            "moderation_actions": activity_row["moderation_actions"],
+        }
+        return user, activity, actions
 
     async def update_user(
         self,

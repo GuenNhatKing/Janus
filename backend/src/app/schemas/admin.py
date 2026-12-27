@@ -13,6 +13,7 @@ from app.core.enums import (
     AuditTargetType,
     JobName,
     JobStatus,
+    UserModerationActionType,
     UserRole,
     VideoStatus,
     WorkerStatus,
@@ -47,6 +48,47 @@ class AdminUserResponse(BaseModel):
 class AdminUserListResponse(BaseModel):
     items: list[AdminUserResponse]
     total: int
+    page: int
+    page_size: int
+    total_pages: int
+
+
+class AdminUserActivityStatsResponse(BaseModel):
+    videos_by_status: dict[VideoStatus, int]
+    deleted_videos: int
+    video_views: int
+    video_likes_received: int
+    video_comments_received: int
+    comments_written: int
+    video_likes_given: int
+    bookmarks: int
+    followers: int
+    following: int
+    reports_submitted: int
+    video_reports_received: int
+    comment_reports_received: int
+    appeals_submitted: int
+    moderation_actions: int
+
+
+class AdminUserModerationActionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    action_type: UserModerationActionType
+    reason: str
+    video_id: UUID | None
+    comment_id: UUID | None
+    expires_at: datetime | None
+    created_at: datetime
+    moderator_username: str | None = None
+
+
+class AdminUserDetailsResponse(BaseModel):
+    user: AdminUserResponse
+    activity: AdminUserActivityStatsResponse
+    moderation_actions: list[AdminUserModerationActionResponse]
+    moderation_actions_total: int
     page: int
     page_size: int
     total_pages: int

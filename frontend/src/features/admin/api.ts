@@ -16,6 +16,7 @@ import type {
   AdminJobBulkRetryResponse,
   AdminJobDetailResponse,
   AdminJobResponse,
+  AdminUserDetailsResponse,
   AdminUserResponse,
   AdminUserUpdatePayload,
   AdminWorkerListResponse,
@@ -27,6 +28,7 @@ export const adminKeys = {
   stats: ['admin', 'stats'] as const,
   workers: (params: Record<string, unknown>) => ['admin', 'workers', params] as const,
   users: (params: Record<string, unknown>) => ['admin', 'users', params] as const,
+  userDetails: (userId: string, page: number) => ['admin', 'users', userId, 'details', page] as const,
   jobs: (params: Record<string, unknown>) => ['admin', 'jobs', params] as const,
   jobDetail: (jobId: string) => ['admin', 'jobs', 'detail', jobId] as const,
   auditLogs: (params: Record<string, unknown>) => ['admin', 'audit-logs', params] as const,
@@ -41,6 +43,9 @@ export const adminApi = {
   },
   listUsers(params: PaginationParams & { search?: string; role?: UserRole; is_active?: boolean }) {
     return apiGet<PaginatedResponse<AdminUserResponse>>('/admin/users', params)
+  },
+  getUserDetails(userId: string, params: PaginationParams = {}) {
+    return apiGet<AdminUserDetailsResponse>(`/admin/users/${userId}/details`, params)
   },
   updateUser(userId: string, payload: AdminUserUpdatePayload) {
     return apiPatch<AdminUserResponse, AdminUserUpdatePayload>(`/admin/users/${userId}`, payload)

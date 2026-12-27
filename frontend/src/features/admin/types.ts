@@ -7,6 +7,7 @@ import type {
   JobName,
   JobStatus,
   UserRole,
+  UserModerationActionType,
   VideoStatus,
   WorkerStatus,
   WorkerType,
@@ -25,6 +26,45 @@ export interface AdminUserResponse {
   created_at: string
   updated_at: string
   deleted_at: string | null
+}
+
+export interface AdminUserActivityStats {
+  videos_by_status: Record<VideoStatus, number>
+  deleted_videos: number
+  video_views: number
+  video_likes_received: number
+  video_comments_received: number
+  comments_written: number
+  video_likes_given: number
+  bookmarks: number
+  followers: number
+  following: number
+  reports_submitted: number
+  video_reports_received: number
+  comment_reports_received: number
+  appeals_submitted: number
+  moderation_actions: number
+}
+
+export interface AdminUserModerationAction {
+  id: string
+  action_type: UserModerationActionType
+  reason: string
+  video_id: string | null
+  comment_id: string | null
+  expires_at: string | null
+  created_at: string
+  moderator_username: string | null
+}
+
+export interface AdminUserDetailsResponse {
+  user: AdminUserResponse
+  activity: AdminUserActivityStats
+  moderation_actions: AdminUserModerationAction[]
+  moderation_actions_total: number
+  page: number
+  page_size: number
+  total_pages: number
 }
 
 export interface AdminUserUpdatePayload {

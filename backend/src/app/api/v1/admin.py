@@ -30,7 +30,10 @@ from app.schemas.admin import (
     AdminJobResponse,
     AdminJobRetryResponse,
     AdminJobVideoResponse,
+    AdminUserActivityStatsResponse,
+    AdminUserDetailsResponse,
     AdminUserListResponse,
+    AdminUserModerationActionResponse,
     AdminUserResponse,
     AdminUserUpdateRequest,
     AdminWorkerListResponse,
@@ -181,6 +184,45 @@ async def get_admin_user(
 ) -> AdminUserResponse:
     user = await admin_service.get_user(user_id=user_id, actor=current_admin)
     return (await _get_admin_user_responses([user], admin_service))[0]
+
+
+@router.get(
+    "/users/{user_id}/details",
+    response_model=AdminUserDetailsResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Lấy hồ sơ, hoạt động và lịch sử kiểm duyệt người dùng",
+)
+async def get_admin_user_details(
+    user_id: UUID,
+    admin_service: Annotated[AdminService, Depends(get_admin_service)],
+    current_admin: Annotated[User, Depends(get_current_admin)],
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 10,
+) -> AdminUserDetailsResponse:
+    user, activity, actions = await admin_service.get_user_details(
+        user_id=user_id,
+        actor=current_admin,
+        page=page,
+        page_size=page_size,
+    )
+    return AdminUserDetailsResponse(
+        user=(await _get_admin_user_responses([user], admin_service))[0],
+        activity=AdminUserActivityStatsResponse(**activity),
+        moderation_actions=[
+            AdminUserModerationActionResponse.model_validate(action).model_copy(
+                update={
+                    "moderator_username": (
+                        action.moderator.username if action.moderator else None
+                    )
+                }
+            )
+            for action in actions.items
+        ],
+        moderation_actions_total=actions.total,
+        page=actions.page,
+        page_size=actions.page_size,
+        total_pages=actions.total_pages,
+    )
 
 
 @router.patch(
