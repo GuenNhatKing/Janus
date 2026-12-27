@@ -1,11 +1,10 @@
-import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { ArrowLeft, ChevronDown, ChevronUp, Film, Search, Sparkles, Upload, Users } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import { cn } from '@/lib/cn'
 import { getErrorMessage } from '@/lib/api-error'
-import { clearPinnedScope, hlsPrefetcher, setPinnedVideos } from '@/lib/hls-cache'
 import { pageParamSchema } from '@/lib/schemas'
 import { useAuth } from '@/features/auth/AuthContext'
 import { labelsApi } from '@/features/labels/api'
@@ -58,7 +57,6 @@ function HomeFeedPage() {
     panel,
   } = Route.useSearch()
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
   const { user, isAuthenticated, isLoading: authLoading } = useAuth()
   const [searchDraft, setSearchDraft] = useState<string | null>(null)
   const searchInput = searchDraft ?? q ?? ''
@@ -72,7 +70,6 @@ function HomeFeedPage() {
   >({})
   const [commentCountsByVideo, setCommentCountsByVideo] = useState<Record<string, number>>({})
   const [followStatesByOwner, setFollowStatesByOwner] = useState<Record<string, boolean>>({})
-  const recentVisitedIdsRef = useRef<string[]>([])
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true,
   )
@@ -516,78 +513,6 @@ function HomeFeedPage() {
     guestVerticalQuery,
   ])
 
-  // Preload the opening segment for every fetched video and pin the last 10 watched videos in memory.
-  useEffect(() => {
-    if (effectiveView !== 'video' || verticalItems.length === 0) {
-      hlsPrefetcher.cancelScope('feed')
-      clearPinnedScope('feed-heads')
-      clearPinnedScope('feed-recent')
-      return
-    }
-
-    const clampedActive = Math.max(0, Math.min(verticalItems.length - 1, activeIndex))
-    const activeItem = verticalItems[clampedActive]
-    if (activeItem) {
-      const nextVisited = [
-        activeItem.id,
-        ...recentVisitedIdsRef.current.filter((id) => id !== activeItem.id),
-      ].slice(0, 10)
-      recentVisitedIdsRef.current = nextVisited
-    }
-
-    const windowStart = Math.max(0, clampedActive - 10)
-    const windowEnd = Math.min(verticalItems.length - 1, clampedActive + 2)
-    const recentPinned = new Set<string>(recentVisitedIdsRef.current)
-    for (let i = windowStart; i <= windowEnd; i += 1) {
-      recentPinned.add(verticalItems[i].id)
-    }
-
-    setPinnedVideos('feed-recent', recentPinned)
-    setPinnedVideos(
-      'feed-heads',
-      verticalItems.map((item) => item.id),
-    )
-
-    hlsPrefetcher.cancelScope('feed')
-    const ordered: Array<{ item: VideoFeedItem | VideoResponse; priority: number }> = []
-    let priority = 0
-    for (let i = clampedActive; i < verticalItems.length; i += 1) {
-      ordered.push({ item: verticalItems[i], priority })
-      priority += 1
-    }
-    for (let i = clampedActive - 1; i >= 0; i -= 1) {
-      ordered.push({ item: verticalItems[i], priority })
-      priority += 1
-    }
-
-    for (const { item, priority: taskPriority } of ordered) {
-      const embeddedUrl = 'playback_url' in item ? item.playback_url : undefined
-      hlsPrefetcher.enqueue({
-        scope: 'feed',
-        videoId: item.id,
-        priority: taskPriority,
-        includeHead: true,
-        resolvePlaybackUrl: async () => {
-          if (embeddedUrl) return embeddedUrl
-          const playback = await queryClient.fetchQuery({
-            queryKey: videoKeys.playback(item.id),
-            queryFn: () => videosApi.getPlayback(item.id),
-            staleTime: 25 * 60_000,
-          })
-          return playback.playback_url
-        },
-      })
-    }
-  }, [activeIndex, effectiveView, queryClient, verticalItems])
-
-  useEffect(() => {
-    return () => {
-      hlsPrefetcher.cancelScope('feed')
-      clearPinnedScope('feed-heads')
-      clearPinnedScope('feed-recent')
-    }
-  }, [])
-
   useEffect(() => {
     if (effectiveView !== 'video' || !videoId || verticalItems.length === 0) return
     const key = `${source ?? 'feed'}|${labelSlug ?? ''}|${userId ?? ''}|${q ?? ''}|${mode}|${page}|${videoId}`
@@ -900,7 +825,7 @@ function HomeFeedPage() {
                   labels={feedItem?.labels}
                   playbackUrl={feedItem?.playback_url}
                   isActive={idx === activeIndex}
-                  shouldKeepLoaded={idx >= activeIndex - 10 && idx <= activeIndex + 2}
+                  isNext={idx === activeIndex + 1}
                   initialLiked={likedIdsQuery.data?.has(item.id) ?? false}
                   initialBookmarked={bookmarkedIdsQuery.data?.has(item.id) ?? false}
                   initialFollowing={

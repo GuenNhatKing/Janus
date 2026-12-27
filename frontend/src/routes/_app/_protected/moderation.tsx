@@ -17,15 +17,9 @@ import {
   UserCheck,
   X,
 } from 'lucide-react'
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import { getErrorMessage } from '@/lib/api-error'
-import {
-  clearPinnedScope,
-  hlsPrefetcher,
-  setPinnedVideos,
-  type HlsTimeRangeMs,
-} from '@/lib/hls-cache'
 import {
   AI_CATEGORY_LABEL,
   AI_STATUS_META,
@@ -48,8 +42,7 @@ import { formatBytes, formatDateTime, formatDurationMs } from '@/lib/format'
 import { pageParamSchema } from '@/lib/schemas'
 import { useZodForm } from '@/lib/use-zod-form'
 import { useAuth } from '@/features/auth/AuthContext'
-import { videosApi } from '@/features/videos/api'
-import { useVideoPlayback, videoKeys } from '@/features/videos/hooks'
+import { useVideoPlayback } from '@/features/videos/hooks'
 import { moderationApi, modKeys } from '@/features/moderation/api'
 import { appealDecisionSchema, rejectReasonSchema } from '@/features/moderation/schemas'
 import { ModUserDrawer } from '@/features/moderation/components/ModUserDrawer'
@@ -634,98 +627,6 @@ function ModerationPage() {
     enabled: isAuthorized && tab === ModTab.APPEALS,
   })
 
-  const currentPageVideoIds = useMemo(() => {
-    const ids: string[] = []
-    if (tab === ModTab.QUEUE) {
-      for (const item of queueQuery.data?.items ?? []) ids.push(item.id)
-    } else if (tab === ModTab.REPORTS) {
-      for (const group of reportsQuery.data?.items ?? []) ids.push(group.video.id)
-    } else if (tab === ModTab.APPEALS) {
-      for (const appeal of appealsQuery.data?.items ?? []) ids.push(appeal.video.id)
-    }
-    return Array.from(new Set(ids))
-  }, [appealsQuery.data?.items, queueQuery.data?.items, reportsQuery.data?.items, tab])
-
-  // Prefetch playback URLs, AI evidence metadata, opening segments, and AI evidence segments for the current page.
-  useEffect(() => {
-    if (!isAuthorized || currentPageVideoIds.length === 0) {
-      hlsPrefetcher.cancelScope('moderation')
-      clearPinnedScope('moderation-page')
-      return
-    }
-
-    let cancelled = false
-    setPinnedVideos('moderation-page', currentPageVideoIds)
-    hlsPrefetcher.cancelScope('moderation')
-
-    currentPageVideoIds.forEach((videoId, index) => {
-      hlsPrefetcher.enqueue({
-        scope: 'moderation',
-        videoId,
-        priority: index,
-        includeHead: true,
-        resolvePlaybackUrl: async () => {
-          const playback = await queryClient.fetchQuery({
-            queryKey: videoKeys.playback(videoId),
-            queryFn: () => videosApi.getPlayback(videoId),
-            staleTime: 25 * 60_000,
-          })
-          return playback.playback_url
-        },
-      })
-
-      void queryClient
-        .fetchQuery({
-          queryKey: modKeys.aiModerations(videoId),
-          queryFn: () => moderationApi.getAIModerations(videoId),
-          staleTime: 60_000,
-        })
-        .then((results) => {
-          if (cancelled) return
-          const rangesMs: HlsTimeRangeMs[] = []
-          for (const result of results) {
-            for (const evidence of result.evidences) {
-              rangesMs.push({
-                startMs: evidence.start_time_ms,
-                endMs: evidence.end_time_ms,
-              })
-            }
-          }
-          if (rangesMs.length > 0) {
-            hlsPrefetcher.enqueue({
-              scope: 'moderation',
-              videoId,
-              priority: index + 0.5,
-              includeHead: true,
-              rangesMs,
-              resolvePlaybackUrl: async () => {
-                const playback = await queryClient.fetchQuery({
-                  queryKey: videoKeys.playback(videoId),
-                  queryFn: () => videosApi.getPlayback(videoId),
-                  staleTime: 25 * 60_000,
-                })
-                return playback.playback_url
-              },
-            })
-          }
-        })
-        .catch(() => {
-          // Background AI prefetch failures should not interrupt moderation list rendering.
-        })
-    })
-
-    return () => {
-      cancelled = true
-    }
-  }, [currentPageVideoIds, isAuthorized, queryClient])
-
-  useEffect(() => {
-    return () => {
-      hlsPrefetcher.cancelScope('moderation')
-      clearPinnedScope('moderation-page')
-    }
-  }, [])
-
   const claimMutation = useMutation({
     mutationFn: (videoId: string) => moderationApi.claimVideo(videoId),
     onSuccess: () => {
@@ -901,7 +802,6 @@ function ModerationPage() {
               size="sm"
               variant="ghost"
               leftIcon={<Eye className="size-3.5" />}
-              onMouseEnter={() => hlsPrefetcher.boostVideo(row.id)}
               onClick={() => setPreviewTarget({ mode: 'queue', video: row })}
             >
               Xem
@@ -1046,7 +946,6 @@ function ModerationPage() {
                       <div className="flex min-w-0 flex-1 gap-3.5">
                         <button
                           type="button"
-                          onMouseEnter={() => hlsPrefetcher.boostVideo(group.video.id)}
                           onClick={() => setPreviewTarget({ mode: 'report', group })}
                           className="group relative aspect-video w-28 shrink-0 overflow-hidden rounded-lg border border-border-subtle bg-stage sm:w-32"
                           title="Bấm để xem video"
@@ -1108,7 +1007,6 @@ function ModerationPage() {
                           size="sm"
                           variant="secondary"
                           leftIcon={<Eye className="size-3.5" />}
-                          onMouseEnter={() => hlsPrefetcher.boostVideo(group.video.id)}
                           onClick={() => setPreviewTarget({ mode: 'report', group })}
                         >
                           Xem video
@@ -1349,7 +1247,6 @@ function ModerationPage() {
                   <div className="flex min-w-0 flex-1 gap-3.5">
                     <button
                       type="button"
-                      onMouseEnter={() => hlsPrefetcher.boostVideo(appeal.video.id)}
                       onClick={() => setPreviewTarget({ mode: 'appeal', appeal })}
                       className="group relative aspect-video w-28 shrink-0 overflow-hidden rounded-lg border border-border-subtle bg-stage sm:w-32"
                       title="Bấm để xem video"
@@ -1394,7 +1291,6 @@ function ModerationPage() {
                       size="sm"
                       variant="secondary"
                       leftIcon={<Eye className="size-3.5" />}
-                      onMouseEnter={() => hlsPrefetcher.boostVideo(appeal.video.id)}
                       onClick={() => setPreviewTarget({ mode: 'appeal', appeal })}
                     >
                       Xem video

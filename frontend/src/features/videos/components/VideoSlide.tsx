@@ -22,7 +22,7 @@ export function VideoSlide({
   labels = [],
   playbackUrl: initialPlaybackUrl,
   isActive,
-  shouldKeepLoaded = false,
+  isNext = false,
   initialLiked = false,
   initialBookmarked = false,
   initialFollowing = false,
@@ -40,7 +40,7 @@ export function VideoSlide({
   labels?: LabelResponse[]
   playbackUrl?: string
   isActive: boolean
-  shouldKeepLoaded?: boolean
+  isNext?: boolean
   initialLiked?: boolean
   initialBookmarked?: boolean
   initialFollowing?: boolean
@@ -58,7 +58,7 @@ export function VideoSlide({
   const { likeMutation, bookmarkMutation } = useVideoReactions()
   const followMutation = useFollowMutation(user?.id)
 
-  const shouldPreload = isActive || shouldKeepLoaded
+  const shouldPreload = isActive || isNext
   const needsOwnerFetch = !initialOwner
   const ownerQuery = usePublicUser(needsOwnerFetch ? video.owner_id : null)
   const owner = initialOwner ?? ownerQuery.data
