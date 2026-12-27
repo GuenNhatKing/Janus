@@ -76,6 +76,10 @@ npm run e2e -- --debug -g "moderator can approve"
 
 Xem báo cáo HTML gần nhất bằng `npm run e2e:report`. Kết quả được lưu trong `frontend/playwright-report/`; trace và screenshot khi test lỗi nằm trong `frontend/test-results/`.
 
+## Kiểm thử hiệu năng
+
+Bộ benchmark Locust cho API, upload, transcoding/AI và phát video HLS nằm trong [perf/README.md](./perf/README.md), kèm kết quả baseline mới nhất. Kiểm thử domain công khai yêu cầu xác nhận quyền truy cập và có giới hạn tải an toàn.
+
 ## Tài liệu chi tiết
 
 - [Backend Documentation (`backend/README.md`)](./backend/README.md) — Kiến trúc, cấu hình `.env` & model weights, danh mục API endpoints, pipeline HLS/AI và hướng dẫn chạy test.

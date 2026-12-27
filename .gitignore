@@ -1,3 +1,9 @@
 .vscode/
 tmp/
 .env
+/perf/.venv/
+/perf/.env
+/perf/__pycache__/
+/perf/results*.csv
+/perf/results*.html
+/perf/videos/
