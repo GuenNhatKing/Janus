@@ -455,6 +455,10 @@ export function HlsVideoPlayer({
     const video = videoRef.current
     if (!video || !src) return
     if (video.paused) {
+      const hls = hlsRef.current
+      if (hls && !hls.loadingEnabled) {
+        hls.startLoad()
+      }
       video.play().catch(() => setPlaying(false))
     } else {
       video.pause()
