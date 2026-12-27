@@ -168,6 +168,31 @@ class AIModerationMessage(str, Enum):
         "Cấu hình lấy mẫu clip SlowFast không hợp lệ"
     )
 
+    GPU_NOT_AVAILABLE = (
+        "Không phát hiện GPU CUDA khả dụng để chạy tác vụ kiểm duyệt AI"
+    )
+    GPU_INSUFFICIENT_VRAM = (
+        "GPU không đủ VRAM trống ({free_mb} MiB < {required_mb} MiB)"
+    )
+    AUDIO_CHECKPOINT_NOT_FOUND = (
+        "Không tìm thấy Audio model checkpoint: {path}"
+    )
+    AUDIO_CHECKPOINT_LOAD_FAILED = "Không thể tải Audio model checkpoint"
+    INVALID_AUDIO_CHECKPOINT = "Cấu trúc Audio model checkpoint không hợp lệ"
+    AUDIO_CHECKPOINT_MODEL_MISMATCH = (
+        "Trọng số checkpoint không khớp kiến trúc Audio Text Classifier"
+    )
+    AUDIO_VIDEO_OPEN_FAILED = (
+        "Không thể mở video để kiểm duyệt âm thanh: {path}"
+    )
+    AUDIO_EXTRACTION_FAILED = "Không thể tách luồng âm thanh từ video"
+    AUDIO_ASR_INIT_FAILED = "Không thể khởi tạo mô hình nhận dạng giọng nói ASR"
+    INVALID_AUDIO_THRESHOLDS = (
+        "Ngưỡng Audio yêu cầu "
+        "0.0 <= review_threshold < block_threshold <= 1.0"
+    )
+    INVALID_AUDIO_CONFIGURATION = "Cấu hình kiểm duyệt âm thanh không hợp lệ"
+
 
 class LabelMessage(str, Enum):
     ALREADY_EXISTS = "Tên hoặc slug nhãn đã được sử dụng"

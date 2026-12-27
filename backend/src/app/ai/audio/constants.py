@@ -1,0 +1,47 @@
+from pathlib import Path
+from tempfile import gettempdir
+
+from app.core.constants import MAX_VIDEO_JOB_TRIES
+
+MODEL_WEIGHTS_DIR = Path(__file__).parents[3] / "model-weights"
+CHECKPOINT_PATH = MODEL_WEIGHTS_DIR / "bigru_audio_best.pth"
+
+MODEL_VERSION = "whisper_bigru_audio_v1"
+REVIEW_THRESHOLD = 0.40
+BLOCK_THRESHOLD = 0.70
+LINE_FLAG_THRESHOLD = 0.50
+
+CONTEXT_WINDOW = 3
+TOPK = 3
+MERGE_GAP_MS = 10_000
+MIN_WORDS = 20
+SCORE_BATCH_SIZE = 64
+
+ASR_MODEL_SIZE = "small"
+ASR_LANGUAGE = "vi"
+ASR_BEAM_SIZE = 5
+ASR_COMPUTE_TYPE_CUDA = "float16"
+ASR_COMPUTE_TYPE_CPU = "int8"
+ASR_MIN_SILENCE_DURATION_MS = 500
+ASR_SPEECH_PAD_MS = 400
+ASR_REPEAT_LIMIT = 3
+
+AUDIO_SAMPLE_RATE = 16_000
+MILLISECONDS_PER_SECOND = 1000
+SCORE_PRECISION = "0.0001"
+
+MIN_SCORE = 0.0
+MAX_SCORE = 1.0
+
+CPU_DEVICE = "cpu"
+CUDA_DEVICE = "cuda"
+
+AUDIO_MODERATION_TASK = "process_audio_moderation"
+AUDIO_QUEUE_NAME = "janus:audio:queue"
+AUDIO_MAX_JOB_TRIES = MAX_VIDEO_JOB_TRIES
+AUDIO_JOB_TIMEOUT = 3600
+AUDIO_MODERATOR_CONTEXT_KEY = "audio_moderator"
+
+AUDIO_TEMP_DIR = Path(gettempdir()) / "janus-audio"
+AUDIO_SOURCE_FILENAME = "source.mp4"
+AUDIO_WAV_FILENAME = "audio.wav"

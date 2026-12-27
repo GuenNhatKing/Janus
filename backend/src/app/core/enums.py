@@ -28,6 +28,7 @@ class VideoStatus(str, Enum):
 class AIModerationCategory(str, Enum):
     NSFW = "NSFW"
     VIOLENCE = "VIOLENCE"
+    AUDIO = "AUDIO"
 
 
 class AIModerationStatus(str, Enum):
@@ -66,6 +67,7 @@ class JobName(str, Enum):
     TRANSCODING = "TRANSCODING"
     NSFW_MODERATING = "NSFW_MODERATING"
     VIOLENCE_MODERATING = "VIOLENCE_MODERATING"
+    AUDIO_MODERATING = "AUDIO_MODERATING"
 
 
 class JobStatus(str, Enum):
@@ -80,6 +82,7 @@ class WorkerType(str, Enum):
     VIDEO_TRANSCODER = "VIDEO_TRANSCODER"
     NSFW_MODERATOR = "NSFW_MODERATOR"
     VIOLENCE_MODERATOR = "VIOLENCE_MODERATOR"
+    AUDIO_MODERATOR = "AUDIO_MODERATOR"
     VIDEO_EMBEDDING = "VIDEO_EMBEDDING"
     WEB_WORKER = "WEB_WORKER"
     EMAIL_WORKER = "EMAIL_WORKER"

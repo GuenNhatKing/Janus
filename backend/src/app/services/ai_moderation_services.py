@@ -8,6 +8,10 @@ from uuid import UUID
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.audio.constants import AUDIO_MODERATION_TASK
+from app.ai.audio.constants import BLOCK_THRESHOLD as AUDIO_BLOCK_THRESHOLD
+from app.ai.audio.constants import MODEL_VERSION as AUDIO_MODEL_VERSION
+from app.ai.audio.constants import REVIEW_THRESHOLD as AUDIO_REVIEW_THRESHOLD
 from app.ai.nsfw.constants import BLOCK_THRESHOLD as NSFW_BLOCK_THRESHOLD
 from app.ai.nsfw.constants import MODEL_VERSION as NSFW_MODEL_VERSION
 from app.ai.nsfw.constants import NSFW_MODERATION_TASK
@@ -49,6 +53,8 @@ from app.repositories.video_job import VideoJobRepository
 from app.services.notification_services import NotificationService
 
 if TYPE_CHECKING:
+    from app.ai.audio.main import AudioVideoModerator
+    from app.ai.audio.schemas import AudioModerationResult
     from app.ai.nsfw.main import NSFWVideoModerator
     from app.ai.nsfw.schemas import NSFWModerationResult
     from app.ai.violence.main import ViolenceVideoModerator
@@ -76,6 +82,14 @@ MODERATION_DEFINITIONS = (
         VIOLENCE_BLOCK_THRESHOLD,
         JobName.VIOLENCE_MODERATING,
         VIOLENCE_MODERATION_TASK,
+    ),
+    (
+        AIModerationCategory.AUDIO,
+        AUDIO_MODEL_VERSION,
+        AUDIO_REVIEW_THRESHOLD,
+        AUDIO_BLOCK_THRESHOLD,
+        JobName.AUDIO_MODERATING,
+        AUDIO_MODERATION_TASK,
     ),
 )
 AI_JOB_CONFIG: dict[JobName, tuple[AIModerationCategory, str, str]] = {
@@ -318,7 +332,7 @@ class AIModerationService:
         model_version: str,
         job_name: JobName,
         task_name: str,
-        moderator: NSFWVideoModerator | ViolenceVideoModerator,
+        moderator: NSFWVideoModerator | ViolenceVideoModerator | AudioVideoModerator,
     ) -> None:
         try:
             video = await self.video_repo.get_by_id_for_update(video_id)
@@ -528,10 +542,55 @@ class AIModerationService:
             await self.db.rollback()
             raise
 
+    async def requeue_deferred_moderation_event(
+        self,
+        *,
+        video_id: UUID,
+        video_job_id: UUID,
+        outbox_event_id: UUID,
+        job_name: JobName,
+        task_name: str,
+    ) -> bool:
+        try:
+            job = await self.video_job_repo.get_by_id_for_update(video_job_id)
+            event = await self.outbox_repo.get_by_id_for_update(outbox_event_id)
+            if job is None or event is None:
+                return False
+            should_abort, mutated = abort_if_job_event_inactive(job, event)
+            if should_abort:
+                if mutated:
+                    await self.db.commit()
+                return False
+            if (
+                job.video_id != video_id
+                or job.job_name != job_name
+                or event.task_name != task_name
+                or job.status != JobStatus.PENDING
+            ):
+                return False
+
+            await self.outbox_repo.expire_if_active(event.id)
+            new_event = await self.outbox_repo.create(
+                {
+                    "task_name": task_name,
+                    "payload": {
+                        "video_id": str(video_id),
+                        "video_job_id": str(video_job_id),
+                    },
+                    "status": OutboxEventStatus.PENDING,
+                }
+            )
+            job.active_outbox_event_id = new_event.id
+            await self.db.commit()
+            return True
+        except Exception:
+            await self.db.rollback()
+            raise
+
     async def _save_result(
         self,
         moderation: AIModeration,
-        result: NSFWModerationResult | ViolenceModerationResult,
+        result: NSFWModerationResult | ViolenceModerationResult | AudioModerationResult,
     ) -> None:
         await self.db.execute(
             delete(AIModerationEvidence).where(

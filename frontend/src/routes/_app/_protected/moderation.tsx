@@ -27,6 +27,7 @@ import {
   type HlsTimeRangeMs,
 } from '@/lib/hls-cache'
 import {
+  AI_CATEGORY_LABEL,
   AI_STATUS_META,
   APPEAL_STATUS_META,
   AppealDecisionStatus,
@@ -354,7 +355,7 @@ function ModVideoPreviewModal({
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <Badge tone="neutral">{result.category}</Badge>
+                        <Badge tone="neutral">{AI_CATEGORY_LABEL[result.category] ?? result.category}</Badge>
                         <StatusBadge meta={AI_STATUS_META[result.status]} dot={false} />
                         <span className="text-[11px] text-muted font-mono">{result.model_version}</span>
                       </div>

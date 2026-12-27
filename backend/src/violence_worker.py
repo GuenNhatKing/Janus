@@ -31,6 +31,10 @@ from app.core.enums import (
 from app.services.ai_moderation_services import AIModerationService
 from app.services.storage_services import StorageService
 from app.services.worker_heartbeat_services import build_worker_hooks
+from app.utils.gpu import (
+    InsufficientGPUMemoryError,
+    ensure_gpu_vram_or_defer,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +73,28 @@ async def process_violence_moderation(
     job_try = int(ctx["job_try"])
     work_dir = VIOLENCE_TEMP_DIR / str(video_uuid)
     video_path = work_dir / VIOLENCE_SOURCE_FILENAME
+    moderator: ViolenceVideoModerator = ctx[VIOLENCE_MODERATOR_CONTEXT_KEY]
+
+    try:
+        await ensure_gpu_vram_or_defer(
+            ctx,
+            device=moderator.device,
+            queue_name=VIOLENCE_QUEUE_NAME,
+            min_free_mb=settings.gpu_min_free_vram_mb_violence,
+            defer_seconds=settings.gpu_vram_defer_seconds,
+        )
+    except InsufficientGPUMemoryError:
+        if job_try < VIOLENCE_MAX_JOB_TRIES:
+            raise Retry(defer=settings.gpu_vram_defer_seconds)
+        async with AsyncSessionLocal() as db:
+            await AIModerationService(db).requeue_deferred_moderation_event(
+                video_id=video_uuid,
+                video_job_id=video_job_uuid,
+                outbox_event_id=outbox_event_uuid,
+                job_name=JobName.VIOLENCE_MODERATING,
+                task_name=VIOLENCE_MODERATION_TASK,
+            )
+        return
 
     try:
         async with AsyncSessionLocal() as db:

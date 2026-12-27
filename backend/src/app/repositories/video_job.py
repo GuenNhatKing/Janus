@@ -135,6 +135,7 @@ class VideoJobRepository(BaseRepository[VideoJob]):
                         JobName.TRANSCODING,
                         JobName.NSFW_MODERATING,
                         JobName.VIOLENCE_MODERATING,
+                        JobName.AUDIO_MODERATING,
                     )
                 ),
                 or_(
@@ -165,6 +166,7 @@ class VideoJobRepository(BaseRepository[VideoJob]):
                         JobName.TRANSCODING,
                         JobName.NSFW_MODERATING,
                         JobName.VIOLENCE_MODERATING,
+                        JobName.AUDIO_MODERATING,
                     )
                 ),
             )

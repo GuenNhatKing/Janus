@@ -7,6 +7,10 @@ from arq import cron
 from arq.connections import ArqRedis, RedisSettings
 from redis.exceptions import RedisError
 
+from app.ai.audio.constants import (
+    AUDIO_MODERATION_TASK,
+    AUDIO_QUEUE_NAME,
+)
 from app.ai.nsfw.constants import (
     NSFW_IMAGE_MODERATION_TASK,
     NSFW_MODERATION_TASK,
@@ -29,6 +33,7 @@ from app.core.enums import ImageModerationTargetType, OutboxEventStatus, WorkerT
 from app.repositories.outbox_event import OutboxEventRepository
 from app.services.stale_job_recovery_services import recover_stale_video_jobs
 from app.services.worker_heartbeat_services import build_worker_hooks
+from app.utils.gpu import gpu_backpressure_key
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +41,7 @@ HEAVY_QUEUE_ROUTES: tuple[tuple[str, tuple[str, ...]], ...] = (
     (VIDEO_QUEUE_NAME, (VIDEO_PROCESSING_TASK,)),
     (NSFW_QUEUE_NAME, (NSFW_MODERATION_TASK, NSFW_IMAGE_MODERATION_TASK)),
     (VIOLENCE_QUEUE_NAME, (VIOLENCE_MODERATION_TASK,)),
+    (AUDIO_QUEUE_NAME, (AUDIO_MODERATION_TASK,)),
     (EMBEDDING_QUEUE_NAME, (VIDEO_EMBEDDING_SYNC_TASK,)),
 )
 
@@ -47,6 +53,8 @@ async def _dispatch_queue_events(
     max_depth: int,
 ) -> None:
     if not await redis.exists(f"{queue_name}:health-check"):
+        return
+    if await redis.exists(gpu_backpressure_key(queue_name)):
         return
 
     available = max_depth - await redis.zcard(queue_name)

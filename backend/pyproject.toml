@@ -24,8 +24,10 @@ dependencies = [
 
 [project.optional-dependencies]
 worker = [
+    "faster-whisper>=1.2.1",
     "ffmpeg-python>=0.2.0",
     "flagembedding>=1.4.2",
+    "nvidia-cublas-cu12>=12.1; sys_platform == 'linux'",
     "opencv-python-headless>=4.10.0",
     "torch>=2.5.0",
     "torchvision>=0.29.2",

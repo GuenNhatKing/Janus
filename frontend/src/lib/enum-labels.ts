@@ -34,6 +34,7 @@ export type VideoVisibility = (typeof VideoVisibility)[keyof typeof VideoVisibil
 export const AIModerationCategory = {
   NSFW: 'NSFW',
   VIOLENCE: 'VIOLENCE',
+  AUDIO: 'AUDIO',
 } as const
 export type AIModerationCategory = (typeof AIModerationCategory)[keyof typeof AIModerationCategory]
 
@@ -52,6 +53,7 @@ export const JobName = {
   TRANSCODING: 'TRANSCODING',
   NSFW_MODERATING: 'NSFW_MODERATING',
   VIOLENCE_MODERATING: 'VIOLENCE_MODERATING',
+  AUDIO_MODERATING: 'AUDIO_MODERATING',
 } as const
 export type JobName = (typeof JobName)[keyof typeof JobName]
 
@@ -68,6 +70,7 @@ export const WorkerType = {
   VIDEO_TRANSCODER: 'VIDEO_TRANSCODER',
   NSFW_MODERATOR: 'NSFW_MODERATOR',
   VIOLENCE_MODERATOR: 'VIOLENCE_MODERATOR',
+  AUDIO_MODERATOR: 'AUDIO_MODERATOR',
   VIDEO_EMBEDDING: 'VIDEO_EMBEDDING',
   WEB_WORKER: 'WEB_WORKER',
   EMAIL_WORKER: 'EMAIL_WORKER',
@@ -212,6 +215,7 @@ export const JOB_NAME_LABEL: Record<JobName, string> = {
   TRANSCODING: 'Chuyển mã HLS',
   NSFW_MODERATING: 'Kiểm duyệt NSFW',
   VIOLENCE_MODERATING: 'Kiểm duyệt bạo lực',
+  AUDIO_MODERATING: 'Kiểm duyệt âm thanh',
 }
 
 export const JOB_STATUS_META: Record<JobStatus, EnumMeta> = {
@@ -226,6 +230,7 @@ export const WORKER_TYPE_LABEL: Record<WorkerType, string> = {
   VIDEO_TRANSCODER: 'Xử lý video (HLS)',
   NSFW_MODERATOR: 'Kiểm duyệt NSFW',
   VIOLENCE_MODERATOR: 'Kiểm duyệt bạo lực',
+  AUDIO_MODERATOR: 'Kiểm duyệt âm thanh',
   VIDEO_EMBEDDING: 'Đồng bộ Embedding',
   WEB_WORKER: 'Web Worker',
   EMAIL_WORKER: 'Email Worker',
@@ -240,6 +245,7 @@ export const WORKER_STATUS_META: Record<WorkerStatus, EnumMeta> = {
 export const AI_CATEGORY_LABEL: Record<AIModerationCategory, string> = {
   NSFW: 'Nội dung nhạy cảm (NSFW)',
   VIOLENCE: 'Hành vi bạo lực (Violence)',
+  AUDIO: 'Âm thanh & lời thoại (Audio)',
 }
 
 export const AI_STATUS_META: Record<AIModerationStatus, EnumMeta> = {
