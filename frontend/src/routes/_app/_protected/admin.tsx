@@ -67,7 +67,6 @@ import {
   CardHeader,
   ConfirmDialog,
   DataTable,
-  Drawer,
   FormField,
   Input,
   Modal,
@@ -1161,14 +1160,15 @@ function AdminPage() {
         onClose={() => setDeleteLabelTarget(null)}
       />
 
-      <Drawer
+      <Modal
         open={Boolean(selectedUserId)}
         title="Chi tiết tài khoản"
-        subtitle={
+        description={
           userDetailsQuery.data
             ? `@${userDetailsQuery.data.user.username}`
             : undefined
         }
+        size="xl"
         onClose={() => setSelectedUserId(null)}
       >
         {userDetailsQuery.isLoading ? (
@@ -1351,7 +1351,7 @@ function AdminPage() {
             </section>
           </div>
         ) : null}
-      </Drawer>
+      </Modal>
     </div>
   )
 }
