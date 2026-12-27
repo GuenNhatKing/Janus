@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, Query, status
@@ -21,6 +21,7 @@ from app.core.enums import (
 from app.core.messages import AdminMessage, VideoMessage
 from app.models.user import User
 from app.schemas.admin import (
+    AdminAnalyticsResponse,
     AdminDashboardStatsResponse,
     AdminJobAIModerationResponse,
     AdminJobBulkRetryRequest,
@@ -66,7 +67,6 @@ async def _get_admin_user_responses(
     ]
 
 
-
 @router.get(
     "/dashboard/stats",
     response_model=AdminDashboardStatsResponse,
@@ -79,6 +79,21 @@ async def get_admin_dashboard_stats(
 ) -> AdminDashboardStatsResponse:
     result = await admin_service.get_dashboard_stats()
     return AdminDashboardStatsResponse(**result)
+
+
+@router.get(
+    "/analytics",
+    response_model=AdminAnalyticsResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Lấy thống kê và phân tích hệ thống",
+)
+async def get_admin_analytics(
+    admin_service: Annotated[AdminService, Depends(get_admin_service)],
+    current_admin: Annotated[User, Depends(get_current_admin)],
+    period: Annotated[Literal["day", "week", "month", "year"], Query()] = "day",
+) -> AdminAnalyticsResponse:
+    result = await admin_service.get_analytics(period)
+    return AdminAnalyticsResponse(**result)
 
 
 @router.get(

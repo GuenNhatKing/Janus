@@ -12,6 +12,8 @@ import type {
 import type { LabelCreatePayload, LabelResponse, LabelUpdatePayload } from '@/features/labels/types'
 import type {
   AdminDashboardStatsResponse,
+  AdminAnalyticsPeriod,
+  AdminAnalyticsResponse,
   AdminJobBulkRetryPayload,
   AdminJobBulkRetryResponse,
   AdminJobDetailResponse,
@@ -26,6 +28,7 @@ import type {
 export const adminKeys = {
   all: ['admin'] as const,
   stats: ['admin', 'stats'] as const,
+  analytics: (period: AdminAnalyticsPeriod) => ['admin', 'analytics', period] as const,
   workers: (params: Record<string, unknown>) => ['admin', 'workers', params] as const,
   users: (params: Record<string, unknown>) => ['admin', 'users', params] as const,
   userDetails: (userId: string, page: number) => ['admin', 'users', userId, 'details', page] as const,
@@ -37,6 +40,9 @@ export const adminKeys = {
 export const adminApi = {
   getStats() {
     return apiGet<AdminDashboardStatsResponse>('/admin/dashboard/stats')
+  },
+  getAnalytics(period: AdminAnalyticsPeriod) {
+    return apiGet<AdminAnalyticsResponse>('/admin/analytics', { period })
   },
   listWorkers(params?: { worker_type?: WorkerType; status?: WorkerStatus }) {
     return apiGet<AdminWorkerListResponse>('/admin/workers', params)

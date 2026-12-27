@@ -145,6 +145,59 @@ export interface AdminDashboardStatsResponse {
   moderators: ModeratorActivityStats[]
 }
 
+export type AdminAnalyticsPeriod = 'day' | 'week' | 'month' | 'year'
+
+export interface AdminAnalyticsSeriesPoint {
+  period_start: string
+  videos_created: number
+  videos_published: number
+  users_registered: number
+  active_viewers: number
+  views: number
+  qualified_views: number
+  likes: number
+  comments: number
+  follows: number
+  ai_allow: number
+  ai_review: number
+  ai_block: number
+  ai_failed: number
+  moderator_approved: number
+  moderator_rejected: number
+}
+
+export interface AdminAnalyticsResponse {
+  period: AdminAnalyticsPeriod
+  from_date: string
+  to_date: string
+  series: AdminAnalyticsSeriesPoint[]
+  totals: AdminAnalyticsSeriesPoint
+  average_videos_per_active_user: number
+  top_labels: { id: string; name: string; score: number }[]
+  top_videos: { id: string; caption: string | null; score: number }[]
+  top_users_by_followers: {
+    id: string
+    username: string
+    display_name: string
+    value: number
+  }[]
+  top_users_by_interactions: {
+    id: string
+    username: string
+    display_name: string
+    value: number
+  }[]
+  system_health: {
+    online_workers: number
+    total_workers: number
+    pending_jobs: number
+    running_jobs: number
+    failed_jobs: number
+    published_videos_without_embeddings: number
+    embedding_coverage_percent: number
+  }
+}
+
 export interface AuditLogResponse {
   id: string
   actor_id: string

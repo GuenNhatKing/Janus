@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
@@ -19,16 +20,25 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.enums import (
+    AIModerationCategory,
+    AIModerationStatus,
     AuditAction,
     AuditTargetType,
     ModerationStatus,
     UserRole,
     VideoStatus,
+    VideoTrackingActionType,
     VideoViolationType,
 )
+from app.models.ai_moderation import AIModeration
 from app.models.audit_log import AuditLog
+from app.models.label import Label
+from app.models.moderation_review import ModerationReview
 from app.models.user import User
+from app.models.user_follow import UserFollow
 from app.models.video import Video
+from app.models.video_label import VideoLabel
+from app.models.video_tracking_log import VideoTrackingLog
 
 ADMIN_DATA = make_user_data("adminuser", "admin@example.com", "Admin User")
 SUPER_ADMIN_DATA = make_user_data("superadmin", "super@example.com", "Super Admin")
@@ -53,10 +63,14 @@ async def test_admin_dashboard_and_audit_logs_auth_and_permissions(
 
     # Chưa đăng nhập -> 401
     assert (await client.get(f"{ADMIN_PREFIX}/dashboard/stats")).status_code == 401
+    assert (await client.get(f"{ADMIN_PREFIX}/analytics")).status_code == 401
     assert (await client.get(f"{ADMIN_PREFIX}/audit-logs")).status_code == 401
 
     # USER và MODERATOR không có quyền admin -> 403
     for headers in (user_headers, mod_headers):
+        assert (
+            await client.get(f"{ADMIN_PREFIX}/analytics", headers=headers)
+        ).status_code == 403
         assert (
             await client.get(f"{ADMIN_PREFIX}/dashboard/stats", headers=headers)
         ).status_code == 403
@@ -72,6 +86,158 @@ async def test_admin_dashboard_and_audit_logs_auth_and_permissions(
         assert (
             await client.get(f"{ADMIN_PREFIX}/audit-logs", headers=headers)
         ).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_admin_analytics_day_aggregates_video_moderation_and_views(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    admin_headers, admin_id = await register_and_login(
+        client,
+        db_session,
+        ADMIN_DATA,
+    )
+    owner_headers, owner_id = await register_and_login(client, db_session, USER_1_DATA)
+    _, moderator_id = await register_and_login(
+        client,
+        db_session,
+        MOD_DATA,
+    )
+    _, viewer_id = await register_and_login(
+        client,
+        db_session,
+        USER_2_DATA,
+    )
+    await set_user_role(db_session, UUID(admin_id), UserRole.ADMIN)
+    await set_user_role(db_session, UUID(moderator_id), UserRole.MODERATOR)
+
+    video_id = await create_video_id(client, owner_headers, caption="Analytics video")
+    await set_video_status(db_session, video_id, VideoStatus.PUBLISHED)
+    video = await db_session.get(Video, video_id)
+    now = datetime.now(timezone.utc)
+    video.published_at = now
+    video.video_duration_ms = 10_000
+    label = Label(name="Analytics", slug="analytics")
+    db_session.add(label)
+    await db_session.flush()
+    db_session.add_all(
+        [
+            VideoLabel(video_id=video_id, label_id=label.id),
+            UserFollow(follower_id=UUID(viewer_id), following_id=UUID(owner_id)),
+            AIModeration(
+                video_id=video_id,
+                category=AIModerationCategory.NSFW,
+                status=AIModerationStatus.REVIEW,
+                max_score=Decimal("0.5"),
+                review_threshold=Decimal("0.3"),
+                block_threshold=Decimal("0.8"),
+                model_version="analytics-test",
+                created_at=now,
+            ),
+            AIModeration(
+                video_id=video_id,
+                category=AIModerationCategory.VIOLENCE,
+                status=AIModerationStatus.ALLOW,
+                max_score=Decimal("0.1"),
+                review_threshold=Decimal("0.3"),
+                block_threshold=Decimal("0.8"),
+                model_version="analytics-allow",
+                created_at=now,
+            ),
+            AIModeration(
+                video_id=video_id,
+                category=AIModerationCategory.AUDIO,
+                status=AIModerationStatus.BLOCK,
+                max_score=Decimal("0.9"),
+                review_threshold=Decimal("0.3"),
+                block_threshold=Decimal("0.8"),
+                model_version="analytics-block",
+                created_at=now,
+            ),
+            AIModeration(
+                video_id=video_id,
+                category=AIModerationCategory.OCR,
+                status=AIModerationStatus.FAILED,
+                max_score=None,
+                review_threshold=Decimal("0.3"),
+                block_threshold=Decimal("0.8"),
+                model_version="analytics-failed",
+                created_at=now,
+            ),
+            ModerationReview(
+                video_id=video_id,
+                moderator_id=UUID(moderator_id),
+                status=ModerationStatus.APPROVE,
+                created_at=now,
+            ),
+            ModerationReview(
+                video_id=video_id,
+                moderator_id=UUID(moderator_id),
+                status=ModerationStatus.REJECT,
+                created_at=now,
+            ),
+            VideoTrackingLog(
+                event_id=uuid4(),
+                user_id=UUID(viewer_id),
+                video_id=video_id,
+                action_type=VideoTrackingActionType.VIEW,
+                watch_time=5_000,
+                replay_count=0,
+                created_at=now,
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    response = await client.get(
+        f"{ADMIN_PREFIX}/analytics",
+        params={"period": "day"},
+        headers=admin_headers,
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body["series"]) == 30
+    assert body["totals"]["videos_created"] == 1
+    assert body["totals"]["videos_published"] == 1
+    assert body["totals"]["active_viewers"] == 1
+    assert body["totals"]["views"] == 1
+    assert body["totals"]["qualified_views"] == 1
+    assert body["totals"]["ai_allow"] == 1
+    assert body["totals"]["ai_review"] == 1
+    assert body["totals"]["ai_block"] == 1
+    assert body["totals"]["ai_failed"] == 1
+    assert body["totals"]["moderator_approved"] == 1
+    assert body["totals"]["moderator_rejected"] == 1
+    assert body["average_videos_per_active_user"] == 1
+    assert body["top_videos"][0]["id"] == str(video_id)
+    assert body["top_labels"][0]["name"] == label.name
+    assert body["top_labels"][0]["score"] == 1
+    assert body["top_users_by_interactions"][0]["id"] == viewer_id
+    assert body["top_users_by_followers"][0]["id"] == owner_id
+    assert body["system_health"]["published_videos_without_embeddings"] == 1
+    assert body["system_health"]["embedding_coverage_percent"] == 0
+    assert await db_session.get(User, UUID(viewer_id)) is not None
+
+    for period, expected_points in (
+        ("week", 12),
+        ("month", 12),
+        ("year", 5),
+    ):
+        period_response = await client.get(
+            f"{ADMIN_PREFIX}/analytics",
+            params={"period": period},
+            headers=admin_headers,
+        )
+        assert period_response.status_code == 200
+        assert len(period_response.json()["series"]) == expected_points
+
+    invalid_period = await client.get(
+        f"{ADMIN_PREFIX}/analytics",
+        params={"period": "decade"},
+        headers=admin_headers,
+    )
+    assert invalid_period.status_code == 422
 
 
 @pytest.mark.asyncio

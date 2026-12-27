@@ -49,6 +49,7 @@ import { labelsApi } from '@/features/labels/api'
 import { labelKeys } from '@/features/labels/hooks'
 import type { LabelResponse } from '@/features/labels/types'
 import { adminApi, adminKeys } from '@/features/admin/api'
+import { AdminAnalyticsPanel } from '@/features/admin/components/AdminAnalyticsPanel'
 import { labelFormSchema } from '@/features/admin/schemas'
 import type {
   AdminJobBulkRetryPayload,
@@ -88,11 +89,12 @@ const AdminTab = {
   JOBS: 'jobs',
   WORKERS: 'workers',
   AUDIT: 'audit',
+  ANALYTICS: 'analytics',
 } as const
 type AdminTab = (typeof AdminTab)[keyof typeof AdminTab]
 
 const searchSchema = z.object({
-  tab: z.enum(['overview', 'users', 'labels', 'jobs', 'workers', 'audit']).optional(),
+  tab: z.enum(['overview', 'users', 'labels', 'jobs', 'workers', 'audit', 'analytics']).optional(),
   page: pageParamSchema.optional(),
 })
 
@@ -608,8 +610,11 @@ function AdminPage() {
           { id: AdminTab.JOBS, label: 'Background & AI Jobs' },
           { id: AdminTab.WORKERS, label: 'Workers' },
           { id: AdminTab.AUDIT, label: 'Nhật ký hệ thống' },
+          { id: AdminTab.ANALYTICS, label: 'Phân tích' },
         ]}
       />
+
+      {tab === AdminTab.ANALYTICS && <AdminAnalyticsPanel />}
 
       {tab === AdminTab.OVERVIEW && (
         statsQuery.isLoading ? (

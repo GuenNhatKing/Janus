@@ -1,12 +1,14 @@
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import and_, case, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import ColumnElement, Select
 
 from app.core.config import settings
-from app.core.constants import VIDEO_PROCESSING_TASK
+from app.core.constants import VIDEO_PROCESSING_TASK, VIETNAM_TIMEZONE
 from app.core.enums import (
     AIModerationStatus,
     AppealStatus,
@@ -14,12 +16,15 @@ from app.core.enums import (
     AuditTargetType,
     JobName,
     JobStatus,
+    ModerationStatus,
     NotificationCategory,
     NotificationType,
     OutboxEventStatus,
     ReportStatus,
     UserRole,
     VideoStatus,
+    VideoTrackingActionType,
+    VideoVisibility,
     WorkerStatus,
     WorkerType,
 )
@@ -35,6 +40,8 @@ from app.core.messages import VideoMessage
 from app.models.ai_moderation import AIModeration
 from app.models.ai_moderation_evidence import AIModerationEvidence
 from app.models.audit_log import AuditLog
+from app.models.label import Label
+from app.models.moderation_review import ModerationReview
 from app.models.outbox_event import OutboxEvent
 from app.models.user import User
 from app.models.user_follow import UserFollow
@@ -44,9 +51,12 @@ from app.models.video_appeal import VideoAppeal
 from app.models.video_bookmark import VideoBookmark
 from app.models.video_comment import VideoComment
 from app.models.video_comment_report import VideoCommentReport
+from app.models.video_embedding import VideoEmbedding
 from app.models.video_job import VideoJob
+from app.models.video_label import VideoLabel
 from app.models.video_like import VideoLike
 from app.models.video_report import VideoReport
+from app.models.video_tracking_log import VideoTrackingLog
 from app.repositories.ai_moderation import AIModerationRepository
 from app.repositories.audit_log import AuditLogRepository
 from app.repositories.base import Page
@@ -70,6 +80,63 @@ from app.services.redis_services import RedisService
 from app.services.storage_services import StorageService
 from app.services.video_tracking_services import VideoFeedIndexService
 from app.services.worker_heartbeat_services import resolve_worker_node_online_state
+
+
+def _shift_month_start(value: datetime, months: int) -> datetime:
+    month_index = value.year * 12 + value.month - 1 + months
+    year, month = divmod(month_index, 12)
+    return value.replace(year=year, month=month + 1, day=1)
+
+
+def _analytics_buckets(
+    period: str,
+    now: datetime,
+) -> list[tuple[datetime, datetime]]:
+    if period == "day":
+        current_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        first_start = current_start - timedelta(days=29)
+        return [
+            (
+                first_start + timedelta(days=index),
+                first_start + timedelta(days=index + 1),
+            )
+            for index in range(30)
+        ]
+
+    if period == "week":
+        current_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        current_start -= timedelta(days=current_start.weekday())
+        first_start = current_start - timedelta(weeks=11)
+        return [
+            (
+                first_start + timedelta(weeks=index),
+                first_start + timedelta(weeks=index + 1),
+            )
+            for index in range(12)
+        ]
+
+    if period == "month":
+        current_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        first_start = _shift_month_start(current_start, -11)
+        starts = [_shift_month_start(first_start, index) for index in range(12)]
+        return [(start, _shift_month_start(start, 1)) for start in starts]
+
+    current_start = now.replace(
+        month=1,
+        day=1,
+        hour=0,
+        minute=0,
+        second=0,
+        microsecond=0,
+    )
+    first_start = current_start.replace(year=current_start.year - 4)
+    return [
+        (
+            first_start.replace(year=first_start.year + index),
+            first_start.replace(year=first_start.year + index + 1),
+        )
+        for index in range(5)
+    ]
 
 
 class AdminService:
@@ -113,18 +180,14 @@ class AdminService:
 
     async def get_dashboard_stats(self) -> dict[str, object]:
         return {
-            "total_users": await self.user_repo.count(
-                [User.deleted_at.is_(None)]
-            ),
+            "total_users": await self.user_repo.count([User.deleted_at.is_(None)]),
             "active_users": await self.user_repo.count(
                 [
                     User.deleted_at.is_(None),
                     User.is_active.is_(True),
                 ]
             ),
-            "total_videos": await self.video_repo.count(
-                [Video.deleted_at.is_(None)]
-            ),
+            "total_videos": await self.video_repo.count([Video.deleted_at.is_(None)]),
             "published_videos": await self.video_repo.count(
                 [
                     Video.deleted_at.is_(None),
@@ -147,9 +210,417 @@ class AdminService:
                 [VideoAppeal.status == AppealStatus.OPEN]
             ),
             "moderators": [
-                asdict(stats)
-                for stats in await self.audit_repo.get_moderator_stats()
+                asdict(stats) for stats in await self.audit_repo.get_moderator_stats()
             ],
+        }
+
+    async def get_analytics(self, period: str) -> dict[str, object]:
+        now = datetime.now(VIETNAM_TIMEZONE)
+        local_buckets = _analytics_buckets(period, now)
+        from_date = local_buckets[0][0]
+        utc_from_date = from_date.astimezone(timezone.utc)
+        utc_now = now.astimezone(timezone.utc)
+        buckets = [
+            (start.astimezone(timezone.utc), end.astimezone(timezone.utc))
+            for start, end in local_buckets
+        ]
+        series = [
+            {
+                "period_start": start,
+                "videos_created": 0,
+                "videos_published": 0,
+                "users_registered": 0,
+                "active_viewers": 0,
+                "views": 0,
+                "qualified_views": 0,
+                "likes": 0,
+                "comments": 0,
+                "follows": 0,
+                "ai_allow": 0,
+                "ai_review": 0,
+                "ai_block": 0,
+                "ai_failed": 0,
+                "moderator_approved": 0,
+                "moderator_rejected": 0,
+            }
+            for start, _ in local_buckets
+        ]
+        metric_names = tuple(key for key in series[0] if key != "period_start")
+
+        def period_index(column: ColumnElement[Any]) -> ColumnElement[Any]:
+            return case(
+                *[
+                    (and_(column >= start, column < end), index)
+                    for index, (start, end) in enumerate(buckets)
+                ],
+                else_=None,
+            )
+
+        async def apply_grouped_counts(
+            statement: Select[Any],
+            fields: tuple[str, ...],
+        ) -> None:
+            result = await self.db.execute(statement)
+            for row in result.all():
+                index = int(row[0])
+                for field, value in zip(fields, row[1:], strict=True):
+                    series[index][field] = int(value or 0)
+
+        created_bucket = period_index(Video.created_at)
+        await apply_grouped_counts(
+            select(created_bucket, func.count(Video.id))
+            .where(
+                Video.created_at >= utc_from_date,
+                Video.created_at < utc_now,
+                Video.deleted_at.is_(None),
+            )
+            .group_by(created_bucket),
+            ("videos_created",),
+        )
+
+        published_bucket = period_index(Video.published_at)
+        await apply_grouped_counts(
+            select(published_bucket, func.count(Video.id))
+            .where(
+                Video.published_at >= utc_from_date,
+                Video.published_at < utc_now,
+                Video.deleted_at.is_(None),
+            )
+            .group_by(published_bucket),
+            ("videos_published",),
+        )
+
+        users_bucket = period_index(User.created_at)
+        await apply_grouped_counts(
+            select(users_bucket, func.count(User.id))
+            .where(
+                User.created_at >= utc_from_date,
+                User.created_at < utc_now,
+                User.deleted_at.is_(None),
+            )
+            .group_by(users_bucket),
+            ("users_registered",),
+        )
+
+        ai_bucket = period_index(AIModeration.created_at)
+        ai_status_fields = (
+            ("ai_allow", AIModerationStatus.ALLOW),
+            ("ai_review", AIModerationStatus.REVIEW),
+            ("ai_block", AIModerationStatus.BLOCK),
+            ("ai_failed", AIModerationStatus.FAILED),
+        )
+        await apply_grouped_counts(
+            select(
+                ai_bucket,
+                *[
+                    func.sum(case((AIModeration.status == status, 1), else_=0))
+                    for _, status in ai_status_fields
+                ],
+            )
+            .where(
+                AIModeration.created_at >= utc_from_date,
+                AIModeration.created_at < utc_now,
+            )
+            .group_by(ai_bucket),
+            tuple(field for field, _ in ai_status_fields),
+        )
+
+        review_bucket = period_index(ModerationReview.created_at)
+        review_status_fields = (
+            ("moderator_approved", ModerationStatus.APPROVE),
+            ("moderator_rejected", ModerationStatus.REJECT),
+        )
+        await apply_grouped_counts(
+            select(
+                review_bucket,
+                *[
+                    func.sum(case((ModerationReview.status == status, 1), else_=0))
+                    for _, status in review_status_fields
+                ],
+            )
+            .where(
+                ModerationReview.created_at >= utc_from_date,
+                ModerationReview.created_at < utc_now,
+            )
+            .group_by(review_bucket),
+            tuple(field for field, _ in review_status_fields),
+        )
+
+        tracking_bucket = period_index(VideoTrackingLog.created_at)
+        action_fields = (
+            ("views", VideoTrackingActionType.VIEW),
+            ("likes", VideoTrackingActionType.LIKE),
+            ("comments", VideoTrackingActionType.COMMENT),
+            ("follows", VideoTrackingActionType.FOLLOW),
+        )
+        await apply_grouped_counts(
+            select(
+                tracking_bucket,
+                *[
+                    func.sum(case((VideoTrackingLog.action_type == action, 1), else_=0))
+                    for _, action in action_fields
+                ],
+                func.count(
+                    func.distinct(
+                        case(
+                            (
+                                VideoTrackingLog.action_type
+                                == VideoTrackingActionType.VIEW,
+                                VideoTrackingLog.user_id,
+                            ),
+                            else_=None,
+                        )
+                    )
+                ),
+            )
+            .where(
+                VideoTrackingLog.created_at >= utc_from_date,
+                VideoTrackingLog.created_at < utc_now,
+            )
+            .group_by(tracking_bucket),
+            (
+                *(field for field, _ in action_fields),
+                "active_viewers",
+            ),
+        )
+
+        qualified_bucket = period_index(VideoTrackingLog.created_at)
+        qualified_view = and_(
+            VideoTrackingLog.action_type == VideoTrackingActionType.VIEW,
+            Video.video_duration_ms.is_not(None),
+            Video.video_duration_ms > 0,
+            VideoTrackingLog.watch_time >= Video.video_duration_ms * 0.3,
+        )
+        await apply_grouped_counts(
+            select(
+                qualified_bucket,
+                func.sum(case((qualified_view, 1), else_=0)),
+            )
+            .join(Video, Video.id == VideoTrackingLog.video_id)
+            .where(
+                VideoTrackingLog.created_at >= utc_from_date,
+                VideoTrackingLog.created_at < utc_now,
+                VideoTrackingLog.video_id.is_not(None),
+            )
+            .group_by(qualified_bucket),
+            ("qualified_views",),
+        )
+
+        total_active_viewers = await self.db.scalar(
+            select(func.count(func.distinct(VideoTrackingLog.user_id))).where(
+                VideoTrackingLog.action_type == VideoTrackingActionType.VIEW,
+                VideoTrackingLog.created_at >= utc_from_date,
+                VideoTrackingLog.created_at < utc_now,
+            )
+        )
+        watched_videos_by_user = (
+            select(
+                VideoTrackingLog.user_id,
+                func.count(func.distinct(VideoTrackingLog.video_id)).label(
+                    "video_count"
+                ),
+            )
+            .where(
+                VideoTrackingLog.action_type == VideoTrackingActionType.VIEW,
+                VideoTrackingLog.video_id.is_not(None),
+                VideoTrackingLog.created_at >= utc_from_date,
+                VideoTrackingLog.created_at < utc_now,
+            )
+            .group_by(VideoTrackingLog.user_id)
+            .subquery()
+        )
+        average_videos_per_active_user = await self.db.scalar(
+            select(func.avg(watched_videos_by_user.c.video_count))
+        )
+
+        interaction_score = case(
+            (VideoTrackingLog.action_type == VideoTrackingActionType.VIEW, 1),
+            (VideoTrackingLog.action_type == VideoTrackingActionType.LIKE, 3),
+            (VideoTrackingLog.action_type == VideoTrackingActionType.COMMENT, 5),
+            (VideoTrackingLog.action_type == VideoTrackingActionType.FOLLOW, 8),
+            else_=0,
+        )
+        top_labels_result = await self.db.execute(
+            select(
+                Label.id,
+                Label.name,
+                func.sum(interaction_score).label("score"),
+            )
+            .select_from(VideoTrackingLog)
+            .join(Video, Video.id == VideoTrackingLog.video_id)
+            .join(VideoLabel, VideoLabel.video_id == Video.id)
+            .join(Label, Label.id == VideoLabel.label_id)
+            .where(
+                VideoTrackingLog.created_at >= utc_from_date,
+                VideoTrackingLog.created_at < utc_now,
+                Video.deleted_at.is_(None),
+                Video.visibility == VideoVisibility.PUBLIC,
+                Video.status == VideoStatus.PUBLISHED,
+            )
+            .group_by(Label.id, Label.name)
+            .order_by(func.sum(interaction_score).desc(), Label.name.asc())
+            .limit(10)
+        )
+        top_videos_result = await self.db.execute(
+            select(
+                Video.id,
+                Video.caption,
+                func.sum(interaction_score).label("score"),
+            )
+            .select_from(VideoTrackingLog)
+            .join(Video, Video.id == VideoTrackingLog.video_id)
+            .where(
+                VideoTrackingLog.created_at >= utc_from_date,
+                VideoTrackingLog.created_at < utc_now,
+                Video.deleted_at.is_(None),
+                Video.visibility == VideoVisibility.PUBLIC,
+                Video.status == VideoStatus.PUBLISHED,
+            )
+            .group_by(Video.id, Video.caption)
+            .order_by(func.sum(interaction_score).desc(), Video.id.asc())
+            .limit(10)
+        )
+        top_users_by_interactions_result = await self.db.execute(
+            select(
+                User.id,
+                User.username,
+                User.display_name,
+                func.sum(interaction_score).label("value"),
+            )
+            .select_from(VideoTrackingLog)
+            .join(User, User.id == VideoTrackingLog.user_id)
+            .where(
+                VideoTrackingLog.created_at >= utc_from_date,
+                VideoTrackingLog.created_at < utc_now,
+                User.deleted_at.is_(None),
+            )
+            .group_by(User.id, User.username, User.display_name)
+            .order_by(func.sum(interaction_score).desc(), User.username.asc())
+            .limit(10)
+        )
+        top_users_by_followers_result = await self.db.execute(
+            select(
+                User.id,
+                User.username,
+                User.display_name,
+                func.count(UserFollow.follower_id).label("value"),
+            )
+            .select_from(User)
+            .join(UserFollow, UserFollow.following_id == User.id)
+            .where(User.deleted_at.is_(None))
+            .group_by(User.id, User.username, User.display_name)
+            .order_by(func.count(UserFollow.follower_id).desc(), User.username.asc())
+            .limit(10)
+        )
+
+        worker_nodes = await self.worker_node_repo.list_all()
+        online_workers = sum(
+            resolve_worker_node_online_state(
+                node=node,
+                now=now,
+                timeout_seconds=settings.worker_heartbeat_timeout_seconds,
+            )[1]
+            for node in worker_nodes
+        )
+        pending_jobs = await self.db.scalar(
+            select(func.count())
+            .select_from(VideoJob)
+            .where(VideoJob.status == JobStatus.PENDING)
+        )
+        running_jobs = await self.db.scalar(
+            select(func.count())
+            .select_from(VideoJob)
+            .where(VideoJob.status == JobStatus.RUNNING)
+        )
+        failed_jobs = await self.db.scalar(
+            select(func.count())
+            .select_from(VideoJob)
+            .where(VideoJob.status == JobStatus.FAILED)
+        )
+        published_videos = await self.db.scalar(
+            select(func.count())
+            .select_from(Video)
+            .where(
+                Video.deleted_at.is_(None),
+                Video.status == VideoStatus.PUBLISHED,
+            )
+        )
+        published_embeddings = await self.db.scalar(
+            select(func.count())
+            .select_from(VideoEmbedding)
+            .join(Video, Video.id == VideoEmbedding.video_id)
+            .where(
+                Video.deleted_at.is_(None),
+                Video.status == VideoStatus.PUBLISHED,
+                VideoEmbedding.model_name == settings.embedding_model_name,
+            )
+        )
+        published_videos_count = int(published_videos or 0)
+        published_embeddings_count = int(published_embeddings or 0)
+
+        totals: dict[str, object] = {
+            "period_start": from_date,
+            **{
+                field: sum(int(point[field]) for point in series)
+                for field in metric_names
+            },
+            "active_viewers": int(total_active_viewers or 0),
+        }
+        return {
+            "period": period,
+            "from_date": from_date,
+            "to_date": now,
+            "series": series,
+            "totals": totals,
+            "average_videos_per_active_user": round(
+                float(average_videos_per_active_user or 0),
+                2,
+            ),
+            "top_labels": [
+                {"id": row.id, "name": row.name, "score": float(row.score or 0)}
+                for row in top_labels_result
+            ],
+            "top_videos": [
+                {"id": row.id, "caption": row.caption, "score": float(row.score or 0)}
+                for row in top_videos_result
+            ],
+            "top_users_by_followers": [
+                {
+                    "id": row.id,
+                    "username": row.username,
+                    "display_name": row.display_name,
+                    "value": float(row.value or 0),
+                }
+                for row in top_users_by_followers_result
+            ],
+            "top_users_by_interactions": [
+                {
+                    "id": row.id,
+                    "username": row.username,
+                    "display_name": row.display_name,
+                    "value": float(row.value or 0),
+                }
+                for row in top_users_by_interactions_result
+            ],
+            "system_health": {
+                "online_workers": int(online_workers),
+                "total_workers": len(worker_nodes),
+                "pending_jobs": int(pending_jobs or 0),
+                "running_jobs": int(running_jobs or 0),
+                "failed_jobs": int(failed_jobs or 0),
+                "published_videos_without_embeddings": max(
+                    published_videos_count - published_embeddings_count,
+                    0,
+                ),
+                "embedding_coverage_percent": (
+                    round(
+                        published_embeddings_count / published_videos_count * 100,
+                        2,
+                    )
+                    if published_videos_count
+                    else 100.0
+                ),
+            },
         }
 
     async def list_audit_logs(
@@ -249,8 +720,9 @@ class AdminService:
                 .scalar_subquery(),
                 0,
             ).label("video_views"),
-            count_rows(Video, Video.owner_id == user_id, Video.deleted_at.is_not(None))
-            .label("deleted_videos"),
+            count_rows(
+                Video, Video.owner_id == user_id, Video.deleted_at.is_not(None)
+            ).label("deleted_videos"),
             (
                 select(func.count())
                 .select_from(VideoLike)
@@ -366,8 +838,7 @@ class AdminService:
             if actor.id != user.id or actor.role != UserRole.SUPER_ADMIN:
                 raise PermissionDeniedException()
             if (
-                update_data.get("role", UserRole.SUPER_ADMIN)
-                != UserRole.SUPER_ADMIN
+                update_data.get("role", UserRole.SUPER_ADMIN) != UserRole.SUPER_ADMIN
                 or update_data.get("is_active", True) is False
             ):
                 raise PermissionDeniedException()
@@ -608,10 +1079,7 @@ class AdminService:
                     ),
                     None,
                 )
-                if (
-                    moderation is None
-                    or moderation.status != AIModerationStatus.FAILED
-                ):
+                if moderation is None or moderation.status != AIModerationStatus.FAILED:
                     raise AdminJobRetryNotAllowedException()
 
                 await self.db.execute(
@@ -783,9 +1251,7 @@ class AdminService:
                     ):
                         continue
 
-                    await self.outbox_repo.expire_if_active(
-                        job.active_outbox_event_id
-                    )
+                    await self.outbox_repo.expire_if_active(job.active_outbox_event_id)
                     moderation_ids_to_clear.append(moderation.id)
                     moderation.status = AIModerationStatus.PENDING
                     moderation.max_score = None
@@ -925,10 +1391,7 @@ class AdminService:
                 }
             )
 
-        by_type = [
-            {"worker_type": item, **counts_by_type[item]}
-            for item in WorkerType
-        ]
+        by_type = [{"worker_type": item, **counts_by_type[item]} for item in WorkerType]
         return {
             "heartbeat_interval_seconds": interval_seconds,
             "heartbeat_timeout_seconds": timeout_seconds,

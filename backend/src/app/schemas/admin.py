@@ -165,7 +165,6 @@ class AdminJobBulkRetryResponse(BaseModel):
     job_ids: list[UUID]
 
 
-
 class ModeratorActivityStatsResponse(BaseModel):
     moderator_id: UUID
     moderator_username: str
@@ -193,6 +192,68 @@ class AdminDashboardStatsResponse(BaseModel):
     open_comment_reports: int
     open_appeals: int
     moderators: list[ModeratorActivityStatsResponse]
+
+
+class AdminAnalyticsSeriesPoint(BaseModel):
+    period_start: datetime
+    videos_created: int = 0
+    videos_published: int = 0
+    users_registered: int = 0
+    active_viewers: int = 0
+    views: int = 0
+    qualified_views: int = 0
+    likes: int = 0
+    comments: int = 0
+    follows: int = 0
+    ai_allow: int = 0
+    ai_review: int = 0
+    ai_block: int = 0
+    ai_failed: int = 0
+    moderator_approved: int = 0
+    moderator_rejected: int = 0
+
+
+class AdminAnalyticsLabelRank(BaseModel):
+    id: UUID
+    name: str
+    score: float
+
+
+class AdminAnalyticsVideoRank(BaseModel):
+    id: UUID
+    caption: str | None
+    score: float
+
+
+class AdminAnalyticsUserRank(BaseModel):
+    id: UUID
+    username: str
+    display_name: str
+    value: float
+
+
+class AdminAnalyticsSystemHealth(BaseModel):
+    online_workers: int
+    total_workers: int
+    pending_jobs: int
+    running_jobs: int
+    failed_jobs: int
+    published_videos_without_embeddings: int
+    embedding_coverage_percent: float
+
+
+class AdminAnalyticsResponse(BaseModel):
+    period: str
+    from_date: datetime
+    to_date: datetime
+    series: list[AdminAnalyticsSeriesPoint]
+    totals: AdminAnalyticsSeriesPoint
+    average_videos_per_active_user: float
+    top_labels: list[AdminAnalyticsLabelRank]
+    top_videos: list[AdminAnalyticsVideoRank]
+    top_users_by_followers: list[AdminAnalyticsUserRank]
+    top_users_by_interactions: list[AdminAnalyticsUserRank]
+    system_health: AdminAnalyticsSystemHealth
 
 
 class AuditLogResponse(BaseModel):
