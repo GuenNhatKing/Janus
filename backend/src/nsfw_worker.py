@@ -5,6 +5,7 @@ from dataclasses import replace
 from typing import Any
 from uuid import UUID
 
+import torch
 from arq.connections import RedisSettings
 from arq.worker import Retry
 
@@ -37,11 +38,23 @@ logger = logging.getLogger(__name__)
 
 
 async def startup(ctx: dict[str, Any]) -> None:
-    ctx[NSFW_MODERATOR_CONTEXT_KEY] = await asyncio.to_thread(
+    moderator = await asyncio.to_thread(
         NSFWVideoModerator,
         checkpoint_path=CHECKPOINT_PATH,
         model_version=MODEL_VERSION,
         image_threshold=settings.nsfw_image_threshold,
+    )
+    ctx[NSFW_MODERATOR_CONTEXT_KEY] = moderator
+    gpu_name = (
+        torch.cuda.get_device_name(moderator.device)
+        if moderator.device.type == "cuda"
+        else None
+    )
+    logger.info(
+        "NSFW moderator initialized on device=%s gpu=%s model_version=%s",
+        moderator.device,
+        gpu_name or "none",
+        moderator.model_version,
     )
 
 
