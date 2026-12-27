@@ -215,8 +215,7 @@ async def test_admin_analytics_day_aggregates_video_moderation_and_views(
     assert body["top_labels"][0]["score"] == 1
     assert body["top_users_by_interactions"][0]["id"] == viewer_id
     assert body["top_users_by_followers"][0]["id"] == owner_id
-    assert body["system_health"]["published_videos_without_embeddings"] == 1
-    assert body["system_health"]["embedding_coverage_percent"] == 0
+    assert "system_health" not in body
     assert await db_session.get(User, UUID(viewer_id)) is not None
 
     for period, expected_points in (

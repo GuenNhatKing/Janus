@@ -187,15 +187,6 @@ export interface AdminAnalyticsResponse {
     display_name: string
     value: number
   }[]
-  system_health: {
-    online_workers: number
-    total_workers: number
-    pending_jobs: number
-    running_jobs: number
-    failed_jobs: number
-    published_videos_without_embeddings: number
-    embedding_coverage_percent: number
-  }
 }
 
 export interface AuditLogResponse {

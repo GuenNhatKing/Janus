@@ -17,15 +17,17 @@ import {
   StatCard,
 } from '@/components/ui'
 
-const PERIOD_OPTIONS: { value: AdminAnalyticsPeriod; label: string }[] = [
-  { value: 'day', label: 'Theo ngày · 30 ngày gần nhất' },
-  { value: 'week', label: 'Theo tuần · 12 tuần gần nhất' },
-  { value: 'month', label: 'Theo tháng · 12 tháng gần nhất' },
-  { value: 'year', label: 'Theo năm · 5 năm gần nhất' },
+const PERIOD_OPTIONS: { value: AdminAnalyticsPeriod; label: string; range: string }[] = [
+  { value: 'day', label: 'Ngày', range: '30 ngày gần nhất' },
+  { value: 'week', label: 'Tuần', range: '12 tuần gần nhất' },
+  { value: 'month', label: 'Tháng', range: '12 tháng gần nhất' },
+  { value: 'year', label: 'Năm', range: '5 năm gần nhất' },
 ]
 
+type AnalyticsMetric = Exclude<keyof AdminAnalyticsSeriesPoint, 'period_start'>
+
 type ChartMetric = {
-  key: keyof AdminAnalyticsSeriesPoint
+  key: AnalyticsMetric
   label: string
   color: string
 }
@@ -52,53 +54,70 @@ function AnalyticsChart({
   period: AdminAnalyticsPeriod
   metrics: ChartMetric[]
 }) {
-  const maximum = Math.max(
-    1,
-    ...points.flatMap((point) => metrics.map((metric) => Number(point[metric.key]))),
+  const [selectedMetricKey, setSelectedMetricKey] = useState<AnalyticsMetric>(
+    metrics[0]?.key ?? 'videos_created',
   )
+  const selectedMetric = metrics.find((metric) => metric.key === selectedMetricKey) ?? metrics[0]
+
+  if (!selectedMetric) return null
+
+  const maximum = Math.max(1, ...points.map((point) => Number(point[selectedMetric.key])))
 
   return (
     <Card>
-      <CardHeader title={title} description={description} />
-      <CardBody>
-        <div className="mb-3 flex flex-wrap gap-x-4 gap-y-2">
-          {metrics.map((metric) => (
-            <span key={metric.key} className="inline-flex items-center gap-1.5 text-[11px] text-secondary">
-              <span className={`size-2 rounded-full ${metric.color}`} />
-              {metric.label}
-            </span>
-          ))}
-        </div>
-        <div
-          className="flex min-h-48 items-end gap-1 overflow-x-auto pb-2"
-          role="img"
-          aria-label={title}
-        >
-          {points.map((point) => (
-            <div
-              key={point.period_start}
-              className="flex min-w-7 flex-1 flex-col items-center gap-2"
-              title={metrics
-                .map((metric) => `${metric.label}: ${point[metric.key]}`)
-                .join(' · ')}
+      <CardHeader
+        title={title}
+        description={description}
+        actions={
+          <label className="flex items-center gap-2 text-xs text-secondary">
+            <span>Chỉ số</span>
+            <Select
+              className="h-8 w-36 text-xs"
+              value={selectedMetric.key}
+              onChange={(event) => {
+                const metric = metrics.find((item) => item.key === event.target.value)
+                if (metric) setSelectedMetricKey(metric.key)
+              }}
+              aria-label={`Chỉ số biểu đồ: ${title}`}
             >
-              <div className="flex h-40 w-full items-end justify-center gap-0.5">
-                {metrics.map((metric) => {
-                  const value = Number(point[metric.key])
-                  return (
-                    <span
-                      key={metric.key}
-                      className={`w-2 min-w-1.5 rounded-t-sm ${metric.color}`}
-                      style={{ height: `${value ? Math.max((value / maximum) * 100, 2) : 0}%` }}
-                    />
-                  )
-                })}
+              {metrics.map((metric) => (
+                <option key={metric.key} value={metric.key}>
+                  {metric.label}
+                </option>
+              ))}
+            </Select>
+          </label>
+        }
+      />
+      <CardBody>
+        <div
+          className="flex h-48 items-end gap-1 border-b border-border-subtle"
+          role="img"
+          aria-label={`${title}: ${selectedMetric.label}`}
+        >
+          {points.map((point, index) => {
+            const value = Number(point[selectedMetric.key])
+            const showLabel =
+              period !== 'day' || index % 5 === 0 || index === points.length - 1
+
+            return (
+              <div
+                key={point.period_start}
+                className="flex min-w-0 flex-1 flex-col items-center justify-end gap-1.5"
+                title={`${formatBucketLabel(point.period_start, period)} · ${selectedMetric.label}: ${value.toLocaleString('vi-VN')}`}
+              >
+                <div className="flex h-40 w-full items-end justify-center">
+                  <span
+                    className={`w-2/3 max-w-5 rounded-t-sm ${selectedMetric.color}`}
+                    style={{ height: `${value ? Math.max((value / maximum) * 100, 2) : 0}%` }}
+                  />
+                </div>
+                <span className="h-3 whitespace-nowrap text-[10px] text-muted">
+                  {showLabel ? formatBucketLabel(point.period_start, period) : ''}
+                </span>
               </div>
-              <span className="whitespace-nowrap text-[10px] text-muted">
-                {formatBucketLabel(point.period_start, period)}
-              </span>
-            </div>
-          ))}
+            )
+          })}
         </div>
       </CardBody>
     </Card>
@@ -142,6 +161,7 @@ function RankingList({
 
 export function AdminAnalyticsPanel() {
   const [period, setPeriod] = useState<AdminAnalyticsPeriod>('day')
+  const selectedPeriod = PERIOD_OPTIONS.find((option) => option.value === period)
   const analyticsQuery = useQuery({
     queryKey: adminKeys.analytics(period),
     queryFn: () => adminApi.getAnalytics(period),
@@ -155,21 +175,34 @@ export function AdminAnalyticsPanel() {
         <div>
           <h2 className="text-lg font-semibold text-primary">Thống kê & phân tích</h2>
           <p className="mt-1 text-xs text-secondary">
-            Tăng trưởng nội dung, kiểm duyệt, hành vi xem và sức khỏe hệ thống.
+            Tăng trưởng nội dung, kiểm duyệt và hành vi xem.
           </p>
         </div>
-        <Select
-          className="h-9 min-w-56 text-xs"
-          value={period}
-          onChange={(event) => setPeriod(event.target.value as AdminAnalyticsPeriod)}
-          aria-label="Khoảng thời gian thống kê"
-        >
-          {PERIOD_OPTIONS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </Select>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-secondary">Gộp theo</span>
+          <div
+            className="inline-flex items-center gap-0.5 rounded-lg border border-border-subtle bg-surface-1 p-0.5"
+            role="group"
+            aria-label="Gộp thống kê theo khoảng thời gian"
+          >
+            {PERIOD_OPTIONS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => setPeriod(option.value)}
+                aria-pressed={period === option.value}
+                className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
+                  period === option.value
+                    ? 'bg-surface-3 text-primary'
+                    : 'text-secondary hover:text-primary'
+                }`}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+          <span className="text-xs text-muted">{selectedPeriod?.range}</span>
+        </div>
       </div>
 
       {analyticsQuery.isLoading ? (
@@ -248,7 +281,7 @@ export function AdminAnalyticsPanel() {
             />
           </div>
 
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-4 md:grid-cols-2">
             <RankingList
               title="Nhãn nổi bật trong kỳ"
               items={analytics.top_labels.map((item) => ({
@@ -293,23 +326,6 @@ export function AdminAnalyticsPanel() {
             chưa lưu mốc hoàn tất riêng. Tracking được đồng bộ từ hàng đợi nền nên có thể trễ nếu
             web worker chưa xử lý.
           </p>
-
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <StatCard
-              label="Workers trực tuyến"
-              value={`${analytics.system_health.online_workers}/${analytics.system_health.total_workers}`}
-              tone={analytics.system_health.online_workers ? 'success' : 'danger'}
-            />
-            <StatCard label="Job đang chờ" value={analytics.system_health.pending_jobs} tone="warning" />
-            <StatCard label="Job đang chạy" value={analytics.system_health.running_jobs} tone="info" />
-            <StatCard label="Job thất bại" value={analytics.system_health.failed_jobs} tone="danger" />
-            <StatCard
-              label="Độ phủ embedding"
-              value={`${analytics.system_health.embedding_coverage_percent}%`}
-              hint={`${analytics.system_health.published_videos_without_embeddings} video xuất bản chưa có vector`}
-              tone={analytics.system_health.published_videos_without_embeddings ? 'warning' : 'success'}
-            />
-          </div>
         </>
       ) : null}
     </div>

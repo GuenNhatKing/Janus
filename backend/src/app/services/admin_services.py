@@ -51,7 +51,6 @@ from app.models.video_appeal import VideoAppeal
 from app.models.video_bookmark import VideoBookmark
 from app.models.video_comment import VideoComment
 from app.models.video_comment_report import VideoCommentReport
-from app.models.video_embedding import VideoEmbedding
 from app.models.video_job import VideoJob
 from app.models.video_label import VideoLabel
 from app.models.video_like import VideoLike
@@ -513,51 +512,6 @@ class AdminService:
             .limit(10)
         )
 
-        worker_nodes = await self.worker_node_repo.list_all()
-        online_workers = sum(
-            resolve_worker_node_online_state(
-                node=node,
-                now=now,
-                timeout_seconds=settings.worker_heartbeat_timeout_seconds,
-            )[1]
-            for node in worker_nodes
-        )
-        pending_jobs = await self.db.scalar(
-            select(func.count())
-            .select_from(VideoJob)
-            .where(VideoJob.status == JobStatus.PENDING)
-        )
-        running_jobs = await self.db.scalar(
-            select(func.count())
-            .select_from(VideoJob)
-            .where(VideoJob.status == JobStatus.RUNNING)
-        )
-        failed_jobs = await self.db.scalar(
-            select(func.count())
-            .select_from(VideoJob)
-            .where(VideoJob.status == JobStatus.FAILED)
-        )
-        published_videos = await self.db.scalar(
-            select(func.count())
-            .select_from(Video)
-            .where(
-                Video.deleted_at.is_(None),
-                Video.status == VideoStatus.PUBLISHED,
-            )
-        )
-        published_embeddings = await self.db.scalar(
-            select(func.count())
-            .select_from(VideoEmbedding)
-            .join(Video, Video.id == VideoEmbedding.video_id)
-            .where(
-                Video.deleted_at.is_(None),
-                Video.status == VideoStatus.PUBLISHED,
-                VideoEmbedding.model_name == settings.embedding_model_name,
-            )
-        )
-        published_videos_count = int(published_videos or 0)
-        published_embeddings_count = int(published_embeddings or 0)
-
         totals: dict[str, object] = {
             "period_start": from_date,
             **{
@@ -602,25 +556,6 @@ class AdminService:
                 }
                 for row in top_users_by_interactions_result
             ],
-            "system_health": {
-                "online_workers": int(online_workers),
-                "total_workers": len(worker_nodes),
-                "pending_jobs": int(pending_jobs or 0),
-                "running_jobs": int(running_jobs or 0),
-                "failed_jobs": int(failed_jobs or 0),
-                "published_videos_without_embeddings": max(
-                    published_videos_count - published_embeddings_count,
-                    0,
-                ),
-                "embedding_coverage_percent": (
-                    round(
-                        published_embeddings_count / published_videos_count * 100,
-                        2,
-                    )
-                    if published_videos_count
-                    else 100.0
-                ),
-            },
         }
 
     async def list_audit_logs(

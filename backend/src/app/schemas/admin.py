@@ -232,16 +232,6 @@ class AdminAnalyticsUserRank(BaseModel):
     value: float
 
 
-class AdminAnalyticsSystemHealth(BaseModel):
-    online_workers: int
-    total_workers: int
-    pending_jobs: int
-    running_jobs: int
-    failed_jobs: int
-    published_videos_without_embeddings: int
-    embedding_coverage_percent: float
-
-
 class AdminAnalyticsResponse(BaseModel):
     period: str
     from_date: datetime
@@ -253,7 +243,6 @@ class AdminAnalyticsResponse(BaseModel):
     top_videos: list[AdminAnalyticsVideoRank]
     top_users_by_followers: list[AdminAnalyticsUserRank]
     top_users_by_interactions: list[AdminAnalyticsUserRank]
-    system_health: AdminAnalyticsSystemHealth
 
 
 class AuditLogResponse(BaseModel):
