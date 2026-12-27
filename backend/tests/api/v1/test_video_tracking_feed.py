@@ -562,3 +562,55 @@ async def test_feed_index_updates_on_video_and_label_changes(
     )
     assert res_del_video.status_code == 200
     assert await fake_redis.hgetall(f"video:stats:{video_id}") == {}
+
+
+@pytest.mark.asyncio
+async def test_owner_self_interactions_do_not_record_tracking_points(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    fake_redis: FakeRedisClient,
+):
+    owner_headers, owner_id = await register_and_login(client, db_session, OWNER_DATA)
+    label = await _create_label(db_session, "SelfTrack", "self-track")
+    video_id = await create_video_id(client, owner_headers, caption="Own video")
+    await _publish_and_index_video(
+        db_session, fake_redis, video_id, labels=[label], duration_ms=10_000
+    )
+
+    res_view = await client.post(
+        f"{VIDEO_PREFIX}/{video_id}/view",
+        json={
+            "event_id": str(uuid4()),
+            "watch_time": 8_000,
+            "replay_count": 3,
+        },
+        headers=owner_headers,
+    )
+    assert res_view.status_code == 200
+    assert res_view.json() == {"accepted": False, "qualified_view": False}
+
+    res_like = await client.put(
+        f"{VIDEO_PREFIX}/{video_id}/like", headers=owner_headers
+    )
+    assert res_like.status_code in (200, 204)
+
+    res_comment = await client.post(
+        f"{VIDEO_PREFIX}/{video_id}/comments",
+        json={"content": "Tu binh luan video minh"},
+        headers=owner_headers,
+    )
+    assert res_comment.status_code == 201
+
+    video_db = await db_session.get(Video, video_id)
+    assert video_db is not None
+    await db_session.refresh(video_db)
+    assert video_db.like_count == 1
+    assert video_db.comment_count == 1
+
+    assert await fake_redis.hget(f"video:stats:{video_id}", "view") == "0"
+    assert await fake_redis.hget(f"video:stats:{video_id}", "replay") == "0"
+    assert await fake_redis.hget(f"video:stats:{video_id}", "like") == "0"
+    assert await fake_redis.hget(f"video:stats:{video_id}", "comment") == "0"
+    assert await fake_redis.zrange(f"user:labels:{owner_id}", 0, -1) == []
+    assert await fake_redis.zrange("trending:labels", 0, -1) == []
+    assert await fake_redis.lrange("tracking:events", 0, -1) == []

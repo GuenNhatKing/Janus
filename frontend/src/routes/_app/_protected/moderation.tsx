@@ -17,9 +17,15 @@ import {
   UserCheck,
   X,
 } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import { getErrorMessage } from '@/lib/api-error'
+import {
+  clearPinnedScope,
+  hlsPrefetcher,
+  setPinnedVideos,
+  type HlsTimeRangeMs,
+} from '@/lib/hls-cache'
 import {
   AI_STATUS_META,
   APPEAL_STATUS_META,
@@ -41,7 +47,8 @@ import { formatBytes, formatDateTime, formatDurationMs } from '@/lib/format'
 import { pageParamSchema } from '@/lib/schemas'
 import { useZodForm } from '@/lib/use-zod-form'
 import { useAuth } from '@/features/auth/AuthContext'
-import { useVideoPlayback } from '@/features/videos/hooks'
+import { videosApi } from '@/features/videos/api'
+import { useVideoPlayback, videoKeys } from '@/features/videos/hooks'
 import { moderationApi, modKeys } from '@/features/moderation/api'
 import { appealDecisionSchema, rejectReasonSchema } from '@/features/moderation/schemas'
 import { ModUserDrawer } from '@/features/moderation/components/ModUserDrawer'
@@ -195,13 +202,19 @@ function ModVideoPreviewModal({
 
   const aiResults = aiModerationsQuery.data ?? []
   const queueVideo = target?.mode === 'queue' ? target.video : null
+  const isOwnQueueVideo = Boolean(queueVideo && queueVideo.owner.id === currentUserId)
   const claimedByMe = Boolean(queueVideo && queueVideo.claimed_by?.id === currentUserId)
   const reportGroup = target?.mode === 'report' ? target.group : null
+  const isOwnReportedVideo = Boolean(reportGroup && reportGroup.video.owner.id === currentUserId)
   const reportViolations = reportGroup ? summarizeViolations(reportGroup.reports) : []
   const hasOpenReports = Boolean(
     reportGroup && reportGroup.reports.some((report) => report.status === ReportStatus.OPEN),
   )
   const appealItem = target?.mode === 'appeal' ? target.appeal : null
+  const isOwnAppeal = Boolean(
+    appealItem &&
+      (appealItem.appellant.id === currentUserId || appealItem.video.owner.id === currentUserId),
+  )
 
   const modalTitle =
     baseVideo?.caption ||
@@ -438,7 +451,11 @@ function ModVideoPreviewModal({
 
         {queueVideo && canWrite && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-4">
-            {claimedByMe ? (
+            {isOwnQueueVideo ? (
+              <span className="text-xs text-muted">
+                Bạn không thể kiểm duyệt video do chính mình tải lên.
+              </span>
+            ) : claimedByMe ? (
               <>
                 <span className="text-xs text-muted">
                   Sau khi xem video và kết quả AI, chọn quyết định kiểm duyệt:
@@ -475,54 +492,70 @@ function ModVideoPreviewModal({
 
         {reportGroup && canWrite && hasOpenReports && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-4">
-            <span className="text-xs text-muted">
-              Xác nhận xử lý sẽ đồng thời gỡ video sang trạng thái Bị từ chối.
-            </span>
-            <div className="flex items-center gap-2">
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={isBulkReportPending}
-                onClick={() => onDismissAllReports(reportGroup.video.id)}
-              >
-                Bác bỏ tất cả
-              </Button>
-              <Button
-                size="sm"
-                variant="danger"
-                isLoading={isBulkReportPending}
-                onClick={() => onResolveAllReports(reportGroup.video.id)}
-              >
-                Xác nhận xử lý &amp; gỡ video
-              </Button>
-            </div>
+            {isOwnReportedVideo ? (
+              <span className="text-xs text-muted">
+                Bạn không thể xử lý báo cáo trên video của chính mình.
+              </span>
+            ) : (
+              <>
+                <span className="text-xs text-muted">
+                  Xác nhận xử lý sẽ đồng thời gỡ video sang trạng thái Bị từ chối.
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={isBulkReportPending}
+                    onClick={() => onDismissAllReports(reportGroup.video.id)}
+                  >
+                    Bác bỏ tất cả
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    isLoading={isBulkReportPending}
+                    onClick={() => onResolveAllReports(reportGroup.video.id)}
+                  >
+                    Xác nhận xử lý &amp; gỡ video
+                  </Button>
+                </div>
+              </>
+            )}
           </div>
         )}
 
         {appealItem && canWrite && appealItem.status === AppealStatus.OPEN && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-4">
-            <span className="text-xs text-muted">
-              Sau khi xem video và lịch sử từ chối, chọn quyết định khiếu nại:
-            </span>
-            <div className="flex items-center gap-2">
-              <Button
-                size="sm"
-                variant="danger"
-                leftIcon={<X className="size-3.5" />}
-                disabled={isAppealPending}
-                onClick={() => onDecideAppeal(appealItem, AppealDecisionStatus.REJECTED)}
-              >
-                Từ chối
-              </Button>
-              <Button
-                size="sm"
-                leftIcon={<Check className="size-3.5" />}
-                disabled={isAppealPending}
-                onClick={() => onDecideAppeal(appealItem, AppealDecisionStatus.APPROVED)}
-              >
-                Chấp thuận
-              </Button>
-            </div>
+            {isOwnAppeal ? (
+              <span className="text-xs text-muted">
+                Bạn không thể xử lý khiếu nại cho video của chính mình.
+              </span>
+            ) : (
+              <>
+                <span className="text-xs text-muted">
+                  Sau khi xem video và lịch sử từ chối, chọn quyết định khiếu nại:
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    leftIcon={<X className="size-3.5" />}
+                    disabled={isAppealPending}
+                    onClick={() => onDecideAppeal(appealItem, AppealDecisionStatus.REJECTED)}
+                  >
+                    Từ chối
+                  </Button>
+                  <Button
+                    size="sm"
+                    leftIcon={<Check className="size-3.5" />}
+                    disabled={isAppealPending}
+                    onClick={() => onDecideAppeal(appealItem, AppealDecisionStatus.APPROVED)}
+                  >
+                    Chấp thuận
+                  </Button>
+                </div>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -599,6 +632,98 @@ function ModerationPage() {
     queryFn: () => moderationApi.listAppeals({ page, page_size: 20, status: appealStatus }),
     enabled: isAuthorized && tab === ModTab.APPEALS,
   })
+
+  const currentPageVideoIds = useMemo(() => {
+    const ids: string[] = []
+    if (tab === ModTab.QUEUE) {
+      for (const item of queueQuery.data?.items ?? []) ids.push(item.id)
+    } else if (tab === ModTab.REPORTS) {
+      for (const group of reportsQuery.data?.items ?? []) ids.push(group.video.id)
+    } else if (tab === ModTab.APPEALS) {
+      for (const appeal of appealsQuery.data?.items ?? []) ids.push(appeal.video.id)
+    }
+    return Array.from(new Set(ids))
+  }, [appealsQuery.data?.items, queueQuery.data?.items, reportsQuery.data?.items, tab])
+
+  // Prefetch playback URLs, AI evidence metadata, opening segments, and AI evidence segments for the current page.
+  useEffect(() => {
+    if (!isAuthorized || currentPageVideoIds.length === 0) {
+      hlsPrefetcher.cancelScope('moderation')
+      clearPinnedScope('moderation-page')
+      return
+    }
+
+    let cancelled = false
+    setPinnedVideos('moderation-page', currentPageVideoIds)
+    hlsPrefetcher.cancelScope('moderation')
+
+    currentPageVideoIds.forEach((videoId, index) => {
+      hlsPrefetcher.enqueue({
+        scope: 'moderation',
+        videoId,
+        priority: index,
+        includeHead: true,
+        resolvePlaybackUrl: async () => {
+          const playback = await queryClient.fetchQuery({
+            queryKey: videoKeys.playback(videoId),
+            queryFn: () => videosApi.getPlayback(videoId),
+            staleTime: 25 * 60_000,
+          })
+          return playback.playback_url
+        },
+      })
+
+      void queryClient
+        .fetchQuery({
+          queryKey: modKeys.aiModerations(videoId),
+          queryFn: () => moderationApi.getAIModerations(videoId),
+          staleTime: 60_000,
+        })
+        .then((results) => {
+          if (cancelled) return
+          const rangesMs: HlsTimeRangeMs[] = []
+          for (const result of results) {
+            for (const evidence of result.evidences) {
+              rangesMs.push({
+                startMs: evidence.start_time_ms,
+                endMs: evidence.end_time_ms,
+              })
+            }
+          }
+          if (rangesMs.length > 0) {
+            hlsPrefetcher.enqueue({
+              scope: 'moderation',
+              videoId,
+              priority: index + 0.5,
+              includeHead: true,
+              rangesMs,
+              resolvePlaybackUrl: async () => {
+                const playback = await queryClient.fetchQuery({
+                  queryKey: videoKeys.playback(videoId),
+                  queryFn: () => videosApi.getPlayback(videoId),
+                  staleTime: 25 * 60_000,
+                })
+                return playback.playback_url
+              },
+            })
+          }
+        })
+        .catch(() => {
+          // Background AI prefetch failures should not interrupt moderation list rendering.
+        })
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [currentPageVideoIds, isAuthorized, queryClient])
+
+  useEffect(() => {
+    return () => {
+      hlsPrefetcher.cancelScope('moderation')
+      clearPinnedScope('moderation-page')
+    }
+  }, [])
 
   const claimMutation = useMutation({
     mutationFn: (videoId: string) => moderationApi.claimVideo(videoId),
@@ -766,6 +891,7 @@ function ModerationPage() {
       key: 'actions',
       header: 'Thao tác',
       render: (row) => {
+        const isOwnVideo = row.owner.id === user.id
         const claimedByMe = row.claimed_by?.id === user.id
         const unclaimed = !row.claimed_by
         return (
@@ -774,11 +900,13 @@ function ModerationPage() {
               size="sm"
               variant="ghost"
               leftIcon={<Eye className="size-3.5" />}
+              onMouseEnter={() => hlsPrefetcher.boostVideo(row.id)}
               onClick={() => setPreviewTarget({ mode: 'queue', video: row })}
             >
               Xem
             </Button>
-            {canWrite && unclaimed && (
+            {isOwnVideo && <Badge tone="neutral">Video của bạn</Badge>}
+            {canWrite && !isOwnVideo && unclaimed && (
               <Button
                 size="sm"
                 variant="secondary"
@@ -906,6 +1034,7 @@ function ModerationPage() {
               </div>
             ) : (
               (reportsQuery.data?.items ?? []).map((group) => {
+                const isOwnVideo = group.video.owner.id === user.id
                 const isExpanded = Boolean(expandedReportVideoIds[group.video.id])
                 const violationSummary = summarizeViolations(group.reports)
                 const isBulkTargetPending =
@@ -916,6 +1045,7 @@ function ModerationPage() {
                       <div className="flex min-w-0 flex-1 gap-3.5">
                         <button
                           type="button"
+                          onMouseEnter={() => hlsPrefetcher.boostVideo(group.video.id)}
                           onClick={() => setPreviewTarget({ mode: 'report', group })}
                           className="group relative aspect-video w-28 shrink-0 overflow-hidden rounded-lg border border-border-subtle bg-stage sm:w-32"
                           title="Bấm để xem video"
@@ -972,10 +1102,12 @@ function ModerationPage() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 lg:shrink-0 lg:justify-end">
+                        {isOwnVideo && <Badge tone="neutral">Video của bạn</Badge>}
                         <Button
                           size="sm"
                           variant="secondary"
                           leftIcon={<Eye className="size-3.5" />}
+                          onMouseEnter={() => hlsPrefetcher.boostVideo(group.video.id)}
                           onClick={() => setPreviewTarget({ mode: 'report', group })}
                         >
                           Xem video
@@ -993,7 +1125,7 @@ function ModerationPage() {
                         >
                           {isExpanded ? 'Thu gọn' : `Chi tiết (${group.report_count})`}
                         </Button>
-                        {canWrite && reportStatus === ReportStatus.OPEN && (
+                        {canWrite && !isOwnVideo && reportStatus === ReportStatus.OPEN && (
                           <>
                             <Button
                               size="sm"
@@ -1053,7 +1185,7 @@ function ModerationPage() {
                                     : 'Người báo cáo: Tài khoản đã xóa'}
                                 </p>
                               </div>
-                              {canWrite && report.status === ReportStatus.OPEN && (
+                              {canWrite && !isOwnVideo && report.status === ReportStatus.OPEN && (
                                 <div className="flex items-center gap-2">
                                   <Button
                                     size="sm"
@@ -1134,17 +1266,22 @@ function ModerationPage() {
                 <EmptyState title="Không có bình luận bị báo cáo" className="border-0 bg-transparent" />
               </div>
             ) : (
-              (commentsQuery.data?.items ?? []).map((comment) => (
+              (commentsQuery.data?.items ?? []).map((comment) => {
+                const isOwnComment = comment.author.id === user.id
+                return (
                 <div key={comment.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between">
                   <div className="space-y-1.5">
-                    <button type="button" onClick={() => setInspectUserId(comment.author.id)}>
-                      <UserIdentity
-                        displayName={comment.author.display_name}
-                        username={comment.author.username}
-                        avatarUrl={comment.author.avatar_url}
-                        size="sm"
-                      />
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button type="button" onClick={() => setInspectUserId(comment.author.id)}>
+                        <UserIdentity
+                          displayName={comment.author.display_name}
+                          username={comment.author.username}
+                          avatarUrl={comment.author.avatar_url}
+                          size="sm"
+                        />
+                      </button>
+                      {isOwnComment && <Badge tone="neutral">Bình luận của bạn</Badge>}
+                    </div>
                     <p className="text-sm text-primary">{comment.content}</p>
                     <div className="flex flex-wrap gap-1.5">
                       {comment.reports.map((report) => (
@@ -1155,17 +1292,22 @@ function ModerationPage() {
                     </div>
                   </div>
                   {canWrite && !comment.deleted_at && (
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      leftIcon={<Trash2 className="size-3.5" />}
-                      onClick={() => setDeleteCommentId(comment.id)}
-                    >
-                      Ẩn bình luận
-                    </Button>
+                    isOwnComment ? (
+                      <span className="text-xs text-muted">Không thể tự xử lý</span>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        leftIcon={<Trash2 className="size-3.5" />}
+                        onClick={() => setDeleteCommentId(comment.id)}
+                      >
+                        Ẩn bình luận
+                      </Button>
+                    )
                   )}
                 </div>
-              ))
+                )
+              })
             )}
           </div>
           <Pagination
@@ -1198,11 +1340,15 @@ function ModerationPage() {
                 <EmptyState title="Không có đơn khiếu nại nào" className="border-0 bg-transparent" />
               </div>
             ) : (
-              (appealsQuery.data?.items ?? []).map((appeal) => (
+              (appealsQuery.data?.items ?? []).map((appeal) => {
+                const isOwnAppeal =
+                  appeal.appellant.id === user.id || appeal.video.owner.id === user.id
+                return (
                 <div key={appeal.id} className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between">
                   <div className="flex min-w-0 flex-1 gap-3.5">
                     <button
                       type="button"
+                      onMouseEnter={() => hlsPrefetcher.boostVideo(appeal.video.id)}
                       onClick={() => setPreviewTarget({ mode: 'appeal', appeal })}
                       className="group relative aspect-video w-28 shrink-0 overflow-hidden rounded-lg border border-border-subtle bg-stage sm:w-32"
                       title="Bấm để xem video"
@@ -1226,6 +1372,7 @@ function ModerationPage() {
                     <div className="min-w-0 flex-1 space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <StatusBadge meta={APPEAL_STATUS_META[appeal.status]} />
+                        {isOwnAppeal && <Badge tone="neutral">Khiếu nại của bạn</Badge>}
                         <span className="text-xs text-muted tabular-nums">{formatDateTime(appeal.created_at)}</span>
                       </div>
                       <p className="line-clamp-1 text-sm font-medium text-primary">
@@ -1246,11 +1393,12 @@ function ModerationPage() {
                       size="sm"
                       variant="secondary"
                       leftIcon={<Eye className="size-3.5" />}
+                      onMouseEnter={() => hlsPrefetcher.boostVideo(appeal.video.id)}
                       onClick={() => setPreviewTarget({ mode: 'appeal', appeal })}
                     >
                       Xem video
                     </Button>
-                    {canWrite && appeal.status === AppealStatus.OPEN && (
+                    {canWrite && !isOwnAppeal && appeal.status === AppealStatus.OPEN && (
                       <>
                         <Button
                           size="sm"
@@ -1275,7 +1423,8 @@ function ModerationPage() {
                     )}
                   </div>
                 </div>
-              ))
+                )
+              })
             )}
           </div>
           <Pagination

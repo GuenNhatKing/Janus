@@ -675,3 +675,72 @@ async def test_grouped_moderation_reports_and_bulk_update(
             headers=mod_1_headers,
         )
     ).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_moderator_cannot_handle_reports_or_appeals_on_own_video(
+    client: AsyncClient, db_session: AsyncSession
+):
+    mod_1_headers, mod_1_id = await register_and_login(client, db_session, MOD_1_DATA)
+    mod_2_headers, mod_2_id = await register_and_login(client, db_session, MOD_2_DATA)
+    reporter_headers, _ = await register_and_login(client, db_session, REPORTER_1_DATA)
+    await set_user_role(db_session, mod_1_id, UserRole.MODERATOR)
+    await set_user_role(db_session, mod_2_id, UserRole.MODERATOR)
+
+    pub_id = await create_video_id(client, mod_1_headers, caption="Mod Own Published")
+    rej_id = await create_video_id(client, mod_1_headers, caption="Mod Own Rejected")
+    await set_video_status(db_session, pub_id, VideoStatus.PUBLISHED)
+    await set_video_status(db_session, rej_id, VideoStatus.REJECTED)
+
+    report_id = (
+        await client.post(
+            f"{VIDEO_PREFIX}/{pub_id}/reports",
+            json={"violation_type": VideoViolationType.COPYRIGHT_INFRINGEMENT.value},
+            headers=reporter_headers,
+        )
+    ).json()["id"]
+    appeal_id = (
+        await client.post(
+            f"{VIDEO_PREFIX}/{rej_id}/appeals",
+            json={"detail": "Toi khieu nai video cua minh"},
+            headers=mod_1_headers,
+        )
+    ).json()["id"]
+
+    for decision in (ReportStatus.RESOLVED.value, ReportStatus.DISMISSED.value):
+        res_single = await client.patch(
+            f"{MOD_REPORT_PREFIX}/{report_id}",
+            json={"status": decision},
+            headers=mod_1_headers,
+        )
+        assert res_single.status_code == 403
+        res_bulk = await client.patch(
+            f"{MOD_REPORT_PREFIX}/videos/{pub_id}",
+            json={"status": decision},
+            headers=mod_1_headers,
+        )
+        assert res_bulk.status_code == 403
+
+    for decision in (AppealStatus.APPROVED.value, AppealStatus.REJECTED.value):
+        res_appeal = await client.patch(
+            f"{MOD_APPEAL_PREFIX}/{appeal_id}",
+            json={"status": decision},
+            headers=mod_1_headers,
+        )
+        assert res_appeal.status_code == 403
+
+    # Another moderator can still handle both normally
+    assert (
+        await client.patch(
+            f"{MOD_REPORT_PREFIX}/{report_id}",
+            json={"status": ReportStatus.DISMISSED.value},
+            headers=mod_2_headers,
+        )
+    ).status_code == 200
+    assert (
+        await client.patch(
+            f"{MOD_APPEAL_PREFIX}/{appeal_id}",
+            json={"status": AppealStatus.APPROVED.value},
+            headers=mod_2_headers,
+        )
+    ).status_code == 200

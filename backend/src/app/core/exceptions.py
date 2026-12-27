@@ -368,6 +368,11 @@ class ModeratorCannotReviewOwnRejectionException(AppException):
         super().__init__(ModerationMessage.CANNOT_REVIEW_OWN_REJECTION.value, 403)
 
 
+class ModeratorCannotModerateOwnContentException(AppException):
+    def __init__(self) -> None:
+        super().__init__(ModerationMessage.CANNOT_MODERATE_OWN_CONTENT.value, 403)
+
+
 class InvalidModerationReviewException(AppException):
     def __init__(self, message: str) -> None:
         super().__init__(message, 422)

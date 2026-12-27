@@ -700,6 +700,8 @@ class VideoService:
             or video.video_duration_ms <= 0
         ):
             raise VideoPlaybackNotReadyException()
+        if video.owner_id == user.id:
+            return False, False
         qualified_view = payload.watch_time >= video.video_duration_ms * 0.3
         if self.tracking_service is None:
             return False, qualified_view
@@ -920,7 +922,7 @@ class VideoService:
         if video_owner_id != tracking_user_id:
             await self.notification_service.sync_user_cache(video_owner_id)
 
-        if self.tracking_service is not None:
+        if self.tracking_service is not None and video_owner_id != tracking_user_id:
             await self.tracking_service.record_event(
                 user_id=tracking_user_id,
                 video_id=tracking_video_id,
@@ -1254,7 +1256,7 @@ class VideoService:
         for recipient_id in notify_user_ids:
             await self.notification_service.sync_user_cache(recipient_id)
 
-        if self.tracking_service is not None:
+        if self.tracking_service is not None and video_owner_id != tracking_user_id:
             await self.tracking_service.record_event(
                 user_id=tracking_user_id,
                 video_id=tracking_video_id,

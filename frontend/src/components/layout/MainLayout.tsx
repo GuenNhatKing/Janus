@@ -65,6 +65,7 @@ export function MainLayout({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
   const { location } = useRouterState()
   const [searchText, setSearchText] = useState('')
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false)
   const unreadQuery = useNotificationUnreadPolling(isAuthenticated)
   const unreadCount = unreadQuery.data?.unread_count ?? 0
 
@@ -146,6 +147,7 @@ export function MainLayout({ children }: { children: ReactNode }) {
   function handleSearch(event: FormEvent): void {
     event.preventDefault()
     const query = searchText.trim()
+    setMobileSearchOpen(false)
     void navigate({
       to: '/',
       search: query ? { q: query, view: 'grid' } : { view: 'video' },
@@ -188,8 +190,8 @@ export function MainLayout({ children }: { children: ReactNode }) {
             type="search"
             value={searchText}
             onChange={(event) => setSearchText(event.target.value)}
-            placeholder="Tìm video, chủ đề..."
-            aria-label="Tìm kiếm video"
+            placeholder="Tìm video, chủ đề, người dùng..."
+            aria-label="Tìm kiếm video và người dùng"
             className="h-9 w-full rounded-full border border-border-subtle bg-surface-2 pr-3 pl-9 text-xs text-primary placeholder:text-muted outline-none transition-colors focus:border-brand focus:ring-2 focus:ring-brand/20"
           />
         </form>
@@ -272,6 +274,16 @@ export function MainLayout({ children }: { children: ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setMobileSearchOpen((prev) => !prev)}
+              aria-label="Mở tìm kiếm"
+              aria-expanded={mobileSearchOpen}
+              className="grid size-8 place-items-center rounded-full border border-border-subtle bg-surface-1 text-secondary transition-colors hover:bg-surface-2 hover:text-primary lg:hidden"
+            >
+              <Search className="size-4" />
+            </button>
+
             {isAuthenticated && (
               <Link
                 to="/notifications"
@@ -335,6 +347,23 @@ export function MainLayout({ children }: { children: ReactNode }) {
             )}
           </div>
         </header>
+
+        {mobileSearchOpen && (
+          <div className="sticky top-[60px] z-20 border-b border-border-subtle bg-subtle/95 px-4 py-2.5 backdrop-blur-md lg:hidden">
+            <form onSubmit={handleSearch} className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />
+              <input
+                type="search"
+                value={searchText}
+                onChange={(event) => setSearchText(event.target.value)}
+                placeholder="Tìm video, chủ đề, người dùng..."
+                aria-label="Tìm kiếm video và người dùng"
+                autoFocus
+                className="h-9 w-full rounded-full border border-border-subtle bg-surface-2 pr-3 pl-9 text-xs text-primary placeholder:text-muted outline-none transition-colors focus:border-brand focus:ring-2 focus:ring-brand/20"
+              />
+            </form>
+          </div>
+        )}
 
         <main className="flex min-h-0 flex-1 flex-col">{children}</main>
       </div>

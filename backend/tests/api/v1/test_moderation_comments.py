@@ -354,3 +354,37 @@ async def test_delete_moderation_comment_cascade_and_resolve_reports(
     assert (
         await client.delete(f"{MOD_COMMENT_PREFIX}/{root_id}", headers=mod_headers)
     ).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_moderator_cannot_delete_own_reported_comment(
+    client: AsyncClient, db_session: AsyncSession
+):
+    owner_headers, _ = await register_and_login(client, db_session, OWNER_DATA)
+    reporter_headers, _ = await register_and_login(client, db_session, REPORTER_DATA)
+    mod_headers, mod_id = await register_and_login(client, db_session, MOD_DATA)
+    await set_user_role(db_session, mod_id, UserRole.MODERATOR)
+
+    video_id = await create_video_id(client, owner_headers, caption="Comment mod test")
+    await publish_video(db_session, video_id)
+
+    cmt_id = (
+        await client.post(
+            f"{VIDEO_PREFIX}/{video_id}/comments",
+            json={"content": "Binh luan cua moderator"},
+            headers=mod_headers,
+        )
+    ).json()["id"]
+    assert (
+        await client.post(
+            f"{COMMENT_PREFIX}/{cmt_id}/reports",
+            json={"violation_type": VideoViolationType.HARASSMENT_OR_DEFAMATION.value},
+            headers=reporter_headers,
+        )
+    ).status_code == 201
+
+    res_del = await client.delete(
+        f"{MOD_COMMENT_PREFIX}/{cmt_id}", headers=mod_headers
+    )
+    assert res_del.status_code == 403
+    assert "chính mình" in res_del.json()["detail"]

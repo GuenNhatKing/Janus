@@ -29,6 +29,7 @@ from app.core.exceptions import (
     ModerationClaimNotFoundException,
     ModerationClaimPermissionException,
     ModerationVideoAlreadyReviewedException,
+    ModeratorCannotModerateOwnContentException,
     ModeratorCannotReviewOwnRejectionException,
     PermissionDeniedException,
     UserNotFoundException,
@@ -179,6 +180,8 @@ class ModerationService:
         comment = await self.comment_repo.get_by_id_for_update(comment_id)
         if comment is None or comment.deleted_at is not None:
             raise VideoCommentNotFoundException()
+        if comment.author_id == moderator.id:
+            raise ModeratorCannotModerateOwnContentException()
 
         try:
             deleted_at = datetime.now(timezone.utc)
@@ -356,6 +359,10 @@ class ModerationService:
             raise VideoReportAlreadyProcessedException()
 
         video_id = report.video_id
+        video = await self.video_repo.get_by_id_for_update(video_id)
+        if video is not None and video.owner_id == moderator.id:
+            raise ModeratorCannotModerateOwnContentException()
+
         is_resolved = payload.status.value == ReportStatus.RESOLVED.value
         video_rejected = False
         rejected_owner_id: UUID | None = None
@@ -378,7 +385,6 @@ class ModerationService:
                 }
             )
             if is_resolved:
-                video = await self.video_repo.get_by_id_for_update(video_id)
                 if video is not None and video.deleted_at is None:
                     video_rejected = await self._reject_reported_video_if_needed(
                         video=video,
@@ -407,6 +413,8 @@ class ModerationService:
         video = await self.video_repo.get_by_id_for_update(video_id)
         if video is None or video.deleted_at is not None:
             raise VideoNotFoundException()
+        if video.owner_id == moderator.id:
+            raise ModeratorCannotModerateOwnContentException()
 
         reports = await self.report_repo.get_open_by_video_id_for_update(video_id)
         if not reports:
@@ -494,6 +502,12 @@ class ModerationService:
         if appeal.status != AppealStatus.OPEN:
             raise VideoAppealAlreadyDecidedException()
 
+        video = await self.video_repo.get_by_id_for_update(appeal.video_id)
+        if appeal.appellant_id == moderator.id or (
+            video is not None and video.owner_id == moderator.id
+        ):
+            raise ModeratorCannotModerateOwnContentException()
+
         has_rejected_video = await self.review_repo.exists(
             [
                 ModerationReview.video_id == appeal.video_id,
@@ -504,18 +518,15 @@ class ModerationService:
         if has_rejected_video:
             raise ModeratorCannotReviewOwnRejectionException()
 
-        video = None
         is_approved = payload.status.value == AppealStatus.APPROVED.value
-        if is_approved:
-            video = await self.video_repo.get_by_id_for_update(appeal.video_id)
-            if video is None or video.deleted_at is not None:
-                raise VideoNotFoundException()
+        if is_approved and (video is None or video.deleted_at is not None):
+            raise VideoNotFoundException()
 
         appellant_id = appeal.appellant_id
         appeal_payload: dict[str, str] = {}
         if payload.decision_reason:
             appeal_payload["reason"] = payload.decision_reason
-        if video is not None and video.caption:
+        if is_approved and video is not None and video.caption:
             appeal_payload["video_caption"] = video.caption[:120]
 
         try:
@@ -524,7 +535,7 @@ class ModerationService:
             appeal.moderator_id = moderator.id
             appeal.decision_reason = payload.decision_reason
             appeal.decided_at = now
-            if video is not None:
+            if is_approved and video is not None:
                 video.status = VideoStatus.PUBLISHED
                 if video.published_at is None:
                     video.published_at = now
@@ -602,6 +613,8 @@ class ModerationService:
             raise VideoNotFoundException()
         if video.status != VideoStatus.PENDING_REVIEW:
             raise VideoNotPendingReviewException()
+        if video.owner_id == moderator.id:
+            raise ModeratorCannotModerateOwnContentException()
         if await self.review_repo.exists([ModerationReview.video_id == video.id]):
             raise ModerationVideoAlreadyReviewedException()
 
@@ -687,6 +700,8 @@ class ModerationService:
             raise VideoNotFoundException()
         if video.status != VideoStatus.PENDING_REVIEW:
             raise VideoNotPendingReviewException()
+        if video.owner_id == moderator.id:
+            raise ModeratorCannotModerateOwnContentException()
         if video.claimed_by_id is None:
             raise ModerationClaimNotFoundException()
         if video.claimed_by_id != moderator.id:

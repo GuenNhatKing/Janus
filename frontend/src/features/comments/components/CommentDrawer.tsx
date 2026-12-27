@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { ChevronDown, Flag, Heart, MessageCircle, Pencil, Send, Trash2, X } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { cn } from '@/lib/cn'
 import { getErrorMessage } from '@/lib/api-error'
 import { isAdminRole } from '@/lib/enum-labels'
@@ -73,6 +73,7 @@ function CommentRow({
     onSuccess: () => {
       setConfirmDelete(false)
       void queryClient.invalidateQueries({ queryKey: ['comments', videoId] })
+      void queryClient.invalidateQueries({ queryKey: ['videos', 'detail', videoId] })
       if (comment.parent_id) {
         void queryClient.invalidateQueries({ queryKey: commentKeys.replies(comment.parent_id) })
       }
@@ -256,6 +257,7 @@ export function CommentDrawer({
   allowComments = true,
   commentCount = 0,
   variant = 'drawer',
+  onTotalChange,
   onClose,
 }: {
   open: boolean
@@ -263,6 +265,7 @@ export function CommentDrawer({
   allowComments?: boolean
   commentCount?: number
   variant?: 'drawer' | 'panel'
+  onTotalChange?: (videoId: string, total: number) => void
   onClose: () => void
 }) {
   const { isAuthenticated } = useAuth()
@@ -279,6 +282,14 @@ export function CommentDrawer({
     enabled: open,
   })
 
+  const totalComments = commentsQuery.data?.total
+
+  useEffect(() => {
+    if (totalComments !== undefined) {
+      onTotalChange?.(videoId, totalComments)
+    }
+  }, [onTotalChange, totalComments, videoId])
+
   const createMutation = useMutation({
     mutationFn: (text: string) =>
       commentsApi.create(videoId, { content: text, parent_id: replyTo?.id ?? null }),
@@ -287,6 +298,7 @@ export function CommentDrawer({
       const parentId = replyTo?.id
       setReplyTo(null)
       void queryClient.invalidateQueries({ queryKey: ['comments', videoId] })
+      void queryClient.invalidateQueries({ queryKey: ['videos', 'detail', videoId] })
       if (parentId) {
         void queryClient.invalidateQueries({ queryKey: commentKeys.replies(parentId) })
       }

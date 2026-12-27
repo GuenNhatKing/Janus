@@ -1,10 +1,11 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { ArrowLeft, ChevronDown, ChevronUp, Film, Search, Sparkles, Upload, Users } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import { cn } from '@/lib/cn'
 import { getErrorMessage } from '@/lib/api-error'
+import { clearPinnedScope, hlsPrefetcher, setPinnedVideos } from '@/lib/hls-cache'
 import { pageParamSchema } from '@/lib/schemas'
 import { useAuth } from '@/features/auth/AuthContext'
 import { labelsApi } from '@/features/labels/api'
@@ -57,6 +58,7 @@ function HomeFeedPage() {
     panel,
   } = Route.useSearch()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const { user, isAuthenticated, isLoading: authLoading } = useAuth()
   const [searchDraft, setSearchDraft] = useState<string | null>(null)
   const searchInput = searchDraft ?? q ?? ''
@@ -65,8 +67,12 @@ function HomeFeedPage() {
     undefined,
   )
   const activePanel = activePanelState === undefined ? (panel ?? null) : activePanelState
-  const [likeCountsByVideo, setLikeCountsByVideo] = useState<Record<string, number>>({})
+  const [likeCountsByVideo, setLikeCountsByVideo] = useState<
+    Record<string, { count: number; baseServerCount: number }>
+  >({})
+  const [commentCountsByVideo, setCommentCountsByVideo] = useState<Record<string, number>>({})
   const [followStatesByOwner, setFollowStatesByOwner] = useState<Record<string, boolean>>({})
+  const recentVisitedIdsRef = useRef<string[]>([])
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true,
   )
@@ -183,6 +189,30 @@ function HomeFeedPage() {
   }>({ key: '', items: [], nextPage: null })
   const loadingMoreBookmarksRef = useRef(false)
 
+  const likedContextKey = `${page}`
+  const [extraLikedState, setExtraLikedState] = useState<{
+    key: string
+    items: VideoResponse[]
+    nextPage: number | null
+  }>({ key: '', items: [], nextPage: null })
+  const loadingMoreLikedRef = useRef(false)
+
+  const labelContextKey = `${labelSlug ?? ''}|${page}`
+  const [extraLabelState, setExtraLabelState] = useState<{
+    key: string
+    items: VideoResponse[]
+    nextPage: number | null
+  }>({ key: '', items: [], nextPage: null })
+  const loadingMoreLabelRef = useRef(false)
+
+  const userContextKey = `${userId ?? ''}|${page}`
+  const [extraUserState, setExtraUserState] = useState<{
+    key: string
+    items: VideoResponse[]
+    nextPage: number | null
+  }>({ key: '', items: [], nextPage: null })
+  const loadingMoreUserRef = useRef(false)
+
   const usersSearchQuery = useQuery({
     queryKey: ['users', 'list', { page, page_size: 12, search: q }],
     queryFn: () => usersApi.list({ page, page_size: 12, search: q }),
@@ -198,13 +228,25 @@ function HomeFeedPage() {
       return [...base, ...extra.filter((item) => !seen.has(item.id))]
     }
     if (isLikedVideoFeed) {
-      return likedFeedQuery.data?.items ?? []
+      const base = likedFeedQuery.data?.items ?? []
+      const extra = extraLikedState.key === likedContextKey ? extraLikedState.items : []
+      if (extra.length === 0) return base
+      const seen = new Set(base.map((item) => item.id))
+      return [...base, ...extra.filter((item) => !seen.has(item.id))]
     }
     if (isLabelVideoFeed) {
-      return labelFeedQuery.data?.items ?? []
+      const base = labelFeedQuery.data?.items ?? []
+      const extra = extraLabelState.key === labelContextKey ? extraLabelState.items : []
+      if (extra.length === 0) return base
+      const seen = new Set(base.map((item) => item.id))
+      return [...base, ...extra.filter((item) => !seen.has(item.id))]
     }
     if (isUserVideoFeed) {
-      return userFeedQuery.data?.items ?? []
+      const base = userFeedQuery.data?.items ?? []
+      const extra = extraUserState.key === userContextKey ? extraUserState.items : []
+      if (extra.length === 0) return base
+      const seen = new Set(base.map((item) => item.id))
+      return [...base, ...extra.filter((item) => !seen.has(item.id))]
     }
     if (isPublicListVideoFeed) {
       const base = publicVideosQuery.data?.items ?? []
@@ -231,10 +273,16 @@ function HomeFeedPage() {
     bookmarksContextKey,
     isLikedVideoFeed,
     likedFeedQuery.data?.items,
+    extraLikedState,
+    likedContextKey,
     isLabelVideoFeed,
     labelFeedQuery.data?.items,
+    extraLabelState,
+    labelContextKey,
     isUserVideoFeed,
     userFeedQuery.data?.items,
+    extraUserState,
+    userContextKey,
     isPublicListVideoFeed,
     publicVideosQuery.data?.items,
     extraSearchState,
@@ -336,11 +384,104 @@ function HomeFeedPage() {
     }
   }, [bookmarksContextKey, bookmarksFeedQuery.data, extraBookmarksState])
 
+  const loadMoreLikedFeed = useCallback(async () => {
+    const initialData = likedFeedQuery.data
+    if (!initialData || loadingMoreLikedRef.current) return
+    const currentNextPage =
+      extraLikedState.key === likedContextKey
+        ? extraLikedState.nextPage
+        : initialData.page < initialData.total_pages
+          ? initialData.page + 1
+          : null
+    if (!currentNextPage) return
+    loadingMoreLikedRef.current = true
+    try {
+      const next = await usersApi.getLikedVideos({ page: currentNextPage, page_size: 12 })
+      const nextPageAfter = next.page < next.total_pages ? next.page + 1 : null
+      setExtraLikedState((prev) => {
+        const existing = prev.key === likedContextKey ? prev.items : []
+        const seen = new Set([...initialData.items, ...existing].map((item) => item.id))
+        const unique = next.items.filter((item) => !seen.has(item.id))
+        return {
+          key: likedContextKey,
+          items: [...existing, ...unique],
+          nextPage: nextPageAfter,
+        }
+      })
+    } finally {
+      loadingMoreLikedRef.current = false
+    }
+  }, [extraLikedState, likedContextKey, likedFeedQuery.data])
+
+  const loadMoreLabelFeed = useCallback(async () => {
+    const initialData = labelFeedQuery.data
+    if (!initialData || !labelSlug || loadingMoreLabelRef.current) return
+    const currentNextPage =
+      extraLabelState.key === labelContextKey
+        ? extraLabelState.nextPage
+        : initialData.page < initialData.total_pages
+          ? initialData.page + 1
+          : null
+    if (!currentNextPage) return
+    loadingMoreLabelRef.current = true
+    try {
+      const next = await labelsApi.getVideos(labelSlug, { page: currentNextPage, page_size: 16 })
+      const nextPageAfter = next.page < next.total_pages ? next.page + 1 : null
+      setExtraLabelState((prev) => {
+        const existing = prev.key === labelContextKey ? prev.items : []
+        const seen = new Set([...initialData.items, ...existing].map((item) => item.id))
+        const unique = next.items.filter((item) => !seen.has(item.id))
+        return {
+          key: labelContextKey,
+          items: [...existing, ...unique],
+          nextPage: nextPageAfter,
+        }
+      })
+    } finally {
+      loadingMoreLabelRef.current = false
+    }
+  }, [extraLabelState, labelContextKey, labelFeedQuery.data, labelSlug])
+
+  const loadMoreUserFeed = useCallback(async () => {
+    const initialData = userFeedQuery.data
+    if (!initialData || !userId || loadingMoreUserRef.current) return
+    const currentNextPage =
+      extraUserState.key === userContextKey
+        ? extraUserState.nextPage
+        : initialData.page < initialData.total_pages
+          ? initialData.page + 1
+          : null
+    if (!currentNextPage) return
+    loadingMoreUserRef.current = true
+    try {
+      const next = await usersApi.getUserVideos(userId, { page: currentNextPage, page_size: 12 })
+      const nextPageAfter = next.page < next.total_pages ? next.page + 1 : null
+      setExtraUserState((prev) => {
+        const existing = prev.key === userContextKey ? prev.items : []
+        const seen = new Set([...initialData.items, ...existing].map((item) => item.id))
+        const unique = next.items.filter((item) => !seen.has(item.id))
+        return {
+          key: userContextKey,
+          items: [...existing, ...unique],
+          nextPage: nextPageAfter,
+        }
+      })
+    } finally {
+      loadingMoreUserRef.current = false
+    }
+  }, [extraUserState, userContextKey, userFeedQuery.data, userId])
+
   useEffect(() => {
     if (effectiveView !== 'video' || verticalItems.length === 0) return
     if (activeIndex < verticalItems.length - 3) return
     if (isBookmarksVideoFeed) {
       void loadMoreBookmarksFeed()
+    } else if (isLikedVideoFeed) {
+      void loadMoreLikedFeed()
+    } else if (isLabelVideoFeed) {
+      void loadMoreLabelFeed()
+    } else if (isUserVideoFeed) {
+      void loadMoreUserFeed()
     } else if (isPublicListVideoFeed) {
       void loadMoreSearchFeed()
     } else if (isDefaultVideoFeed) {
@@ -357,6 +498,9 @@ function HomeFeedPage() {
     effectiveView,
     verticalItems.length,
     isBookmarksVideoFeed,
+    isLikedVideoFeed,
+    isLabelVideoFeed,
+    isUserVideoFeed,
     isPublicListVideoFeed,
     isDefaultVideoFeed,
     isAuthenticated,
@@ -365,9 +509,84 @@ function HomeFeedPage() {
     feedQuery.data,
     loadMoreAuthFeed,
     loadMoreBookmarksFeed,
+    loadMoreLikedFeed,
+    loadMoreLabelFeed,
+    loadMoreUserFeed,
     loadMoreSearchFeed,
     guestVerticalQuery,
   ])
+
+  // Preload the opening segment for every fetched video and pin the last 10 watched videos in memory.
+  useEffect(() => {
+    if (effectiveView !== 'video' || verticalItems.length === 0) {
+      hlsPrefetcher.cancelScope('feed')
+      clearPinnedScope('feed-heads')
+      clearPinnedScope('feed-recent')
+      return
+    }
+
+    const clampedActive = Math.max(0, Math.min(verticalItems.length - 1, activeIndex))
+    const activeItem = verticalItems[clampedActive]
+    if (activeItem) {
+      const nextVisited = [
+        activeItem.id,
+        ...recentVisitedIdsRef.current.filter((id) => id !== activeItem.id),
+      ].slice(0, 10)
+      recentVisitedIdsRef.current = nextVisited
+    }
+
+    const windowStart = Math.max(0, clampedActive - 10)
+    const windowEnd = Math.min(verticalItems.length - 1, clampedActive + 2)
+    const recentPinned = new Set<string>(recentVisitedIdsRef.current)
+    for (let i = windowStart; i <= windowEnd; i += 1) {
+      recentPinned.add(verticalItems[i].id)
+    }
+
+    setPinnedVideos('feed-recent', recentPinned)
+    setPinnedVideos(
+      'feed-heads',
+      verticalItems.map((item) => item.id),
+    )
+
+    hlsPrefetcher.cancelScope('feed')
+    const ordered: Array<{ item: VideoFeedItem | VideoResponse; priority: number }> = []
+    let priority = 0
+    for (let i = clampedActive; i < verticalItems.length; i += 1) {
+      ordered.push({ item: verticalItems[i], priority })
+      priority += 1
+    }
+    for (let i = clampedActive - 1; i >= 0; i -= 1) {
+      ordered.push({ item: verticalItems[i], priority })
+      priority += 1
+    }
+
+    for (const { item, priority: taskPriority } of ordered) {
+      const embeddedUrl = 'playback_url' in item ? item.playback_url : undefined
+      hlsPrefetcher.enqueue({
+        scope: 'feed',
+        videoId: item.id,
+        priority: taskPriority,
+        includeHead: true,
+        resolvePlaybackUrl: async () => {
+          if (embeddedUrl) return embeddedUrl
+          const playback = await queryClient.fetchQuery({
+            queryKey: videoKeys.playback(item.id),
+            queryFn: () => videosApi.getPlayback(item.id),
+            staleTime: 25 * 60_000,
+          })
+          return playback.playback_url
+        },
+      })
+    }
+  }, [activeIndex, effectiveView, queryClient, verticalItems])
+
+  useEffect(() => {
+    return () => {
+      hlsPrefetcher.cancelScope('feed')
+      clearPinnedScope('feed-heads')
+      clearPinnedScope('feed-recent')
+    }
+  }, [])
 
   useEffect(() => {
     if (effectiveView !== 'video' || !videoId || verticalItems.length === 0) return
@@ -583,7 +802,12 @@ function HomeFeedPage() {
 
     const activeVideo = verticalItems[activeIndex] ?? verticalItems[0]
     const activeFeedItem = 'playback_url' in activeVideo ? (activeVideo as VideoFeedItem) : null
-    const activeLikeCount = likeCountsByVideo[activeVideo.id] ?? activeVideo.like_count
+    const activeLikeEntry = likeCountsByVideo[activeVideo.id]
+    const activeLikeCount =
+      activeLikeEntry && activeVideo.like_count === activeLikeEntry.baseServerCount
+        ? activeLikeEntry.count
+        : activeVideo.like_count
+    const activeCommentCount = commentCountsByVideo[activeVideo.id] ?? activeVideo.comment_count
     const activeFollowing =
       followStatesByOwner[activeVideo.owner_id] ??
       followingsQuery.data?.has(activeVideo.owner_id) ??
@@ -676,7 +900,7 @@ function HomeFeedPage() {
                   labels={feedItem?.labels}
                   playbackUrl={feedItem?.playback_url}
                   isActive={idx === activeIndex}
-                  isNext={idx === activeIndex + 1}
+                  shouldKeepLoaded={idx >= activeIndex - 10 && idx <= activeIndex + 2}
                   initialLiked={likedIdsQuery.data?.has(item.id) ?? false}
                   initialBookmarked={bookmarkedIdsQuery.data?.has(item.id) ?? false}
                   initialFollowing={
@@ -684,12 +908,26 @@ function HomeFeedPage() {
                     followingsQuery.data?.has(item.owner_id) ??
                     false
                   }
+                  commentCount={commentCountsByVideo[item.id] ?? item.comment_count}
                   commentsOpen={activePanel === 'comments' && idx === activeIndex}
                   detailsOpen={activePanel === 'details' && idx === activeIndex}
                   onToggleComments={() => togglePanel('comments')}
                   onToggleDetails={() => togglePanel('details')}
-                  onLikeStateChange={(id, count) =>
-                    setLikeCountsByVideo((prev) => ({ ...prev, [id]: count }))
+                  onLikeStateChange={(id, state) =>
+                    setLikeCountsByVideo((prev) => {
+                      if (!state) {
+                        if (!(id in prev)) return prev
+                        const next = { ...prev }
+                        delete next[id]
+                        return next
+                      }
+                      return { ...prev, [id]: state }
+                    })
+                  }
+                  onCommentCountChange={(id, total) =>
+                    setCommentCountsByVideo((prev) =>
+                      prev[id] === total ? prev : { ...prev, [id]: total },
+                    )
                   }
                   onFollowStateChange={(ownerId, nextFollowing) =>
                     setFollowStatesByOwner((prev) => ({ ...prev, [ownerId]: nextFollowing }))
@@ -710,7 +948,12 @@ function HomeFeedPage() {
                   variant="panel"
                   videoId={activeVideo.id}
                   allowComments={activeVideo.allow_comments}
-                  commentCount={activeVideo.comment_count}
+                  commentCount={activeCommentCount}
+                  onTotalChange={(id, total) =>
+                    setCommentCountsByVideo((prev) =>
+                      prev[id] === total ? prev : { ...prev, [id]: total },
+                    )
+                  }
                   onClose={() => setActivePanelState(null)}
                 />
               ) : (
@@ -734,7 +977,12 @@ function HomeFeedPage() {
               variant="drawer"
               videoId={activeVideo.id}
               allowComments={activeVideo.allow_comments}
-              commentCount={activeVideo.comment_count}
+              commentCount={activeCommentCount}
+              onTotalChange={(id, total) =>
+                setCommentCountsByVideo((prev) =>
+                  prev[id] === total ? prev : { ...prev, [id]: total },
+                )
+              }
               onClose={() => setActivePanelState(null)}
             />
           ) : (
@@ -786,7 +1034,7 @@ function HomeFeedPage() {
               type="search"
               value={searchInput}
               onChange={(event) => setSearchDraft(event.target.value)}
-              placeholder="Tìm video theo nội dung, từ khóa hoặc ngữ nghĩa..."
+              placeholder="Tìm video, chủ đề, người dùng..."
               className="h-10 w-full rounded-lg border border-border-subtle bg-surface-2 pr-3 pl-9 text-sm text-primary placeholder:text-muted outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
             />
           </div>

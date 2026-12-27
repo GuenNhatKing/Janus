@@ -1,4 +1,4 @@
-import Hls, { type Level } from 'hls.js'
+import Hls from 'hls.js'
 import {
   AlertCircle,
   Check,
@@ -13,20 +13,26 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/cn'
 import { formatDurationSeconds } from '@/lib/format'
+import {
+  CachedHlsLoader,
+  getPrefetchedLevelIndex,
+  getQualityPref,
+  invalidateVideoPlaylists,
+  parseQualityLevels,
+  resolveLevelIndex,
+  saveQualityPref,
+  subscribeQualityPref,
+  type QualityLevel,
+  type QualityPref,
+} from '@/lib/hls-cache'
 
 const MUTED_STORAGE_KEY = 'janus.player_muted'
 const VOLUME_STORAGE_KEY = 'janus.player_volume'
-const QUALITY_STORAGE_KEY = 'janus.player_quality'
 const DEFAULT_VOLUME = 0.7
-
-type QualityPref = 'auto' | number
-
-interface QualityLevel {
-  index: number
-  resolution: number
-  bitrate: number
-  label: string
-}
+const ACTIVE_MAX_BUFFER_LENGTH = 15
+const ACTIVE_MAX_MAX_BUFFER_LENGTH = 30
+const IDLE_MAX_BUFFER_LENGTH = 6
+const IDLE_MAX_MAX_BUFFER_LENGTH = 12
 
 type AudioPrefs = {
   muted: boolean | null
@@ -86,78 +92,6 @@ function saveVolumePref(next: number): void {
     // Ignore storage errors (e.g. privacy mode or quota exceeded).
   }
   emitAudioPrefs()
-}
-
-function readStoredQuality(): QualityPref {
-  try {
-    const raw = localStorage.getItem(QUALITY_STORAGE_KEY)
-    if (!raw || raw === 'auto') return 'auto'
-    const parsed = Number(raw)
-    if (Number.isInteger(parsed) && parsed > 0) return parsed
-    return 'auto'
-  } catch {
-    return 'auto'
-  }
-}
-
-let qualityPref: QualityPref = typeof window === 'undefined' ? 'auto' : readStoredQuality()
-
-const qualityPrefListeners = new Set<() => void>()
-
-function saveQualityPref(next: QualityPref): void {
-  qualityPref = next
-  try {
-    localStorage.setItem(QUALITY_STORAGE_KEY, String(next))
-  } catch {
-    // Ignore storage errors (e.g. privacy mode or quota exceeded).
-  }
-  for (const listener of qualityPrefListeners) listener()
-}
-
-function parseQualityLevels(levels: Level[]): QualityLevel[] {
-  const items: QualityLevel[] = levels.map((level, index) => {
-    const urlPath = level.url[0] ?? ''
-    const urlMatch = /\/(\d+)p\/index\.m3u8(?:$|\?)/.exec(urlPath)
-    const fromUrl = urlMatch ? Number(urlMatch[1]) : 0
-    const fromDimensions =
-      level.width > 0 && level.height > 0
-        ? Math.min(level.width, level.height)
-        : Math.max(level.height, level.width, 0)
-    const resolution = fromUrl > 0 ? fromUrl : fromDimensions
-    const label =
-      resolution > 0
-        ? `${resolution}p`
-        : level.bitrate > 0
-          ? `${Math.round(level.bitrate / 1000)} kbps`
-          : `Mức ${index + 1}`
-    return {
-      index,
-      resolution,
-      bitrate: level.bitrate || 0,
-      label,
-    }
-  })
-
-  const byLabel = new Map<string, QualityLevel>()
-  for (const item of items) {
-    const existing = byLabel.get(item.label)
-    if (!existing || item.bitrate > existing.bitrate) {
-      byLabel.set(item.label, item)
-    }
-  }
-
-  return Array.from(byLabel.values()).sort(
-    (a, b) => b.resolution - a.resolution || b.bitrate - a.bitrate,
-  )
-}
-
-function resolveLevelIndex(levels: QualityLevel[], pref: QualityPref): number {
-  if (pref === 'auto' || levels.length === 0) return -1
-  const exact = levels.find((item) => item.resolution === pref)
-  if (exact) return exact.index
-  const lowerOrEqual = levels.find((item) => item.resolution > 0 && item.resolution <= pref)
-  if (lowerOrEqual) return lowerOrEqual.index
-  return levels[levels.length - 1].index
 }
 
 function applyQualityToHls(
@@ -227,8 +161,8 @@ export function HlsVideoPlayer({
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
   const [volume, setVolume] = useState(audioPrefs.volume)
-  const [selectedQuality, setSelectedQuality] = useState<QualityPref>(qualityPref)
-  const selectedQualityRef = useRef<QualityPref>(qualityPref)
+  const [selectedQuality, setSelectedQuality] = useState<QualityPref>(() => getQualityPref())
+  const selectedQualityRef = useRef<QualityPref>(getQualityPref())
   const [levelState, setLevelState] = useState<{
     src: string
     levels: QualityLevel[]
@@ -262,18 +196,16 @@ export function HlsVideoPlayer({
   }, [mutedProp])
 
   useEffect(() => {
-    const sync = () => {
-      if (selectedQualityRef.current === qualityPref) return
-      selectedQualityRef.current = qualityPref
-      setSelectedQuality(qualityPref)
+    const unsubscribe = subscribeQualityPref(() => {
+      const nextPref = getQualityPref()
+      if (selectedQualityRef.current === nextPref) return
+      selectedQualityRef.current = nextPref
+      setSelectedQuality(nextPref)
       if (hlsRef.current && qualityLevelsRef.current.length > 0) {
-        applyQualityToHls(hlsRef.current, qualityLevelsRef.current, qualityPref, false)
+        applyQualityToHls(hlsRef.current, qualityLevelsRef.current, nextPref, false)
       }
-    }
-    qualityPrefListeners.add(sync)
-    return () => {
-      qualityPrefListeners.delete(sync)
-    }
+    })
+    return unsubscribe
   }, [])
 
   useEffect(() => {
@@ -354,9 +286,13 @@ export function HlsVideoPlayer({
 
     if (Hls.isSupported()) {
       hls = new Hls({
+        loader: CachedHlsLoader,
         enableWorker: true,
         lowLatencyMode: false,
-        maxBufferLength: 15,
+        maxBufferLength: autoPlayRef.current ? ACTIVE_MAX_BUFFER_LENGTH : IDLE_MAX_BUFFER_LENGTH,
+        maxMaxBufferLength: autoPlayRef.current
+          ? ACTIVE_MAX_MAX_BUFFER_LENGTH
+          : IDLE_MAX_MAX_BUFFER_LENGTH,
       })
       hlsRef.current = hls
       qualityLevelsRef.current = []
@@ -366,13 +302,16 @@ export function HlsVideoPlayer({
         if (!hls) return
         const parsedLevels = parseQualityLevels(hls.levels)
         qualityLevelsRef.current = parsedLevels
-        const targetIndex = resolveLevelIndex(parsedLevels, qualityPref)
+        const currentPref = getQualityPref()
+        const targetIndex = resolveLevelIndex(parsedLevels, currentPref)
         if (targetIndex >= 0) {
           hls.startLevel = targetIndex
           hls.currentLevel = targetIndex
         } else {
-          hls.startLevel = -1
-          hls.currentLevel = -1
+          // Align initial level with any prefetched segment_00000.ts so first frame hits memory cache.
+          const prefetchedIndex = getPrefetchedLevelIndex(src, parsedLevels)
+          hls.startLevel = prefetchedIndex >= 0 ? prefetchedIndex : -1
+          hls.nextLevel = -1
         }
         setLevelState({
           src,
@@ -393,6 +332,7 @@ export function HlsVideoPlayer({
         const httpCode = data.response?.code ?? 0
         if (httpCode === 401 && onNeedRefreshRef.current && !refreshed) {
           refreshed = true
+          invalidateVideoPlaylists(src)
           onNeedRefreshRef.current()
           return
         }
@@ -459,7 +399,13 @@ export function HlsVideoPlayer({
   useEffect(() => {
     const video = videoRef.current
     if (!video || !src) return
+    const hls = hlsRef.current
     if (autoPlay) {
+      if (hls) {
+        hls.config.maxBufferLength = ACTIVE_MAX_BUFFER_LENGTH
+        hls.config.maxMaxBufferLength = ACTIVE_MAX_MAX_BUFFER_LENGTH
+        hls.startLoad()
+      }
       if (readyRef.current) {
         video.muted = mutedRef.current
         video.play().catch(() => {})
@@ -468,6 +414,12 @@ export function HlsVideoPlayer({
       video.pause()
       if (video.currentTime > 0) {
         video.currentTime = 0
+      }
+      if (hls) {
+        hls.config.maxBufferLength = IDLE_MAX_BUFFER_LENGTH
+        hls.config.maxMaxBufferLength = IDLE_MAX_MAX_BUFFER_LENGTH
+        // Pause network fetching while keeping the MSE instance and buffered segments alive.
+        hls.stopLoad()
       }
     }
   }, [autoPlay, src])

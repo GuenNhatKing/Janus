@@ -22,15 +22,17 @@ export function VideoSlide({
   labels = [],
   playbackUrl: initialPlaybackUrl,
   isActive,
-  isNext = false,
+  shouldKeepLoaded = false,
   initialLiked = false,
   initialBookmarked = false,
   initialFollowing = false,
+  commentCount,
   commentsOpen = false,
   detailsOpen = false,
   onToggleComments,
   onToggleDetails,
   onLikeStateChange,
+  onCommentCountChange,
   onFollowStateChange,
 }: {
   video: VideoResponse
@@ -38,15 +40,17 @@ export function VideoSlide({
   labels?: LabelResponse[]
   playbackUrl?: string
   isActive: boolean
-  isNext?: boolean
+  shouldKeepLoaded?: boolean
   initialLiked?: boolean
   initialBookmarked?: boolean
   initialFollowing?: boolean
+  commentCount?: number
   commentsOpen?: boolean
   detailsOpen?: boolean
   onToggleComments?: () => void
   onToggleDetails?: () => void
-  onLikeStateChange?: (videoId: string, likeCount: number) => void
+  onLikeStateChange?: (videoId: string, state: { count: number; baseServerCount: number } | null) => void
+  onCommentCountChange?: (videoId: string, total: number) => void
   onFollowStateChange?: (ownerId: string, following: boolean) => void
 }) {
   const { user, isAuthenticated } = useAuth()
@@ -54,7 +58,7 @@ export function VideoSlide({
   const { likeMutation, bookmarkMutation } = useVideoReactions()
   const followMutation = useFollowMutation(user?.id)
 
-  const shouldPreload = isActive || isNext
+  const shouldPreload = isActive || shouldKeepLoaded
   const needsOwnerFetch = !initialOwner
   const ownerQuery = usePublicUser(needsOwnerFetch ? video.owner_id : null)
   const owner = initialOwner ?? ownerQuery.data
@@ -62,8 +66,16 @@ export function VideoSlide({
   const playbackQuery = useVideoPlayback(video.id, shouldPreload && !initialPlaybackUrl)
   const resolvedPlaybackUrl = initialPlaybackUrl ?? playbackQuery.data?.playback_url ?? null
 
-  const [likedOverride, setLikedOverride] = useState<boolean | null>(null)
-  const [likeDelta, setLikeDelta] = useState(0)
+  const [likeOverride, setLikeOverride] = useState<{
+    videoId: string
+    liked: boolean
+    count: number
+    baseServerCount: number
+  } | null>(null)
+  const [localCommentCountState, setLocalCommentCountState] = useState<{
+    videoId: string
+    total: number
+  } | null>(null)
   const [bookmarkedOverride, setBookmarkedOverride] = useState<boolean | null>(null)
   const [followingOverride, setFollowingOverride] = useState<boolean | null>(null)
   const [commentOpen, setCommentOpen] = useState(false)
@@ -71,8 +83,19 @@ export function VideoSlide({
   const [reportOpen, setReportOpen] = useState(false)
   const [authPrompt, setAuthPrompt] = useState<string | null>(null)
 
-  const liked = likedOverride ?? initialLiked
-  const likeCount = Math.max(0, video.like_count + likeDelta)
+  const activeLikeOverride =
+    likeOverride && likeOverride.videoId === video.id ? likeOverride : null
+  const liked = activeLikeOverride ? activeLikeOverride.liked : initialLiked
+  const likeCount = activeLikeOverride
+    ? video.like_count !== activeLikeOverride.baseServerCount
+      ? video.like_count
+      : activeLikeOverride.count
+    : video.like_count
+  const localCommentCount =
+    localCommentCountState && localCommentCountState.videoId === video.id
+      ? localCommentCountState.total
+      : undefined
+  const displayedCommentCount = commentCount ?? localCommentCount ?? video.comment_count
   const bookmarked = bookmarkedOverride ?? initialBookmarked
   const following = followingOverride ?? initialFollowing
 
@@ -146,17 +169,22 @@ export function VideoSlide({
       setAuthPrompt('thích video này')
       return
     }
+    const prevOverride = activeLikeOverride
     const next = !liked
-    const nextDelta = likeDelta + (next ? 1 : -1)
-    setLikedOverride(next)
-    setLikeDelta(nextDelta)
-    onLikeStateChange?.(video.id, Math.max(0, video.like_count + nextDelta))
+    const nextCount = Math.max(0, likeCount + (next ? 1 : -1))
+    const baseServerCount = video.like_count
+    setLikeOverride({ videoId: video.id, liked: next, count: nextCount, baseServerCount })
+    onLikeStateChange?.(video.id, { count: nextCount, baseServerCount })
     try {
       await likeMutation.mutateAsync({ videoId: video.id, liked: next })
     } catch (err) {
-      setLikedOverride(!next)
-      setLikeDelta(likeDelta)
-      onLikeStateChange?.(video.id, Math.max(0, video.like_count + likeDelta))
+      setLikeOverride(prevOverride)
+      onLikeStateChange?.(
+        video.id,
+        prevOverride
+          ? { count: prevOverride.count, baseServerCount: prevOverride.baseServerCount }
+          : null,
+      )
       toast.error(getErrorMessage(err, 'Không thể thực hiện thao tác.'))
     }
   }
@@ -281,7 +309,7 @@ export function VideoSlide({
           <ActionButton
             active={onToggleComments ? commentsOpen : commentOpen}
             activeClass="text-brand bg-brand-soft border-brand/30"
-            label={formatCompactNumber(video.comment_count)}
+            label={formatCompactNumber(displayedCommentCount)}
             ariaLabel={commentsOpen ? 'Đóng bình luận' : 'Mở bình luận'}
             onClick={() => (onToggleComments ? onToggleComments() : setCommentOpen(true))}
           >
@@ -325,7 +353,11 @@ export function VideoSlide({
           open={commentOpen}
           videoId={video.id}
           allowComments={video.allow_comments}
-          commentCount={video.comment_count}
+          commentCount={displayedCommentCount}
+          onTotalChange={(id, total) => {
+            setLocalCommentCountState({ videoId: id, total })
+            onCommentCountChange?.(id, total)
+          }}
           onClose={() => setCommentOpen(false)}
         />
       )}

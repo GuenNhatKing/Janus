@@ -200,6 +200,9 @@ class ModerationMessage(str, Enum):
     CANNOT_REVIEW_OWN_REJECTION = (
         "Bạn không thể xử lý khiếu nại của video do chính bạn đã từ chối"
     )
+    CANNOT_MODERATE_OWN_CONTENT = (
+        "Bạn không thể kiểm duyệt nội dung của chính mình"
+    )
     COMMENT_HIDDEN = "Ẩn bình luận vi phạm thành công"
 
 

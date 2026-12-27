@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from helpers import (
@@ -463,3 +463,55 @@ async def test_approve_moderation_review_publishes_video(
     assert video_db.published_at is not None
     assert video_db.claimed_by_id is None
     assert video_db.claimed_at is None
+
+
+@pytest.mark.asyncio
+async def test_moderator_cannot_claim_or_review_own_video(
+    client: AsyncClient, db_session: AsyncSession
+):
+    mod_1_headers, mod_1_id = await register_and_login(client, db_session, MOD_1_DATA)
+    mod_2_headers, mod_2_id = await register_and_login(client, db_session, MOD_2_DATA)
+    await set_user_role(db_session, mod_1_id, UserRole.MODERATOR)
+    await set_user_role(db_session, mod_2_id, UserRole.MODERATOR)
+
+    video_id = await create_video_id(client, mod_1_headers, caption="Own mod video")
+    await set_video_status(db_session, video_id, VideoStatus.PENDING_REVIEW)
+
+    res_claim = await client.post(
+        f"{MOD_VIDEO_PREFIX}/{video_id}/claim", headers=mod_1_headers
+    )
+    assert res_claim.status_code == 403
+    assert "chính mình" in res_claim.json()["detail"]
+
+    # Seed pre-existing self-claim to verify create_review also rejects self-review
+    video_db = await db_session.get(Video, video_id)
+    assert video_db is not None
+    video_db.claimed_by_id = UUID(mod_1_id)
+    video_db.claimed_at = datetime.now(timezone.utc)
+    await db_session.commit()
+
+    res_review = await client.post(
+        f"{MOD_VIDEO_PREFIX}/{video_id}/moderation-reviews",
+        json={"status": ModerationStatus.APPROVE.value},
+        headers=mod_1_headers,
+    )
+    assert res_review.status_code == 403
+    assert "chính mình" in res_review.json()["detail"]
+
+    # Self-claim can still be released, and another moderator can claim & approve
+    assert (
+        await client.post(
+            f"{MOD_VIDEO_PREFIX}/{video_id}/release",
+            headers=mod_1_headers,
+        )
+    ).status_code == 200
+    assert (
+        await client.post(f"{MOD_VIDEO_PREFIX}/{video_id}/claim", headers=mod_2_headers)
+    ).status_code == 200
+    assert (
+        await client.post(
+            f"{MOD_VIDEO_PREFIX}/{video_id}/moderation-reviews",
+            json={"status": ModerationStatus.APPROVE.value},
+            headers=mod_2_headers,
+        )
+    ).status_code == 201
