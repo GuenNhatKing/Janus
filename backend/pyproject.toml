@@ -27,6 +27,7 @@ worker = [
     "faster-whisper>=1.2.1",
     "ffmpeg-python>=0.2.0",
     "flagembedding>=1.4.2",
+    "numpy>=1.26",
     "nvidia-cublas-cu12>=12.1; sys_platform == 'linux'",
     "nvidia-curand>=10.3; sys_platform == 'linux'",
     "onnxruntime-gpu>=1.20.0; sys_platform == 'linux'",

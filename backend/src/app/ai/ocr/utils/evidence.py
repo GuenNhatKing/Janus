@@ -2,11 +2,14 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from decimal import ROUND_HALF_UP, Decimal
+from typing import TYPE_CHECKING
 
 from app.ai.ocr.constants import MAX_SCORE, MIN_SCORE, SCORE_PRECISION
 from app.ai.ocr.schemas import OCRModerationEvidenceResult
-from app.ai.ocr.utils.video import OCRCue
 from app.core.enums import AIModerationStatus
+
+if TYPE_CHECKING:
+    from app.ai.ocr.utils.video import OCRCue
 
 
 def to_score_decimal(score: float) -> Decimal:
