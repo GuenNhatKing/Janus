@@ -35,10 +35,12 @@ class Settings(BaseSettings):
     gpu_min_free_vram_mb_nsfw: int = 256
     gpu_min_free_vram_mb_violence: int = 350
     gpu_min_free_vram_mb_audio: int = 512
+    gpu_min_free_vram_mb_ocr: int = 450
     gpu_vram_defer_seconds: int = 10
     audio_asr_model_size: str = "small"
     audio_asr_language: str = "vi"
     audio_cache_dir: str = "/app/model-cache"
+    ocr_frame_step: int = 1
 
     s3_access_key_id: str
     s3_secret_access_key: str

@@ -3,6 +3,7 @@ from __future__ import annotations
 import ctypes
 import gc
 import logging
+import os
 import site
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,15 @@ from app.core.messages import AIModerationMessage
 logger = logging.getLogger(__name__)
 
 _cuda_libs_preloaded = False
+_CUDA_LIB_PATTERNS = (
+    "libcudart.so.*",
+    "libnvJitLink.so.*",
+    "libcublasLt.so.*",
+    "libcublas.so.*",
+    "libcufft.so.*",
+    "libcurand.so.*",
+    "libcudnn*.so.*",
+)
 
 
 class InsufficientGPUMemoryError(Exception):
@@ -34,22 +44,33 @@ def gpu_backpressure_key(queue_name: str) -> str:
 
 
 def preload_nvidia_cuda_libs() -> None:
-    """Preload pip-installed CUDA 12/cuDNN libs into global symbol space."""
+    """Preload pip-installed CUDA/cuDNN libs into global symbol space."""
     global _cuda_libs_preloaded
     if _cuda_libs_preloaded:
         return
 
     candidate_dirs: list[Path] = []
+    seen_dirs: set[Path] = set()
     for root in site.getsitepackages():
         nvidia_dir = Path(root) / "nvidia"
-        for subdir in ("cublas", "cudnn"):
-            lib_dir = nvidia_dir / subdir / "lib"
-            if lib_dir.is_dir():
+        if not nvidia_dir.is_dir():
+            continue
+        for lib_dir in sorted(nvidia_dir.glob("*/lib")):
+            if lib_dir.is_dir() and lib_dir not in seen_dirs:
+                seen_dirs.add(lib_dir)
                 candidate_dirs.append(lib_dir)
 
-    patterns = ("libcublasLt.so.12", "libcublas.so.12", "libcudnn*.so.9")
-    for lib_dir in candidate_dirs:
-        for pattern in patterns:
+    if candidate_dirs:
+        existing_ld = os.environ.get("LD_LIBRARY_PATH", "")
+        new_paths = [str(lib_dir) for lib_dir in candidate_dirs]
+        os.environ["LD_LIBRARY_PATH"] = (
+            ":".join(new_paths)
+            if not existing_ld
+            else f"{':'.join(new_paths)}:{existing_ld}"
+        )
+
+    for pattern in _CUDA_LIB_PATTERNS:
+        for lib_dir in candidate_dirs:
             for lib_path in sorted(lib_dir.glob(pattern)):
                 try:
                     ctypes.CDLL(str(lib_path), mode=ctypes.RTLD_GLOBAL)

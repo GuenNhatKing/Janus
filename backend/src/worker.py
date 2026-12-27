@@ -16,6 +16,10 @@ from app.ai.nsfw.constants import (
     NSFW_MODERATION_TASK,
     NSFW_QUEUE_NAME,
 )
+from app.ai.ocr.constants import (
+    OCR_MODERATION_TASK,
+    OCR_QUEUE_NAME,
+)
 from app.ai.violence.constants import (
     VIOLENCE_MODERATION_TASK,
     VIOLENCE_QUEUE_NAME,
@@ -42,6 +46,7 @@ HEAVY_QUEUE_ROUTES: tuple[tuple[str, tuple[str, ...]], ...] = (
     (NSFW_QUEUE_NAME, (NSFW_MODERATION_TASK, NSFW_IMAGE_MODERATION_TASK)),
     (VIOLENCE_QUEUE_NAME, (VIOLENCE_MODERATION_TASK,)),
     (AUDIO_QUEUE_NAME, (AUDIO_MODERATION_TASK,)),
+    (OCR_QUEUE_NAME, (OCR_MODERATION_TASK,)),
     (EMBEDDING_QUEUE_NAME, (VIDEO_EMBEDDING_SYNC_TASK,)),
 )
 

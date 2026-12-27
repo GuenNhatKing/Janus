@@ -17,6 +17,10 @@ from app.ai.nsfw.constants import MODEL_VERSION as NSFW_MODEL_VERSION
 from app.ai.nsfw.constants import NSFW_MODERATION_TASK
 from app.ai.nsfw.constants import REVIEW_THRESHOLD as NSFW_REVIEW_THRESHOLD
 from app.ai.nsfw.utils.evidence import to_score_decimal
+from app.ai.ocr.constants import BLOCK_THRESHOLD as OCR_BLOCK_THRESHOLD
+from app.ai.ocr.constants import MODEL_VERSION as OCR_MODEL_VERSION
+from app.ai.ocr.constants import OCR_MODERATION_TASK
+from app.ai.ocr.constants import REVIEW_THRESHOLD as OCR_REVIEW_THRESHOLD
 from app.ai.violence.constants import BLOCK_THRESHOLD as VIOLENCE_BLOCK_THRESHOLD
 from app.ai.violence.constants import MODEL_VERSION as VIOLENCE_MODEL_VERSION
 from app.ai.violence.constants import REVIEW_THRESHOLD as VIOLENCE_REVIEW_THRESHOLD
@@ -57,6 +61,8 @@ if TYPE_CHECKING:
     from app.ai.audio.schemas import AudioModerationResult
     from app.ai.nsfw.main import NSFWVideoModerator
     from app.ai.nsfw.schemas import NSFWModerationResult
+    from app.ai.ocr.main import OCRVideoModerator
+    from app.ai.ocr.schemas import OCRModerationResult
     from app.ai.violence.main import ViolenceVideoModerator
     from app.ai.violence.schemas import ViolenceModerationResult
 
@@ -90,6 +96,14 @@ MODERATION_DEFINITIONS = (
         AUDIO_BLOCK_THRESHOLD,
         JobName.AUDIO_MODERATING,
         AUDIO_MODERATION_TASK,
+    ),
+    (
+        AIModerationCategory.OCR,
+        OCR_MODEL_VERSION,
+        OCR_REVIEW_THRESHOLD,
+        OCR_BLOCK_THRESHOLD,
+        JobName.OCR_MODERATING,
+        OCR_MODERATION_TASK,
     ),
 )
 AI_JOB_CONFIG: dict[JobName, tuple[AIModerationCategory, str, str]] = {
@@ -332,7 +346,12 @@ class AIModerationService:
         model_version: str,
         job_name: JobName,
         task_name: str,
-        moderator: NSFWVideoModerator | ViolenceVideoModerator | AudioVideoModerator,
+        moderator: (
+            NSFWVideoModerator
+            | ViolenceVideoModerator
+            | AudioVideoModerator
+            | OCRVideoModerator
+        ),
     ) -> None:
         try:
             video = await self.video_repo.get_by_id_for_update(video_id)
@@ -590,7 +609,12 @@ class AIModerationService:
     async def _save_result(
         self,
         moderation: AIModeration,
-        result: NSFWModerationResult | ViolenceModerationResult | AudioModerationResult,
+        result: (
+            NSFWModerationResult
+            | ViolenceModerationResult
+            | AudioModerationResult
+            | OCRModerationResult
+        ),
     ) -> None:
         await self.db.execute(
             delete(AIModerationEvidence).where(

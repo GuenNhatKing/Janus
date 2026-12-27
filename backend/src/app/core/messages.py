@@ -193,6 +193,22 @@ class AIModerationMessage(str, Enum):
     )
     INVALID_AUDIO_CONFIGURATION = "Cấu hình kiểm duyệt âm thanh không hợp lệ"
 
+    OCR_MODEL_NOT_FOUND = "Không tìm thấy tệp model OCR: {path}"
+    OCR_ENGINE_INIT_FAILED = "Không thể khởi tạo mô hình OCR ONNX"
+    OCR_VIDEO_OPEN_FAILED = (
+        "Không thể mở video để kiểm duyệt chữ trên khung hình: {path}"
+    )
+    OCR_VIDEO_FPS_INVALID = (
+        "Không đọc được FPS hợp lệ của video để kiểm duyệt OCR"
+    )
+    OCR_VIDEO_DIMENSIONS_INVALID = (
+        "Kích thước khung hình video không hợp lệ để chạy OCR"
+    )
+    INVALID_OCR_THRESHOLDS = (
+        "Ngưỡng OCR yêu cầu 0.0 <= review_threshold < block_threshold <= 1.0"
+    )
+    INVALID_OCR_CONFIGURATION = "Cấu hình kiểm duyệt OCR không hợp lệ"
+
 
 class LabelMessage(str, Enum):
     ALREADY_EXISTS = "Tên hoặc slug nhãn đã được sử dụng"

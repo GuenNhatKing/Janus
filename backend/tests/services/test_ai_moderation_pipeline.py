@@ -11,6 +11,9 @@ from app.ai.audio.schemas import AudioModerationResult
 from app.ai.nsfw.constants import MODEL_VERSION as NSFW_MODEL_VERSION
 from app.ai.nsfw.constants import NSFW_MODERATION_TASK
 from app.ai.nsfw.schemas import NSFWModerationEvidenceResult, NSFWModerationResult
+from app.ai.ocr.constants import MODEL_VERSION as OCR_MODEL_VERSION
+from app.ai.ocr.constants import OCR_MODERATION_TASK
+from app.ai.ocr.schemas import OCRModerationResult
 from app.ai.violence.constants import MODEL_VERSION as VIOLENCE_MODEL_VERSION
 from app.ai.violence.constants import VIOLENCE_MODERATION_TASK
 from app.ai.violence.schemas import (
@@ -38,14 +41,24 @@ from app.services.ai_moderation_services import AIModerationService
 class FakeModerator:
     def __init__(
         self,
-        result: NSFWModerationResult | ViolenceModerationResult | AudioModerationResult,
+        result: (
+            NSFWModerationResult
+            | ViolenceModerationResult
+            | AudioModerationResult
+            | OCRModerationResult
+        ),
     ) -> None:
         self.result = result
         self.calls: int = 0
 
     def moderate(
         self, video_id: UUID, video_path: str
-    ) -> NSFWModerationResult | ViolenceModerationResult | AudioModerationResult:
+    ) -> (
+        NSFWModerationResult
+        | ViolenceModerationResult
+        | AudioModerationResult
+        | OCRModerationResult
+    ):
         self.calls += 1
         return self.result
 
@@ -92,7 +105,7 @@ async def test_schedule_and_allow_both_publishes_video(db_session: AsyncSession)
         .scalars()
         .all()
     )
-    assert len(existing) == 3
+    assert len(existing) == 4
     await service.schedule_ai_moderations(video, list(existing))
     await db_session.commit()
 
@@ -106,8 +119,8 @@ async def test_schedule_and_allow_both_publishes_video(db_session: AsyncSession)
         .all()
     )
     events = (await db_session.execute(select(OutboxEvent))).scalars().all()
-    assert len(jobs) == 3
-    assert len(events) == 3
+    assert len(jobs) == 4
+    assert len(events) == 4
 
     nsfw_job = next(j for j in jobs if j.job_name == JobName.NSFW_MODERATING)
     nsfw_event = next(e for e in events if e.task_name == NSFW_MODERATION_TASK)
@@ -115,6 +128,8 @@ async def test_schedule_and_allow_both_publishes_video(db_session: AsyncSession)
     violence_event = next(e for e in events if e.task_name == VIOLENCE_MODERATION_TASK)
     audio_job = next(j for j in jobs if j.job_name == JobName.AUDIO_MODERATING)
     audio_event = next(e for e in events if e.task_name == AUDIO_MODERATION_TASK)
+    ocr_job = next(j for j in jobs if j.job_name == JobName.OCR_MODERATING)
+    ocr_event = next(e for e in events if e.task_name == OCR_MODERATION_TASK)
 
     nsfw_mod = FakeModerator(
         NSFWModerationResult(
@@ -189,7 +204,7 @@ async def test_schedule_and_allow_both_publishes_video(db_session: AsyncSession)
     await db_session.refresh(video)
     assert video.status == VideoStatus.AI_MODERATING
 
-    # Nhánh AUDIO cũng ALLOW -> video chuyển sang PUBLISHED
+    # Nhánh AUDIO cũng ALLOW nhưng còn nhánh OCR -> video vẫn AI_MODERATING
     audio_mod = FakeModerator(
         AudioModerationResult(
             video_id=video.id,
@@ -212,6 +227,33 @@ async def test_schedule_and_allow_both_publishes_video(db_session: AsyncSession)
         job_name=JobName.AUDIO_MODERATING,
         task_name=AUDIO_MODERATION_TASK,
         moderator=audio_mod,
+    )
+    await db_session.refresh(video)
+    assert video.status == VideoStatus.AI_MODERATING
+
+    # Nhánh OCR cũng ALLOW -> video chuyển sang PUBLISHED
+    ocr_mod = FakeModerator(
+        OCRModerationResult(
+            video_id=video.id,
+            category=AIModerationCategory.OCR,
+            status=AIModerationStatus.ALLOW,
+            max_score=Decimal("0.0100"),
+            review_threshold=Decimal("0.4000"),
+            block_threshold=Decimal("0.7000"),
+            model_version=OCR_MODEL_VERSION,
+            evidences=(),
+        )
+    )
+    await service.process_moderation(
+        video_id=video.id,
+        video_job_id=ocr_job.id,
+        outbox_event_id=ocr_event.id,
+        video_path="dummy.mp4",
+        category=AIModerationCategory.OCR,
+        model_version=OCR_MODEL_VERSION,
+        job_name=JobName.OCR_MODERATING,
+        task_name=OCR_MODERATION_TASK,
+        moderator=ocr_mod,
     )
 
     await db_session.refresh(video)
@@ -260,15 +302,17 @@ async def test_schedule_and_allow_both_publishes_video(db_session: AsyncSession)
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "nsfw_status,violence_status,audio_status,expected_video_status",
+    "nsfw_status,violence_status,audio_status,ocr_status,expected_video_status",
     [
         (
             AIModerationStatus.ALLOW,
             AIModerationStatus.REVIEW,
             AIModerationStatus.ALLOW,
+            AIModerationStatus.ALLOW,
             VideoStatus.PENDING_REVIEW,
         ),
         (
+            AIModerationStatus.ALLOW,
             AIModerationStatus.ALLOW,
             AIModerationStatus.ALLOW,
             AIModerationStatus.REVIEW,
@@ -276,18 +320,21 @@ async def test_schedule_and_allow_both_publishes_video(db_session: AsyncSession)
         ),
         (
             AIModerationStatus.REVIEW,
+            AIModerationStatus.ALLOW,
             AIModerationStatus.ALLOW,
             AIModerationStatus.BLOCK,
             VideoStatus.REJECTED,
         ),
         (
             AIModerationStatus.REVIEW,
+            AIModerationStatus.ALLOW,
             AIModerationStatus.BLOCK,
             AIModerationStatus.ALLOW,
             VideoStatus.REJECTED,
         ),
         (
             AIModerationStatus.BLOCK,
+            AIModerationStatus.ALLOW,
             AIModerationStatus.ALLOW,
             AIModerationStatus.ALLOW,
             VideoStatus.REJECTED,
@@ -299,6 +346,7 @@ async def test_check_ai_moderations_status_matrix(
     nsfw_status: AIModerationStatus,
     violence_status: AIModerationStatus,
     audio_status: AIModerationStatus,
+    ocr_status: AIModerationStatus,
     expected_video_status: VideoStatus,
 ):
     video = await _create_ai_moderating_video(db_session)
@@ -320,8 +368,10 @@ async def test_check_ai_moderations_status_matrix(
             mod.status = nsfw_status
         elif mod.category == AIModerationCategory.VIOLENCE:
             mod.status = violence_status
-        else:
+        elif mod.category == AIModerationCategory.AUDIO:
             mod.status = audio_status
+        else:
+            mod.status = ocr_status
         mod.max_score = Decimal("0.7500")
     await db_session.commit()
 
