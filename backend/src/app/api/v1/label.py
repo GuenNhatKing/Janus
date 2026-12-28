@@ -2,6 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
 
+from app.api.v1.video_responses import get_video_responses
 from app.core.dependencies import (
     get_label_service,
     get_optional_current_active_user,
@@ -10,7 +11,6 @@ from app.core.dependencies import (
 from app.models.user import User
 from app.schemas.label import LabelListResponse
 from app.schemas.video import LabelResponse, VideoListResponse, VideoResponse
-from app.api.v1.video_responses import get_video_responses
 from app.services.label_services import LabelService
 from app.services.storage_services import StorageService
 

@@ -5,7 +5,7 @@ from app.core.constants import MAX_VIDEO_JOB_TRIES
 
 MODEL_WEIGHTS_DIR = Path(__file__).parents[3] / "model-weights"
 DET_MODEL_PATH = MODEL_WEIGHTS_DIR / "ppocr_v3_det.onnx"
-REC_MODEL_PATH = MODEL_WEIGHTS_DIR / "ppocr_v4_rec_v9.onnx"
+REC_MODEL_PATH = MODEL_WEIGHTS_DIR / "ppocr_v4_rec_v10.onnx"
 REC_DICT_PATH = MODEL_WEIGHTS_DIR / "ppocr_v4_rec_v9_dict.txt"
 TEXT_CLASSIFIER_PATH = MODEL_WEIGHTS_DIR / "bigru_ocr_text_best.pth"
 

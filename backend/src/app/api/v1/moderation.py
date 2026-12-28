@@ -3,6 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, status
 
+from app.api.v1.video_responses import get_video_response, get_video_responses
 from app.core.dependencies import (
     get_current_moderator,
     get_current_moderator_or_admin,
@@ -25,11 +26,11 @@ from app.schemas.moderation import (
     ModerationBulkReportUpdateResponse,
     ModerationCommentListResponse,
     ModerationCommentResponse,
+    ModerationReportedVideoItemResponse,
+    ModerationReportedVideoListResponse,
     ModerationReportListResponse,
     ModerationReportResponse,
     ModerationReportUpdateRequest,
-    ModerationReportedVideoItemResponse,
-    ModerationReportedVideoListResponse,
     ModerationReviewCreateRequest,
     ModerationReviewListResponse,
     ModerationReviewResponse,
@@ -45,7 +46,6 @@ from app.schemas.moderation import (
     UserModerationWarningCreateRequest,
 )
 from app.schemas.video import VideoMessageResponse
-from app.api.v1.video_responses import get_video_response, get_video_responses
 from app.services.moderation_services import ModerationService
 from app.services.storage_services import StorageService
 from app.services.thumbnail_services import get_thumbnail_download_urls
