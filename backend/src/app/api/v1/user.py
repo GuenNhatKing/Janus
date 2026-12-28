@@ -3,6 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, Query, status
 
+from app.api.v1.video_responses import get_video_responses
 from app.core.dependencies import (
     get_current_active_user,
     get_optional_current_active_user,
@@ -30,7 +31,6 @@ from app.schemas.video import (
     VideoReportResponse,
     VideoResponse,
 )
-from app.api.v1.video_responses import get_video_responses
 from app.services.storage_services import StorageService
 from app.services.user_services import UserService
 

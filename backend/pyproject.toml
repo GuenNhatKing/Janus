@@ -58,7 +58,7 @@ module-name = "app"
 [tool.uv]
 package = true
 override-dependencies = [
-    "onnxruntime ; sys_platform == 'never'",
+    "onnxruntime>=1.20.0 ; sys_platform != 'linux'",
 ]
 
 [tool.fastapi]
